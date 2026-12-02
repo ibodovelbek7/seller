@@ -1,0 +1,368 @@
+<!DOCTYPE html>
+
+<html lang="uz"><head><meta charset="utf-8"/><meta content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" name="viewport"/><meta content="mobile_stack" name="shell-type"/><link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&amp;display=swap" rel="stylesheet"/><link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:opsz,wght,FILL,GRAD@20..48,100..700,0..1,-50..200" rel="stylesheet"/>
+<link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:wght,FILL@100..700,0..1&amp;display=swap" rel="stylesheet"/><style>@layer base{html,body{width:100vw;margin:0;padding:0;}body{overscroll-behavior:none;}.pb-safe{padding-bottom:env(safe-area-inset-bottom,0px);}.pt-safe{padding-top:env(safe-area-inset-top,0px);}main>:first-child{margin-top:0!important;}main>:last-child{margin-bottom:0!important;}}::-webkit-scrollbar{display:none;}</style><script src="https://cdn.tailwindcss.com"></script><script id="tailwind-config">tailwind.config = { darkMode: "class", theme: { extend: { colors: { "inverse-surface": "#2a313d", "on-primary-container": "#f5fff7", "on-tertiary-fixed": "#07006c", "outline-variant": "#bccac0", "on-tertiary-fixed-variant": "#2f2ebe", "on-primary-fixed-variant": "#005137", "secondary-fixed-dim": "#95d3ba", "primary": "#006948", "inverse-primary": "#68dba9", "error-container": "#ffdad6", "tertiary-fixed": "#e1e0ff", "tertiary-fixed-dim": "#c0c1ff", "on-surface-variant": "#3d4a42", "surface-container-low": "#f0f3ff", "primary-container": "#00855d", "on-secondary-fixed": "#002117", "secondary-fixed": "#b0f0d6", "on-secondary-fixed-variant": "#0b513d", "surface-tint": "#006c4a", "on-background": "#151c27", "outline": "#6d7a72", "on-primary": "#ffffff", "inverse-on-surface": "#ebf1ff", "on-primary-fixed": "#002114", "secondary": "#2b6954", "on-surface": "#151c27", "on-secondary": "#ffffff", "on-tertiary-container": "#fffbff", "on-error": "#ffffff", "surface-container-highest": "#dce2f3", "on-secondary-container": "#306d58", "surface": "#f9f9ff", "on-error-container": "#93000a", "surface-variant": "#dce2f3", "on-tertiary": "#ffffff", "error": "#ba1a1a", "primary-fixed-dim": "#68dba9", "secondary-container": "#adedd3", "tertiary-container": "#6063ee", "surface-container-high": "#e2e8f8", "background": "#f9f9ff", "tertiary": "#4648d4", "surface-container": "#e7eefe", "surface-bright": "#f9f9ff", "primary-fixed": "#85f8c4", "surface-dim": "#d3daea", "surface-container-lowest": "#ffffff" }, borderRadius: { "DEFAULT": "0.25rem", "lg": "0.5rem", "xl": "0.75rem", "full": "9999px" }, spacing: { "space-xs": "0.25rem", "space-sm": "0.5rem", "gutter-sm": "0.75rem", "margin": "1rem", "gutter": "1rem", "space-xl": "2rem", "space-md": "1rem", "margin-tablet": "1.5rem", "space-lg": "1.5rem" }, fontFamily: { "body-md": ["Inter"], "body-lg": ["Inter"], "label-sm": ["Inter"], "headline-md": ["Inter"], "title-sm": ["Inter"], "headline-lg": ["Inter"], "headline-sm": ["Inter"], "title-md": ["Inter"], "display-lg": ["Inter"], "body-sm": ["Inter"], "currency-display": ["Inter"], "label-lg": ["Inter"], "label-md": ["Inter"] }, fontSize: { "body-md": ["14px", { "lineHeight": "20px", "fontWeight": "400" }], "body-lg": ["16px", { "lineHeight": "24px", "fontWeight": "400" }], "label-sm": ["11px", { "lineHeight": "14px", "letterSpacing": "0.04em", "fontWeight": "600" }], "headline-md": ["20px", { "lineHeight": "28px", "letterSpacing": "-0.01em", "fontWeight": "600" }], "title-sm": ["14px", { "lineHeight": "20px", "fontWeight": "600" }], "headline-lg": ["24px", { "lineHeight": "32px", "letterSpacing": "-0.015em", "fontWeight": "700" }], "headline-sm": ["18px", { "lineHeight": "26px", "letterSpacing": "-0.005em", "fontWeight": "600" }], "title-md": ["16px", { "lineHeight": "24px", "fontWeight": "600" }], "display-lg": ["32px", { "lineHeight": "40px", "letterSpacing": "-0.02em", "fontWeight": "700" }], "body-sm": ["12px", { "lineHeight": "16px", "fontWeight": "400" }], "currency-display": ["24px", { "lineHeight": "30px", "letterSpacing": "-0.01em", "fontWeight": "700" }], "label-lg": ["14px", { "lineHeight": "20px", "fontWeight": "500" }], "label-md": ["12px", { "lineHeight": "16px", "letterSpacing": "0.02em", "fontWeight": "600" }] } } } };</script><style>
+    body {
+      min-height: max(884px, 100dvh);
+    }
+  </style>
+  </head><body class="bg-surface font-body-md text-body-md text-on-surface flex flex-col min-h-screen"><header class="fixed top-0 w-full z-50 bg-surface/85 backdrop-blur-xl shadow-[0_1px_8px_rgba(0,0,0,0.04)] pt-safe"><div class="h-16 px-margin flex items-center justify-between"><div class="flex items-center gap-space-sm"><button aria-label="Yopish yoki orqaga" class="w-11 h-11 min-w-[44px] min-h-[44px] rounded-full flex items-center justify-center text-on-surface hover:bg-surface-container-high transition-colors" onclick="history.back()" type="button"><span class="material-symbols-outlined text-[24px]">close</span></button><h1 class="font-headline-sm text-headline-sm text-on-surface truncate max-w-[220px]">Edit Product</h1></div><div class="w-8 h-8 rounded-full bg-primary flex items-center justify-center"><span class="material-symbols-outlined text-on-primary text-[18px]">person</span></div></div></header><main class="flex flex-col relative w-full pt-16 pb-safe bg-surface min-h-screen"><div class="flex flex-col w-full pb-28">
+<!-- Top Action Bar (Integrated directly beneath shell header clearance) -->
+<div class="flex items-center justify-between px-margin py-space-sm bg-surface-container-low/70 backdrop-blur-sm">
+<div class="flex items-center gap-space-xs">
+<span class="font-label-sm text-label-sm bg-secondary-container text-on-secondary-container px-2 py-0.5 rounded-full font-bold">SKU: #LV-9921</span>
+<span class="font-body-sm text-body-sm text-on-surface-variant">• Fast Food</span>
+</div>
+<button aria-label="Mahsulotni o'chirish" class="w-10 h-10 rounded-full flex items-center justify-center bg-error-container text-error active:scale-95 transition-transform" id="quick-delete-btn" type="button">
+<span class="material-symbols-outlined text-[20px]">delete</span>
+</button>
+</div>
+<div class="flex flex-col gap-space-md p-margin">
+<!-- Section 1: Photos Management -->
+<div class="bg-surface-container-lowest p-space-md rounded-xl shadow-sm flex flex-col gap-space-sm">
+<div class="flex items-center justify-between">
+<div class="flex items-center gap-2">
+<span class="material-symbols-outlined text-primary text-[20px]">photo_library</span>
+<h2 class="font-title-md text-title-md text-on-surface">Mahsulot fotosuratlari</h2>
+</div>
+<span class="font-label-sm text-label-sm text-primary font-bold bg-primary-fixed/40 px-2 py-0.5 rounded-full">3 / 5 ta yuklangan</span>
+</div>
+<p class="font-body-sm text-body-sm text-on-surface-variant">Birinchi rasm qidiruv va katalogda asosiy muqova sifatida ko‘rinadi.</p>
+<!-- Photos Horizontal Rail -->
+<div class="flex gap-space-sm overflow-x-auto pb-space-xs pt-1 no-scrollbar -mx-1 px-1">
+<!-- Photo 1: Asosiy -->
+<div class="relative flex-shrink-0 w-28 h-28 rounded-lg overflow-hidden group shadow-sm">
+<img class="w-full h-full object-cover" data-alt="Close up gourmet freshly baked Uzbek tandir lavash wrap with succulent grilled beef chunks, ripe tomatoes, crispy cucumber slices, and herb dressing on dark slate" src="https://lh3.googleusercontent.com/aida-public/AB6AXuB6DrC8_3EC7FfuVF9KIuxCUgw3yW2vsSGYTJve1LtEZ2uc9tvnzzFZ2xEB47MB6GgpNcczff1hvk8d5HkYadZBuZD1F8RJrdhiAPe9C0ac7oYigqwKSDyyIm__DEUYsBwM6kvCVvVyKzkExPBECNTf592Dg7_cEZL8oP9Cdae4bDygaLk__Nt_obo7sH7tkQHHNfUGexyGNPebROcLgcg4lL47k5kYsEwThH4nsks"/>
+<div class="absolute inset-0 bg-gradient-to-t from-black/60 via-transparent to-black/30"></div>
+<!-- Star Badge -->
+<div class="absolute top-1.5 left-1.5 bg-primary text-on-primary text-[10px] font-bold px-1.5 py-0.5 rounded-full flex items-center gap-0.5 shadow-sm">
+<span class="material-symbols-outlined text-[12px]" style="font-variation-settings: 'FILL' 1;">star</span>
+<span>Asosiy</span>
+</div>
+<!-- Action Buttons -->
+<div class="absolute bottom-1.5 inset-x-1.5 flex justify-between items-center">
+<button class="w-7 h-7 rounded-full bg-surface-container-lowest/90 text-on-surface flex items-center justify-center shadow hover:bg-surface-container-lowest" title="Almashtirish" type="button">
+<span class="material-symbols-outlined text-[15px]">sync</span>
+</button>
+<button class="w-7 h-7 rounded-full bg-surface-container-lowest/90 text-error flex items-center justify-center shadow hover:bg-surface-container-lowest" title="O‘chirish" type="button">
+<span class="material-symbols-outlined text-[15px]">delete_outline</span>
+</button>
+</div>
+</div>
+<!-- Photo 2 -->
+<div class="relative flex-shrink-0 w-28 h-28 rounded-lg overflow-hidden group shadow-sm">
+<img class="w-full h-full object-cover" data-alt="Cut in half perspective of hot tandir beef lavash displaying juicy layers of grilled tender meat, melted sauce, and shredded crisp cabbage on warm ceramic dish" src="https://lh3.googleusercontent.com/aida-public/AB6AXuBsgcUFm8z1ueb3NjCBoTC5EIV_pk9GHAmeM8HyCpb29ZmoNS3wBVjyblOlMgKK0ZdStyWIvl_tHubeaHPYoSH51pIJZj_bh6bL8q6R30OA1JwO2jGyMrUlKeWFT07u3MiMBBqDA-ZUuQ8Oaia5kxMiYDKETWoK5Tfa416ZIEWe5I6GDMkxOO-U4-1_m95efnrIf7QaB2K74o9eEnDH3InujeSGnswfV5kHrq1smx4"/>
+<div class="absolute inset-0 bg-gradient-to-t from-black/60 via-transparent to-black/20"></div>
+<!-- Action Buttons -->
+<div class="absolute bottom-1.5 inset-x-1.5 flex justify-between items-center">
+<button class="w-7 h-7 rounded-full bg-surface-container-lowest/90 text-on-surface flex items-center justify-center shadow hover:bg-surface-container-lowest" title="Asosiy qilish" type="button">
+<span class="material-symbols-outlined text-[15px]">star_border</span>
+</button>
+<button class="w-7 h-7 rounded-full bg-surface-container-lowest/90 text-error flex items-center justify-center shadow hover:bg-surface-container-lowest" title="O‘chirish" type="button">
+<span class="material-symbols-outlined text-[15px]">delete_outline</span>
+</button>
+</div>
+</div>
+<!-- Photo 3 -->
+<div class="relative flex-shrink-0 w-28 h-28 rounded-lg overflow-hidden group shadow-sm">
+<img class="w-full h-full object-cover" data-alt="Tandir clay oven baking lavash wraps with fiery warm coals and smoke in traditional Uzbek artisan bakery setting" src="https://lh3.googleusercontent.com/aida-public/AB6AXuAiD1LuJ488gwDt0Fxz7IdDFVsWEaBdQKNBd1pUkGn9j1HDN5sDsMa4xHY6tjMZbLO8gmsp2yh2rAakIOrf_gthi8g51WukhjexyHv1VkRgnn5FWc3E_OMsu7fSLzLx1rCURb5hHE9bPBz1rqIM2cBPf2hvEKNvqeT5vFkAz1E36jSgH26ZYf99C2f6Csz4tGUOTPg4l96D6LjtnSCkcTYL6TqDCnWbo2jusUciQMo"/>
+<div class="absolute inset-0 bg-gradient-to-t from-black/60 via-transparent to-black/20"></div>
+<div class="absolute bottom-1.5 inset-x-1.5 flex justify-between items-center">
+<button class="w-7 h-7 rounded-full bg-surface-container-lowest/90 text-on-surface flex items-center justify-center shadow hover:bg-surface-container-lowest" title="Asosiy qilish" type="button">
+<span class="material-symbols-outlined text-[15px]">star_border</span>
+</button>
+<button class="w-7 h-7 rounded-full bg-surface-container-lowest/90 text-error flex items-center justify-center shadow hover:bg-surface-container-lowest" title="O‘chirish" type="button">
+<span class="material-symbols-outlined text-[15px]">delete_outline</span>
+</button>
+</div>
+</div>
+<!-- Add Photo Tile -->
+<button class="flex-shrink-0 w-28 h-28 rounded-lg bg-surface-container flex flex-col items-center justify-center gap-1.5 text-on-surface-variant hover:bg-surface-container-high transition-colors active:scale-95" type="button">
+<div class="w-9 h-9 rounded-full bg-primary-fixed-dim/40 flex items-center justify-center text-primary">
+<span class="material-symbols-outlined text-[22px]">add_a_photo</span>
+</div>
+<span class="font-label-sm text-label-sm font-semibold text-center leading-tight">+ Rasm<br/>qo‘shish</span>
+</button>
+</div>
+</div>
+<!-- Section 2: Multilingual Content -->
+<div class="bg-surface-container-lowest p-space-md rounded-xl shadow-sm flex flex-col gap-space-md">
+<div class="flex items-center justify-between">
+<div class="flex items-center gap-2">
+<span class="material-symbols-outlined text-primary text-[20px]">translate</span>
+<h2 class="font-title-md text-title-md text-on-surface">Ko‘p tilli ma'lumotlar</h2>
+</div>
+<span class="font-label-sm text-label-sm text-secondary font-medium">Barchasi to‘ldirilgan</span>
+</div>
+<!-- Language selector pill tabs -->
+<div class="grid grid-cols-3 gap-1 p-1 bg-surface-container-low rounded-lg">
+<button class="lang-tab py-1.5 px-2 rounded-md font-label-md text-label-md text-center font-bold bg-surface-container-lowest text-primary shadow-sm transition-all flex items-center justify-center gap-1" id="tab-uz" onclick="switchLang('uz')" type="button">
+<span>🇺🇿 O‘zbekcha</span>
+</button>
+<button class="lang-tab py-1.5 px-2 rounded-md font-label-md text-label-md text-center text-on-surface-variant hover:text-on-surface transition-all flex items-center justify-center gap-1" id="tab-ru" onclick="switchLang('ru')" type="button">
+<span>🇷🇺 Русский</span>
+<span class="w-1.5 h-1.5 rounded-full bg-primary"></span>
+</button>
+<button class="lang-tab py-1.5 px-2 rounded-md font-label-md text-label-md text-center text-on-surface-variant hover:text-on-surface transition-all flex items-center justify-center gap-1" id="tab-en" onclick="switchLang('en')" type="button">
+<span>🇬🇧 English</span>
+<span class="w-1.5 h-1.5 rounded-full bg-outline-variant"></span>
+</button>
+</div>
+<!-- Form Inputs: Dynamic by active language -->
+<div class="flex flex-col gap-space-sm" id="lang-content-uz">
+<div class="flex flex-col gap-1">
+<label class="font-label-md text-label-md text-on-surface-variant font-semibold">Mahsulot nomi (O‘zbekcha)</label>
+<div class="relative">
+<input class="w-full h-12 px-3 bg-surface-container-low rounded-lg font-body-md text-body-md text-on-surface focus:outline-none focus:bg-surface-container-lowest focus:shadow-[0_0_0_2px_#006948] transition-all" type="text" value="Mol go‘shtli Tandir Lavash (Katta)"/>
+</div>
+</div>
+<div class="flex flex-col gap-1">
+<label class="font-label-md text-label-md text-on-surface-variant font-semibold">Tarkibi va qisqa tavsifi</label>
+<textarea class="w-full p-3 bg-surface-container-low rounded-lg font-body-md text-body-md text-on-surface focus:outline-none focus:bg-surface-container-lowest focus:shadow-[0_0_0_2px_#006948] transition-all resize-none" rows="3">Maxsus marinadlangan yumshoq mol go‘shti, yangi pomidor va bodring, tandirda pishirilgan xushbo‘y yupqa non</textarea>
+<div class="flex justify-between items-center text-on-surface-variant font-body-sm text-body-sm px-1">
+<span>Mijozlar buyurtma ilovasida o‘qiydi</span>
+<span>98 / 300 belgi</span>
+</div>
+</div>
+</div>
+</div>
+<!-- Section 3: Category & Unit -->
+<div class="bg-surface-container-lowest p-space-md rounded-xl shadow-sm flex flex-col gap-space-md">
+<div class="flex items-center gap-2">
+<span class="material-symbols-outlined text-primary text-[20px]">category</span>
+<h2 class="font-title-md text-title-md text-on-surface">Kategoriya va birlik</h2>
+</div>
+<div class="grid grid-cols-1 gap-space-sm">
+<div class="flex flex-col gap-1">
+<label class="font-label-md text-label-md text-on-surface-variant font-semibold">Kategoriya</label>
+<div class="h-12 px-3 bg-surface-container-low rounded-lg flex items-center justify-between text-on-surface">
+<div class="flex items-center gap-2">
+<span class="material-symbols-outlined text-primary text-[20px]">lunch_dining</span>
+<span class="font-body-md text-body-md font-medium">Lavash &amp; Fast Food</span>
+</div>
+<button class="font-label-md text-label-md text-primary font-bold" type="button">O‘zgartirish</button>
+</div>
+</div>
+<div class="flex flex-col gap-1">
+<label class="font-label-md text-label-md text-on-surface-variant font-semibold">O‘lchov birligi</label>
+<div class="grid grid-cols-4 gap-2">
+<button class="unit-btn py-2 rounded-lg font-label-md text-label-md text-center bg-primary text-on-primary font-bold shadow-sm" type="button">dona</button>
+<button class="unit-btn py-2 rounded-lg font-label-md text-label-md text-center bg-surface-container text-on-surface-variant font-medium" type="button">kg</button>
+<button class="unit-btn py-2 rounded-lg font-label-md text-label-md text-center bg-surface-container text-on-surface-variant font-medium" type="button">porsiya</button>
+<button class="unit-btn py-2 rounded-lg font-label-md text-label-md text-center bg-surface-container text-on-surface-variant font-medium" type="button">litr</button>
+</div>
+</div>
+</div>
+</div>
+<!-- Section 4: Price & Discount Delight Bento -->
+<div class="bg-surface-container-lowest p-space-md rounded-xl shadow-sm flex flex-col gap-space-md relative overflow-hidden">
+<div class="flex items-center justify-between">
+<div class="flex items-center gap-2">
+<span class="material-symbols-outlined text-primary text-[20px]">payments</span>
+<h2 class="font-title-md text-title-md text-on-surface">Narx va chegirma</h2>
+</div>
+<div class="flex items-center gap-1.5 bg-secondary-container px-2.5 py-1 rounded-full text-on-secondary-container">
+<span class="material-symbols-outlined text-[16px]">percent</span>
+<span class="font-label-sm text-label-sm font-bold">10% Chegirma faol</span>
+</div>
+</div>
+<div class="grid grid-cols-2 gap-space-sm">
+<div class="flex flex-col gap-1">
+<label class="font-label-md text-label-md text-on-surface-variant font-semibold">Asosiy narx</label>
+<div class="h-12 px-3 bg-surface-container-low rounded-lg flex items-center justify-between">
+<input class="w-full bg-transparent font-title-md text-title-md text-on-surface font-bold focus:outline-none" type="text" value="38 000"/>
+<span class="font-body-sm text-body-sm text-on-surface-variant ml-1">so‘m</span>
+</div>
+</div>
+<div class="flex flex-col gap-1">
+<label class="font-label-md text-label-md text-primary font-semibold">Mijoz to‘laydigan narx</label>
+<div class="h-12 px-3 bg-secondary-container/40 rounded-lg flex items-center justify-between">
+<span class="font-title-md text-title-md text-primary font-bold">34 200</span>
+<span class="font-body-sm text-body-sm text-primary font-semibold ml-1">so‘m</span>
+</div>
+</div>
+</div>
+<!-- Visual Price Badge Simulation for Delight -->
+<div class="p-3 bg-surface-container-low rounded-lg flex items-center justify-between">
+<div class="flex items-center gap-2">
+<span class="line-through text-on-surface-variant font-body-md text-body-md">38 000 so‘m</span>
+<span class="material-symbols-outlined text-[16px] text-primary">arrow_forward</span>
+<span class="font-title-md text-title-md text-primary font-bold">34 200 so‘m</span>
+</div>
+<div class="text-right">
+<span class="font-label-sm text-label-sm text-primary font-bold">Foyda: 3 800 so‘m chegirma</span>
+</div>
+</div>
+</div>
+<!-- Section 5: Inventory & Barcode -->
+<div class="bg-surface-container-lowest p-space-md rounded-xl shadow-sm flex flex-col gap-space-md">
+<div class="flex items-center justify-between">
+<div class="flex items-center gap-2">
+<span class="material-symbols-outlined text-primary text-[20px]">inventory_2</span>
+<h2 class="font-title-md text-title-md text-on-surface">Zaxira va ombor nazorati</h2>
+</div>
+<span class="font-label-sm text-label-sm text-primary font-bold flex items-center gap-1">
+<span class="w-2 h-2 rounded-full bg-primary animate-pulse"></span>
+          Yetarli miqdorda
+        </span>
+</div>
+<div class="grid grid-cols-2 gap-space-sm">
+<div class="flex flex-col gap-1">
+<label class="font-label-md text-label-md text-on-surface-variant font-semibold">Hozirgi qoldiq</label>
+<div class="h-12 px-3 bg-surface-container-low rounded-lg flex items-center justify-between">
+<input class="w-full bg-transparent font-title-md text-title-md text-on-surface font-bold focus:outline-none" type="number" value="42"/>
+<span class="font-body-sm text-body-sm text-on-surface-variant">dona</span>
+</div>
+</div>
+<div class="flex flex-col gap-1">
+<label class="font-label-md text-label-md text-on-surface-variant font-semibold">Ogohlantirish chegarasi</label>
+<div class="h-12 px-3 bg-surface-container-low rounded-lg flex items-center justify-between">
+<input class="w-full bg-transparent font-title-md text-title-md text-on-surface font-bold focus:outline-none" type="number" value="5"/>
+<span class="font-body-sm text-body-sm text-on-surface-variant">dona</span>
+</div>
+</div>
+</div>
+<!-- Barcode Scanner Display -->
+<div class="flex flex-col gap-1">
+<label class="font-label-md text-label-md text-on-surface-variant font-semibold">Shtrix-kod (EAN-13)</label>
+<div class="h-12 px-3 bg-surface-container-low rounded-lg flex items-center justify-between">
+<div class="flex items-center gap-2">
+<span class="material-symbols-outlined text-primary text-[20px]">barcode_scanner</span>
+<span class="font-title-sm text-title-sm tracking-wider font-mono text-on-surface">4780012345678</span>
+</div>
+<span class="font-label-sm text-label-sm bg-secondary-container text-on-secondary-container font-bold px-2 py-0.5 rounded-full flex items-center gap-1">
+<span class="material-symbols-outlined text-[14px]">verified</span>
+            Skanerlangan
+          </span>
+</div>
+</div>
+</div>
+<!-- Section 6: Status & Cooking Logistics -->
+<div class="bg-surface-container-lowest p-space-md rounded-xl shadow-sm flex flex-col gap-space-md">
+<div class="flex items-center gap-2">
+<span class="material-symbols-outlined text-primary text-[20px]">tune</span>
+<h2 class="font-title-md text-title-md text-on-surface">Holat va sozlamalar</h2>
+</div>
+<!-- Switch item: In Stock Active -->
+<div class="flex items-center justify-between p-3 bg-surface-container-low rounded-lg">
+<div class="flex flex-col">
+<span class="font-title-sm text-title-sm text-on-surface font-semibold">Sotuvda faol</span>
+<span class="font-body-sm text-body-sm text-on-surface-variant">Mijozlar buyurtma berishi mumkin</span>
+</div>
+<!-- Accessible Native Toggle Component -->
+<button aria-checked="true" class="w-12 h-7 bg-primary rounded-full p-0.5 flex items-center transition-colors relative" id="active-toggle" role="switch" type="button">
+<span class="w-6 h-6 rounded-full bg-surface-container-lowest shadow-md transform translate-x-5 transition-transform"></span>
+</button>
+</div>
+<!-- Preparation Time Selection -->
+<div class="flex items-center justify-between p-3 bg-surface-container-low rounded-lg">
+<div class="flex items-center gap-2">
+<span class="material-symbols-outlined text-primary text-[22px]">timer</span>
+<div class="flex flex-col">
+<span class="font-title-sm text-title-sm text-on-surface font-semibold">Tayyorlanish vaqti</span>
+<span class="font-body-sm text-body-sm text-on-surface-variant">Oshxona tayyorgarligi</span>
+</div>
+</div>
+<div class="flex items-center gap-1 bg-surface-container-lowest px-3 py-1.5 rounded-lg shadow-sm">
+<span class="font-title-sm text-title-sm text-on-surface font-bold">10-15 daqiqa</span>
+<span class="material-symbols-outlined text-on-surface-variant text-[18px]">expand_more</span>
+</div>
+</div>
+</div>
+<!-- Section 7: Destructive & Archive Zone -->
+<div class="p-space-md rounded-xl bg-error-container/30 flex flex-col gap-space-sm">
+<div class="flex items-start gap-3">
+<span class="material-symbols-outlined text-error text-[24px] mt-0.5">warning</span>
+<div class="flex flex-col">
+<h3 class="font-title-sm text-title-sm text-error font-bold">Katalogdan o‘chirish yoki arxivlash</h3>
+<p class="font-body-sm text-body-sm text-on-surface-variant mt-0.5">O‘chirilgan mahsulot arxivga o‘tadi va mijozlarga ko‘rinmaydi. Tarixiy hisobotlar o‘zgarmay qoladi.</p>
+</div>
+</div>
+<div class="flex gap-2 pt-1">
+<button class="w-full py-2.5 px-3 rounded-lg bg-surface-container-lowest text-error font-title-sm text-title-sm font-semibold shadow-sm hover:bg-error-container transition-colors active:scale-98 flex items-center justify-center gap-1.5" type="button">
+<span class="material-symbols-outlined text-[18px]">archive</span>
+          Mahsulotni arxivlash
+        </button>
+</div>
+</div>
+</div>
+<!-- Bottom Sticky Actions Dock (Safe Floating Surface Level 2) -->
+<div class="fixed bottom-0 inset-x-0 bg-surface-container-lowest/95 backdrop-blur-md px-margin py-3 shadow-[0_-4px_16px_rgba(0,0,0,0.06)] z-40">
+<div class="flex items-center gap-space-sm max-w-md mx-auto">
+<button class="w-1/3 h-12 rounded-lg bg-surface-container-high text-on-surface font-title-sm text-title-sm font-semibold active:scale-95 transition-transform flex items-center justify-center" onclick="history.back()" type="button">
+        Bekor qilish
+      </button>
+<button class="w-2/3 h-12 rounded-lg bg-primary text-on-primary font-title-sm text-title-sm font-bold shadow-md active:scale-95 transition-all flex items-center justify-center gap-2" id="save-btn" type="button">
+<span class="material-symbols-outlined text-[20px]">save</span>
+<span>O‘zgarishlarni saqlash</span>
+</button>
+</div>
+</div>
+<!-- Interactive Client Micro-Script -->
+<script>
+    // Tab switching demo state
+    function switchLang(lang) {
+      document.querySelectorAll('.lang-tab').forEach(el => {
+        el.classList.remove('bg-surface-container-lowest', 'text-primary', 'shadow-sm', 'font-bold');
+        el.classList.add('text-on-surface-variant');
+      });
+      const activeBtn = document.getElementById('tab-' + lang);
+      if (activeBtn) {
+        activeBtn.classList.remove('text-on-surface-variant');
+        activeBtn.classList.add('bg-surface-container-lowest', 'text-primary', 'shadow-sm', 'font-bold');
+      }
+    }
+
+    // Toggle switch interaction
+    const toggle = document.getElementById('active-toggle');
+    if (toggle) {
+      toggle.addEventListener('click', () => {
+        const isChecked = toggle.getAttribute('aria-checked') === 'true';
+        toggle.setAttribute('aria-checked', !isChecked);
+        const thumb = toggle.querySelector('span');
+        if (isChecked) {
+          toggle.classList.remove('bg-primary');
+          toggle.classList.add('bg-surface-container-highest');
+          thumb.classList.remove('translate-x-5');
+          thumb.classList.add('translate-x-0');
+        } else {
+          toggle.classList.remove('bg-surface-container-highest');
+          toggle.classList.add('bg-primary');
+          thumb.classList.remove('translate-x-0');
+          thumb.classList.add('translate-x-5');
+        }
+      });
+    }
+
+    // Unit Selector active switch
+    document.querySelectorAll('.unit-btn').forEach(btn => {
+      btn.addEventListener('click', () => {
+        document.querySelectorAll('.unit-btn').forEach(b => {
+          b.classList.remove('bg-primary', 'text-on-primary', 'shadow-sm', 'font-bold');
+          b.classList.add('bg-surface-container', 'text-on-surface-variant', 'font-medium');
+        });
+        btn.classList.remove('bg-surface-container', 'text-on-surface-variant', 'font-medium');
+        btn.classList.add('bg-primary', 'text-on-primary', 'shadow-sm', 'font-bold');
+      });
+    });
+
+    // Save Feedback interaction
+    const saveBtn = document.getElementById('save-btn');
+    if (saveBtn) {
+      saveBtn.addEventListener('click', () => {
+        const originalContent = saveBtn.innerHTML;
+        saveBtn.innerHTML = '<span class="material-symbols-outlined text-[20px] animate-spin">sync</span> Saqlanmoqda...';
+        setTimeout(() => {
+          saveBtn.innerHTML = '<span class="material-symbols-outlined text-[20px]">check_circle</span> Saqlandi!';
+          saveBtn.classList.remove('bg-primary');
+          saveBtn.classList.add('bg-primary-container');
+          setTimeout(() => {
+            saveBtn.innerHTML = originalContent;
+            saveBtn.classList.remove('bg-primary-container');
+            saveBtn.classList.add('bg-primary');
+          }, 1500);
+        }, 600);
+      });
+    }
+  </script>
+</div></main></body></html>

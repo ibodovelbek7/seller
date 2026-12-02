@@ -1,0 +1,6 @@
+{
+  "name": "OlibKel Seller",
+  "description": "Tadbirkorlar va do‘kon egalari uchun do‘kon, ombor va buyurtmalarni boshqarish tizimi",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
