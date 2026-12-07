@@ -1,0 +1,422 @@
+import { apiEnvelope, generateIdempotencyKey } from './apiClient';
+
+export interface PosSyncProductDto {
+  id: number;
+  name: string;
+  barcode: string | null;
+  sku: string | null;
+  category_id: number | null;
+  price: number;
+  cost_price: number | null;
+  stock_qty: number | null;
+  unit: string;
+  is_active: boolean;
+  in_stock: boolean;
+  image_url: string | null;
+  updated_at: string;
+}
+
+export interface PosSyncStatusDto {
+  local_products_count: number;
+  online_products_count: number;
+  is_synced: boolean;
+  local_checksum: string | null;
+  differences: {
+    new_online: number;
+    updated_online: number;
+    deleted_online: number;
+    total_diff: number;
+    count_difference: number;
+  };
+  server_time: string;
+  full_sync_required: boolean;
+}
+
+export interface PosSyncProductsPageDto {
+  synced_at: string;
+  snapshot_id: number;
+  checksum: string;
+  items: PosSyncProductDto[];
+  deleted_ids: number[];
+  pagination: {
+    current_page: number;
+    total_pages: number;
+    total_items: number;
+    has_next: boolean;
+  };
+}
+
+export interface PosShiftDto {
+  id: number;
+  is_open: boolean;
+  opening_cash: number;
+  opened_at: string;
+  cashier_id: number;
+  cashier_name: string | null;
+  sales_count: number;
+  cash_revenue: number;
+  card_revenue: number;
+  cash_refunds: number;
+  card_refunds: number;
+  expected_cash: number;
+  actual_cash?: number | null;
+  difference?: number | null;
+  note?: string | null;
+  closed_at?: string | null;
+}
+
+export interface PosSaleRequestDto {
+  offline_id: string;
+  shift_id: number;
+  items: Array<{
+    product_id: number;
+    quantity: number;
+    unit_price: number;
+    discount_amount?: number;
+  }>;
+  subtotal: number;
+  discount_total: number;
+  total_amount: number;
+  payment_method: 'cash' | 'card' | 'debt' | 'mix';
+  paid_amount: number;
+  change_amount: number;
+  cash_amount?: number;
+  card_amount?: number;
+  debtor_id?: number | null;
+  sold_at: string;
+}
+
+export interface PosSaleCreatedDto {
+  id: number;
+  receipt_number: string;
+  total_amount: number;
+  change_amount: number;
+  sold_at: string;
+}
+
+export interface PosSalesHistoryItemDto {
+  id: number;
+  receipt_number: string;
+  total_amount: number;
+  subtotal_amount: number | null;
+  discount_amount: number | null;
+  final_amount: number;
+  totals_reconciliation_required: boolean;
+  payment_method: string;
+  legacy_payment_method: string | null;
+  status: 'completed' | 'refunded' | 'partially_refunded' | string;
+  items_count: number;
+  cashier: { id: number; name: string } | null;
+  customer: { id: number; name: string; phone?: string | null } | null;
+  created_at: string;
+  sold_at: string | null;
+  offline_id: string | null;
+  shift_id: number | null;
+  paid_amount: number | null;
+  change_amount: number | null;
+  cash_amount: number;
+  card_amount: number;
+  debt_amount: number;
+  refunded_amount: number;
+  net_amount: number;
+  unallocated_amount: number;
+  payment_data_complete: boolean;
+  refunded_quantities: Record<string, number>;
+}
+
+export interface PosSaleDetailDto extends PosSalesHistoryItemDto {
+  items: Array<{
+    id: number;
+    sale_item_id: number;
+    product_id: number | null;
+    name: string;
+    quantity: number;
+    unit_price: number;
+    total_price: number;
+    final_price: number;
+    discount_amount: number | null;
+    refunded_qty: number;
+  }>;
+}
+
+export interface PosSalesHistoryResponseDto {
+  summary: {
+    total_sales_count: number;
+    total_amount: number;
+    cash_amount: number;
+    card_amount: number;
+    debt_amount: number;
+    refunded_amount: number;
+    net_amount: number;
+    unallocated_amount: number;
+    payment_data_complete: boolean;
+    currency: string;
+  };
+  items: PosSalesHistoryItemDto[];
+  pagination: {
+    current_page: number;
+    total_pages: number;
+    total_items: number;
+    limit: number;
+    has_next: boolean;
+  };
+}
+
+export interface PosRefundResponseDto {
+  refund_id: number;
+  sale_id: number;
+  shift_id: number;
+  status: string;
+  refunded_amount: number;
+  amount: number;
+  total_refund: number;
+  debt_cancelled: number;
+  refund_method: 'cash' | 'card';
+  reason: string;
+  items: Array<{ product_id: number | null; sale_item_id: number | null; quantity: number }>;
+  refunded_at: string;
+}
+
+export interface PosCatalogCache {
+  syncedAt: string | null;
+  checksum: string | null;
+  items: PosSyncProductDto[];
+}
+
+export interface PosOutboxEntry {
+  offline_id: string;
+  store_id: number;
+  payload: PosSaleRequestDto;
+  created_at: string;
+  last_error?: string | null;
+}
+
+const POS_CATALOG_KEY = (storeId: number | string) => `olibkel_pos_catalog_${storeId}`;
+const POS_OUTBOX_KEY = (storeId: number | string) => `olibkel_pos_outbox_${storeId}`;
+
+export function loadPosCatalogCache(storeId: number | string): PosCatalogCache {
+  try {
+    const raw = window.localStorage.getItem(POS_CATALOG_KEY(storeId));
+    if (!raw) return { syncedAt: null, checksum: null, items: [] };
+    return JSON.parse(raw) as PosCatalogCache;
+  } catch {
+    return { syncedAt: null, checksum: null, items: [] };
+  }
+}
+
+export function savePosCatalogCache(storeId: number | string, cache: PosCatalogCache): void {
+  try {
+    window.localStorage.setItem(POS_CATALOG_KEY(storeId), JSON.stringify(cache));
+  } catch {
+    // ignore
+  }
+}
+
+export function loadPosOutbox(storeId: number | string): PosOutboxEntry[] {
+  try {
+    const raw = window.localStorage.getItem(POS_OUTBOX_KEY(storeId));
+    if (!raw) return [];
+    return JSON.parse(raw) as PosOutboxEntry[];
+  } catch {
+    return [];
+  }
+}
+
+export function savePosOutbox(storeId: number | string, entries: PosOutboxEntry[]): void {
+  try {
+    window.localStorage.setItem(POS_OUTBOX_KEY(storeId), JSON.stringify(entries));
+  } catch {
+    // ignore
+  }
+}
+
+export const posApi = {
+  checkSyncStatus(
+    storeId: number | string,
+    payload: {
+      local_products_count: number;
+      last_synced_at: string | null;
+      local_checksum: string | null;
+    }
+  ): Promise<PosSyncStatusDto> {
+    return apiEnvelope<PosSyncStatusDto>(`/api/v1/stores/${storeId}/pos/sync/status`, {
+      method: 'POST',
+      body: payload,
+    });
+  },
+
+  syncProductsPage(
+    storeId: number | string,
+    params: { since?: string | null; page?: number; limit?: number; snapshot_id?: number }
+  ): Promise<PosSyncProductsPageDto> {
+    return apiEnvelope<PosSyncProductsPageDto>(`/api/v1/stores/${storeId}/pos/sync/products`, {
+      query: {
+        since: params.since ?? undefined,
+        page: params.page ?? 1,
+        limit: params.limit ?? 500,
+        snapshot_id: params.snapshot_id,
+      },
+    });
+  },
+
+  /**
+   * Barcha sahifalarni snapshot_id bilan atomic yuklab, checkpoint/checksum ni oxirida yangilaydi.
+   */
+  async syncAllProducts(
+    storeId: number | string,
+    forceFull = false
+  ): Promise<PosCatalogCache> {
+    const existing = loadPosCatalogCache(storeId);
+    const useSince = !forceFull && existing.syncedAt ? existing.syncedAt : null;
+
+    let page = 1;
+    let snapshotId: number | undefined;
+    let lastSyncedAt = existing.syncedAt;
+    let lastChecksum = existing.checksum;
+    let deletedIds: number[] = [];
+    const fetchedItems: PosSyncProductDto[] = [];
+
+    while (true) {
+      const res = await this.syncProductsPage(storeId, {
+        since: useSince,
+        page,
+        limit: 500,
+        snapshot_id: snapshotId,
+      });
+      snapshotId = res.snapshot_id;
+      lastSyncedAt = res.synced_at;
+      lastChecksum = res.checksum;
+      deletedIds = res.deleted_ids || [];
+      fetchedItems.push(...res.items);
+
+      if (!res.pagination.has_next) break;
+      page += 1;
+    }
+
+    let mergedMap = new Map<number, PosSyncProductDto>();
+    if (useSince) {
+      existing.items.forEach((item) => mergedMap.set(item.id, item));
+      deletedIds.forEach((id) => mergedMap.delete(id));
+    }
+    fetchedItems.forEach((item) => {
+      mergedMap.set(item.id, item);
+    });
+
+    const nextCache: PosCatalogCache = {
+      syncedAt: lastSyncedAt,
+      checksum: lastChecksum,
+      items: Array.from(mergedMap.values()),
+    };
+    savePosCatalogCache(storeId, nextCache);
+    return nextCache;
+  },
+
+  searchProducts(
+    storeId: number | string,
+    params: {
+      q?: string;
+      category_id?: number | 'all';
+      in_stock_only?: boolean;
+      limit?: number;
+    }
+  ): Promise<{ items: PosSyncProductDto[] }> {
+    return apiEnvelope<{ items: PosSyncProductDto[] }>(
+      `/api/v1/stores/${storeId}/pos/products/search`,
+      { query: params }
+    );
+  },
+
+  lookupBarcode(
+    storeId: number | string,
+    barcode: string
+  ): Promise<{ item: PosSyncProductDto }> {
+    return apiEnvelope<{ item: PosSyncProductDto }>(
+      `/api/v1/stores/${storeId}/pos/products/barcode/${encodeURIComponent(barcode.trim())}`
+    );
+  },
+
+  getCurrentShift(storeId: number | string): Promise<PosShiftDto | null> {
+    return apiEnvelope<PosShiftDto | null>(`/api/v1/stores/${storeId}/pos/shifts/current`);
+  },
+
+  openShift(storeId: number | string, openingCash: number): Promise<PosShiftDto> {
+    return apiEnvelope<PosShiftDto>(`/api/v1/stores/${storeId}/pos/shifts/open`, {
+      method: 'POST',
+      body: { opening_cash: openingCash },
+    });
+  },
+
+  closeShift(
+    storeId: number | string,
+    shiftId: number,
+    payload: { actual_cash: number; note?: string | null }
+  ): Promise<PosShiftDto> {
+    return apiEnvelope<PosShiftDto>(`/api/v1/stores/${storeId}/pos/shifts/${shiftId}/close`, {
+      method: 'POST',
+      body: payload,
+    });
+  },
+
+  createSale(storeId: number | string, payload: PosSaleRequestDto): Promise<PosSaleCreatedDto> {
+    return apiEnvelope<PosSaleCreatedDto>(`/api/v1/stores/${storeId}/pos/sales`, {
+      method: 'POST',
+      body: payload,
+    });
+  },
+
+  batchSyncSales(
+    storeId: number | string,
+    sales: PosSaleRequestDto[]
+  ): Promise<{
+    results: Array<{
+      offline_id: string;
+      success: boolean;
+      data?: PosSaleCreatedDto;
+      error?: { code?: string; message?: string };
+    }>;
+  }> {
+    return apiEnvelope(`/api/v1/stores/${storeId}/pos/sales/batch-sync`, {
+      method: 'POST',
+      body: { sales },
+    });
+  },
+
+  getSalesHistory(
+    storeId: number | string,
+    params?: {
+      search?: string;
+      payment_method?: 'all' | 'cash' | 'card' | 'debt' | 'mixed';
+      status?: 'all' | 'completed' | 'refunded' | 'partially_refunded';
+      cashier_id?: number | 'all';
+      from?: string;
+      to?: string;
+      page?: number;
+      limit?: number;
+    }
+  ): Promise<PosSalesHistoryResponseDto> {
+    return apiEnvelope<PosSalesHistoryResponseDto>(`/api/v1/stores/${storeId}/pos/sales`, {
+      query: params,
+    });
+  },
+
+  getSaleDetail(storeId: number | string, saleId: number): Promise<PosSaleDetailDto> {
+    return apiEnvelope<PosSaleDetailDto>(`/api/v1/stores/${storeId}/pos/sales/${saleId}`);
+  },
+
+  refundSale(
+    storeId: number | string,
+    saleId: number,
+    payload: {
+      reason: string;
+      refund_method: 'cash' | 'card';
+      items: Array<{ sale_item_id: number; quantity: number } | { product_id: number; quantity: number }>;
+    },
+    idempotencyKey = generateIdempotencyKey()
+  ): Promise<PosRefundResponseDto> {
+    return apiEnvelope<PosRefundResponseDto>(`/api/v1/stores/${storeId}/pos/sales/${saleId}/refund`, {
+      method: 'POST',
+      idempotencyKey,
+      body: payload,
+    });
+  },
+};

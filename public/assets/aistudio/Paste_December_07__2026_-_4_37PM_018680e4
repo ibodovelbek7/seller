@@ -1,0 +1,1350 @@
+<!-- 82 — Ombor Mahsuloti (Yaratish / Tahrirlash) -->
+<!DOCTYPE html>
+
+<html lang="uz"><head>
+<meta charset="utf-8"/>
+<meta content="width=device-width, initial-scale=1.0" name="viewport"/>
+<title>OlibKel Seller — Ombor mahsuloti</title>
+<link href="https://fonts.googleapis.com" rel="preconnect"/>
+<link crossorigin="" href="https://fonts.gstatic.com" rel="preconnect"/>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&amp;display=swap" rel="stylesheet"/>
+<link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:wght,FILL@100..700,0..1&amp;display=swap" rel="stylesheet"/>
+<link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:wght,FILL@100..700,0..1&amp;display=swap" rel="stylesheet"/>
+<script src="https://cdn.tailwindcss.com?plugins=forms,container-queries"></script>
+<script id="tailwind-config">
+    tailwind.config = {
+      darkMode: "class",
+      theme: {
+        extend: {
+          "colors": {
+            "primary": "#006948",
+            "secondary-fixed": "#b0f0d6",
+            "tertiary-fixed": "#e1e0ff",
+            "surface-variant": "#dce2f3",
+            "inverse-primary": "#68dba9",
+            "surface-dim": "#d3daea",
+            "on-primary-container": "#f5fff7",
+            "secondary": "#2b6954",
+            "tertiary-container": "#6063ee",
+            "on-error-container": "#93000a",
+            "primary-container": "#00855d",
+            "on-primary-fixed": "#002114",
+            "on-secondary": "#ffffff",
+            "outline-variant": "#bccac0",
+            "tertiary-fixed-dim": "#c0c1ff",
+            "primary-fixed-dim": "#68dba9",
+            "on-tertiary": "#ffffff",
+            "background": "#f9f9ff",
+            "on-error": "#ffffff",
+            "surface-container-low": "#f0f3ff",
+            "surface-bright": "#f9f9ff",
+            "on-tertiary-fixed": "#07006c",
+            "on-secondary-fixed-variant": "#0b513d",
+            "inverse-on-surface": "#ebf1ff",
+            "on-primary": "#ffffff",
+            "error": "#ba1a1a",
+            "secondary-container": "#adedd3",
+            "outline": "#6d7a72",
+            "on-surface-variant": "#3d4a42",
+            "surface-container-high": "#e2e8f8",
+            "on-tertiary-fixed-variant": "#2f2ebe",
+            "on-primary-fixed-variant": "#005137",
+            "secondary-fixed-dim": "#95d3ba",
+            "tertiary": "#4648d4",
+            "surface": "#f9f9ff",
+            "surface-container-lowest": "#ffffff",
+            "surface-tint": "#006c4a",
+            "on-tertiary-container": "#fffbff",
+            "on-secondary-container": "#306d58",
+            "inverse-surface": "#2a313d",
+            "surface-container": "#e7eefe",
+            "surface-container-highest": "#dce2f3",
+            "primary-fixed": "#85f8c4",
+            "on-secondary-fixed": "#002117",
+            "error-container": "#ffdad6",
+            "on-surface": "#151c27",
+            "on-background": "#151c27"
+          },
+          "borderRadius": {
+            "DEFAULT": "0.25rem",
+            "lg": "0.5rem",
+            "xl": "0.75rem",
+            "full": "9999px"
+          },
+          "spacing": {
+            "space-md": "1rem",
+            "margin": "1rem",
+            "gutter": "1rem",
+            "space-sm": "0.5rem",
+            "gutter-sm": "0.75rem",
+            "margin-tablet": "1.5rem",
+            "space-xs": "0.25rem",
+            "space-xl": "2rem",
+            "space-lg": "1.5rem"
+          },
+          "fontFamily": {
+            "body-md": ["Inter"],
+            "title-sm": ["Inter"],
+            "body-lg": ["Inter"],
+            "headline-sm": ["Inter"],
+            "label-md": ["Inter"],
+            "label-sm": ["Inter"],
+            "headline-lg": ["Inter"],
+            "currency-display": ["Inter"],
+            "headline-md": ["Inter"],
+            "display-lg": ["Inter"],
+            "body-sm": ["Inter"],
+            "title-md": ["Inter"],
+            "label-lg": ["Inter"]
+          },
+          "fontSize": {
+            "body-md": ["14px", { "lineHeight": "20px", "fontWeight": "400" }],
+            "title-sm": ["14px", { "lineHeight": "20px", "fontWeight": "600" }],
+            "body-lg": ["16px", { "lineHeight": "24px", "fontWeight": "400" }],
+            "headline-sm": ["18px", { "lineHeight": "26px", "letterSpacing": "-0.005em", "fontWeight": "600" }],
+            "label-md": ["12px", { "lineHeight": "16px", "letterSpacing": "0.02em", "fontWeight": "600" }],
+            "label-sm": ["11px", { "lineHeight": "14px", "letterSpacing": "0.04em", "fontWeight": "600" }],
+            "headline-lg": ["24px", { "lineHeight": "32px", "letterSpacing": "-0.015em", "fontWeight": "700" }],
+            "currency-display": ["24px", { "lineHeight": "30px", "letterSpacing": "-0.01em", "fontWeight": "700" }],
+            "headline-md": ["20px", { "lineHeight": "28px", "letterSpacing": "-0.01em", "fontWeight": "600" }],
+            "display-lg": ["32px", { "lineHeight": "40px", "letterSpacing": "-0.02em", "fontWeight": "700" }],
+            "body-sm": ["12px", { "lineHeight": "16px", "fontWeight": "400" }],
+            "title-md": ["16px", { "lineHeight": "24px", "fontWeight": "600" }],
+            "label-lg": ["14px", { "lineHeight": "20px", "fontWeight": "500" }]
+          }
+        }
+      }
+    }
+  </script>
+<style>
+    body {
+      font-family: 'Inter', sans-serif;
+      -webkit-tap-highlight-color: transparent;
+    }
+    .material-symbols-outlined {
+      font-variation-settings: 'FILL' 0, 'wght' 400, 'GRAD' 0, 'opsz' 24;
+    }
+  </style>
+<style>
+    body {
+      min-height: max(884px, 100dvh);
+    }
+  </style>
+  </head>
+<body class="bg-background text-on-background min-h-screen flex flex-col">
+<!-- TopAppBar -->
+<header class="sticky top-0 z-40 flex items-center justify-between w-full px-4 h-16 bg-surface-container-lowest shadow-sm">
+<div class="flex items-center gap-3">
+<button aria-label="Orqaga" class="flex items-center justify-center w-12 h-12 -ml-2 rounded-full text-on-surface hover:bg-surface-container-low active:scale-95 transition-transform duration-150" type="button">
+<span class="material-symbols-outlined">arrow_back</span>
+</button>
+<h1 class="font-headline-sm text-headline-sm font-bold text-on-surface tracking-tight">Ombor mahsuloti</h1>
+</div>
+<button aria-label="O'chirish" class="flex items-center justify-center w-12 h-12 -mr-2 rounded-full text-error hover:bg-error-container/40 active:scale-95 transition-transform duration-150" type="button">
+<span class="material-symbols-outlined">delete</span>
+</button>
+</header>
+<!-- Main Content -->
+<main class="flex-1 w-full max-w-lg mx-auto px-4 pt-4 pb-32 space-y-4">
+<!-- 1. Image Upload Card -->
+<section class="bg-surface-container-lowest rounded-xl p-4 shadow-sm border border-outline-variant/40">
+<div class="flex items-center gap-4">
+<div class="relative w-24 h-24 rounded-xl overflow-hidden bg-surface-container-low border border-outline-variant/40 shrink-0">
+<img class="w-full h-full object-cover" data-alt="A crisp, high-resolution studio product photograph of a chilled 1.5-liter dark cola beverage bottle with subtle condensation droplets, centered on a clean, bright off-white retail surface. Soft, diffused natural lighting highlights the glossy label and clear plastic contours, creating a modern, trustworthy light-mode e-commerce aesthetic with subtle cool shadows." src="https://lh3.googleusercontent.com/aida-public/AB6AXuDDrbbmWaULcbzbF7SCo9Hr6Hz_lEJ0Mw4GKXK0iHY_vkCjTG3bGcY1wyosxa8p2ofiYh7H5zPOWOA1klN1y3SuOHycxezUAxS5T0PSK1RNlLz-GmxaTHAOF-r-vi8YdgEHjPFBoTs6cql3RgjFL1wfyrgQ_xCRz7G7FezzCisHYoWmiTvq7ESZYaK1nKfX8faMn_93hIelUsaHv47rP32Lc-Ph5d5JTHifryYaMnw"/>
+</div>
+<div class="flex-1 min-w-0">
+<p class="font-title-sm text-title-sm text-on-surface mb-1">Mahsulot rasmi</p>
+<p class="font-body-sm text-body-sm text-on-surface-variant mb-3">Kvadrat formatda (1:1), JPG yoki PNG</p>
+<button class="inline-flex items-center gap-2 px-3.5 h-10 rounded-lg bg-surface-container-low text-primary font-label-md text-label-md border border-outline-variant/50 hover:bg-secondary-container/40 active:scale-95 transition-all duration-150" type="button">
+<span class="material-symbols-outlined text-[18px]">photo_camera</span>
+<span>Rasm yuklash / o'zgartirish</span>
+</button>
+</div>
+</div>
+</section>
+<!-- 2. Product Name & Unit Selector Card -->
+<section class="bg-surface-container-lowest rounded-xl p-4 shadow-sm border border-outline-variant/40 space-y-4">
+<!-- Mahsulot nomi * -->
+<div>
+<label class="block font-label-md text-label-md text-on-surface-variant mb-1.5" for="product-name">
+          Mahsulot nomi <span class="text-error">*</span>
+</label>
+<input class="w-full h-12 px-4 rounded-lg bg-surface-container-lowest border border-outline-variant font-body-md text-body-md text-on-surface placeholder:text-outline focus:outline-none focus:border-primary focus:ring-1 focus:ring-primary transition-colors" id="product-name" placeholder="Masalan: Cola 1.5L" type="text" value="Cola 1.5L"/>
+</div>
+<!-- O'lchov birligi -->
+<div>
+<span class="block font-label-md text-label-md text-on-surface-variant mb-2">
+          O'lchov birligi
+        </span>
+<div class="grid grid-cols-4 gap-2 p-1 rounded-xl bg-surface-container-low border border-outline-variant/40" id="unit-selector">
+<button class="unit-btn h-10 rounded-lg font-title-sm text-title-sm bg-primary text-on-primary shadow-sm transition-all duration-150" data-unit="Dona" type="button">
+            Dona
+          </button>
+<button class="unit-btn h-10 rounded-lg font-label-lg text-label-lg text-on-surface-variant hover:bg-surface-container-lowest/60 transition-all duration-150" data-unit="Kg" type="button">
+            Kg
+          </button>
+<button class="unit-btn h-10 rounded-lg font-label-lg text-label-lg text-on-surface-variant hover:bg-surface-container-lowest/60 transition-all duration-150" data-unit="Litr" type="button">
+            Litr
+          </button>
+<button class="unit-btn h-10 rounded-lg font-label-lg text-label-lg text-on-surface-variant hover:bg-surface-container-lowest/60 transition-all duration-150" data-unit="Blok" type="button">
+            Blok
+          </button>
+</div>
+</div>
+</section>
+<!-- 3. Minimum Quantity Threshold Card -->
+<section class="bg-surface-container-lowest rounded-xl p-4 shadow-sm border border-outline-variant/40 space-y-3">
+<div>
+<label class="block font-label-md text-label-md text-on-surface-variant mb-1.5" for="min-quantity">
+          Minimal qoldiq chegarasi (min_quantity) <span class="text-error">*</span>
+</label>
+<div class="relative">
+<input class="w-full h-12 px-4 pr-16 rounded-lg bg-surface-container-lowest border border-outline-variant font-title-md text-title-md text-on-surface focus:outline-none focus:border-primary focus:ring-1 focus:ring-primary transition-colors" id="min-quantity" inputmode="numeric" type="number" value="20"/>
+<span class="absolute right-4 top-1/2 -translate-y-1/2 font-label-md text-label-md text-on-surface-variant" id="unit-suffix">
+            dona
+          </span>
+</div>
+</div>
+<!-- Helper text in emerald -->
+<div class="flex items-start gap-2.5 p-3 rounded-lg bg-secondary-container/40 border border-primary/20">
+<span class="material-symbols-outlined text-primary text-[20px] shrink-0 mt-0.5">notifications_active</span>
+<p class="font-body-sm text-body-sm text-on-secondary-container" id="threshold-helper">
+          Qoldiq 20 donadan kamaysa, sizga avtomatik bildirishnoma (notification) yuboriladi.
+        </p>
+</div>
+</section>
+<!-- 4. Optional Barcode Card -->
+<section class="bg-surface-container-lowest rounded-xl p-4 shadow-sm border border-outline-variant/40">
+<label class="block font-label-md text-label-md text-on-surface-variant mb-1.5" for="barcode">
+        Shtrix-kod (Barcode) <span class="font-body-sm text-body-sm text-outline">(ixtiyoriy)</span>
+</label>
+<div class="relative flex items-center">
+<input class="w-full h-12 pl-4 pr-14 rounded-lg bg-surface-container-lowest border border-outline-variant font-body-md text-body-md text-on-surface placeholder:text-outline focus:outline-none focus:border-primary focus:ring-1 focus:ring-primary transition-colors" id="barcode" inputmode="numeric" placeholder="Shtrix-kodni kiriting yoki skanerlang" type="text"/>
+<button aria-label="Shtrix-kodni skanerlash" class="absolute right-1.5 flex items-center justify-center w-10 h-10 rounded-lg text-primary hover:bg-surface-container-low active:scale-95 transition-all duration-150" type="button">
+<span class="material-symbols-outlined">qr_code_scanner</span>
+</button>
+</div>
+</section>
+</main>
+<!-- Sticky Bottom Action Container -->
+<div class="fixed bottom-0 left-0 right-0 z-40 bg-surface-container-lowest shadow-md px-4 py-3">
+<div class="max-w-lg mx-auto flex flex-col gap-2">
+<button class="w-full h-12 rounded-lg bg-primary text-on-primary font-title-sm text-title-sm shadow-sm hover:bg-primary-container active:scale-[0.98] transition-all duration-150" type="button">
+        Saqlash
+      </button>
+<button class="w-full h-11 rounded-lg text-on-surface-variant font-title-sm text-title-sm hover:bg-surface-container-low active:scale-[0.98] transition-all duration-150" type="button">
+        Bekor qilish
+      </button>
+</div>
+</div>
+<script>
+    const unitButtons = document.querySelectorAll('.unit-btn');
+    const unitSuffix = document.getElementById('unit-suffix');
+    const minQtyInput = document.getElementById('min-quantity');
+    const thresholdHelper = document.getElementById('threshold-helper');
+
+    let currentUnit = 'dona';
+
+    function updateHelperText() {
+      const val = minQtyInput.value || '0';
+      thresholdHelper.textContent = `Qoldiq ${val} ${currentUnit}dan kamaysa, sizga avtomatik bildirishnoma (notification) yuboriladi.`;
+    }
+
+    unitButtons.forEach((btn) => {
+      btn.addEventListener('click', () => {
+        unitButtons.forEach((b) => {
+          b.className = 'unit-btn h-10 rounded-lg font-label-lg text-label-lg text-on-surface-variant hover:bg-surface-container-lowest/60 transition-all duration-150';
+        });
+        btn.className = 'unit-btn h-10 rounded-lg font-title-sm text-title-sm bg-primary text-on-primary shadow-sm transition-all duration-150';
+        currentUnit = btn.dataset.unit.toLowerCase();
+        unitSuffix.textContent = currentUnit;
+        updateHelperText();
+      });
+    });
+
+    minQtyInput.addEventListener('input', updateHelperText);
+  </script>
+</body></html>
+
+<!-- 81 — Ombor va Nakladnoylar -->
+<!DOCTYPE html>
+
+<html lang="uz"><head>
+<meta charset="utf-8"/>
+<meta content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" name="viewport"/>
+<title>OlibKel Seller — Ombor va Nakladnoylar</title>
+<link href="https://fonts.googleapis.com" rel="preconnect"/>
+<link crossorigin="" href="https://fonts.gstatic.com" rel="preconnect"/>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&amp;display=swap" rel="stylesheet"/>
+<link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:wght,FILL@100..700,0..1&amp;display=swap" rel="stylesheet"/>
+<link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:wght,FILL@100..700,0..1&amp;display=swap" rel="stylesheet"/>
+<script src="https://cdn.tailwindcss.com?plugins=forms,container-queries"></script>
+<script id="tailwind-config">
+    tailwind.config = {
+      darkMode: "class",
+      theme: {
+        extend: {
+          "colors": {
+            "primary": "#006948",
+            "secondary-fixed": "#b0f0d6",
+            "tertiary-fixed": "#e1e0ff",
+            "surface-variant": "#dce2f3",
+            "inverse-primary": "#68dba9",
+            "surface-dim": "#d3daea",
+            "on-primary-container": "#f5fff7",
+            "secondary": "#2b6954",
+            "tertiary-container": "#6063ee",
+            "on-error-container": "#93000a",
+            "primary-container": "#00855d",
+            "on-primary-fixed": "#002114",
+            "on-secondary": "#ffffff",
+            "outline-variant": "#bccac0",
+            "tertiary-fixed-dim": "#c0c1ff",
+            "primary-fixed-dim": "#68dba9",
+            "on-tertiary": "#ffffff",
+            "background": "#f9f9ff",
+            "on-error": "#ffffff",
+            "surface-container-low": "#f0f3ff",
+            "surface-bright": "#f9f9ff",
+            "on-tertiary-fixed": "#07006c",
+            "on-secondary-fixed-variant": "#0b513d",
+            "inverse-on-surface": "#ebf1ff",
+            "on-primary": "#ffffff",
+            "error": "#ba1a1a",
+            "secondary-container": "#adedd3",
+            "outline": "#6d7a72",
+            "on-surface-variant": "#3d4a42",
+            "surface-container-high": "#e2e8f8",
+            "on-tertiary-fixed-variant": "#2f2ebe",
+            "on-primary-fixed-variant": "#005137",
+            "secondary-fixed-dim": "#95d3ba",
+            "tertiary": "#4648d4",
+            "surface": "#f9f9ff",
+            "surface-container-lowest": "#ffffff",
+            "surface-tint": "#006c4a",
+            "on-tertiary-container": "#fffbff",
+            "on-secondary-container": "#306d58",
+            "inverse-surface": "#2a313d",
+            "surface-container": "#e7eefe",
+            "surface-container-highest": "#dce2f3",
+            "primary-fixed": "#85f8c4",
+            "on-secondary-fixed": "#002117",
+            "error-container": "#ffdad6",
+            "on-surface": "#151c27",
+            "on-background": "#151c27"
+          },
+          "borderRadius": {
+            "DEFAULT": "0.25rem",
+            "lg": "0.5rem",
+            "xl": "0.75rem",
+            "full": "9999px"
+          },
+          "spacing": {
+            "space-md": "1rem",
+            "margin": "1rem",
+            "gutter": "1rem",
+            "space-sm": "0.5rem",
+            "gutter-sm": "0.75rem",
+            "margin-tablet": "1.5rem",
+            "space-xs": "0.25rem",
+            "space-xl": "2rem",
+            "space-lg": "1.5rem"
+          },
+          "fontFamily": {
+            "body-md": ["Inter"],
+            "title-sm": ["Inter"],
+            "body-lg": ["Inter"],
+            "headline-sm": ["Inter"],
+            "label-md": ["Inter"],
+            "label-sm": ["Inter"],
+            "headline-lg": ["Inter"],
+            "currency-display": ["Inter"],
+            "headline-md": ["Inter"],
+            "display-lg": ["Inter"],
+            "body-sm": ["Inter"],
+            "title-md": ["Inter"],
+            "label-lg": ["Inter"]
+          },
+          "fontSize": {
+            "body-md": ["14px", { "lineHeight": "20px", "fontWeight": "400" }],
+            "title-sm": ["14px", { "lineHeight": "20px", "fontWeight": "600" }],
+            "body-lg": ["16px", { "lineHeight": "24px", "fontWeight": "400" }],
+            "headline-sm": ["18px", { "lineHeight": "26px", "letterSpacing": "-0.005em", "fontWeight": "600" }],
+            "label-md": ["12px", { "lineHeight": "16px", "letterSpacing": "0.02em", "fontWeight": "600" }],
+            "label-sm": ["11px", { "lineHeight": "14px", "letterSpacing": "0.04em", "fontWeight": "600" }],
+            "headline-lg": ["24px", { "lineHeight": "32px", "letterSpacing": "-0.015em", "fontWeight": "700" }],
+            "currency-display": ["24px", { "lineHeight": "30px", "letterSpacing": "-0.01em", "fontWeight": "700" }],
+            "headline-md": ["20px", { "lineHeight": "28px", "letterSpacing": "-0.01em", "fontWeight": "600" }],
+            "display-lg": ["32px", { "lineHeight": "40px", "letterSpacing": "-0.02em", "fontWeight": "700" }],
+            "body-sm": ["12px", { "lineHeight": "16px", "fontWeight": "400" }],
+            "title-md": ["16px", { "lineHeight": "24px", "fontWeight": "600" }],
+            "label-lg": ["14px", { "lineHeight": "20px", "fontWeight": "500" }]
+          }
+        }
+      }
+    }
+  </script>
+<style>
+    body {
+      font-family: 'Inter', sans-serif;
+      -webkit-tap-highlight-color: transparent;
+    }
+    .material-symbols-outlined {
+      font-variation-settings: 'FILL' 0, 'wght' 400, 'GRAD' 0, 'opsz' 24;
+    }
+    .pb-safe {
+      padding-bottom: env(safe-area-inset-bottom, 0px);
+    }
+    .no-scrollbar::-webkit-scrollbar {
+      display: none;
+    }
+    .no-scrollbar {
+      -ms-overflow-style: none;
+      scrollbar-width: none;
+    }
+  </style>
+<style>
+    body {
+      min-height: max(884px, 100dvh);
+    }
+  </style>
+  </head>
+<body class="bg-background text-on-background min-h-screen flex flex-col">
+<!-- TopAppBar -->
+<header class="sticky top-0 z-40 flex items-center justify-between w-full px-4 h-16 bg-surface-container-lowest shadow-sm">
+<div class="flex items-center gap-2">
+<button aria-label="Orqaga" class="flex items-center justify-center w-12 h-12 -ml-2 rounded-full text-on-surface hover:bg-surface-container-low active:scale-95 transition-transform duration-150" type="button">
+<span class="material-symbols-outlined">arrow_back</span>
+</button>
+<h1 class="font-headline-sm text-headline-sm font-bold tracking-tight text-on-surface truncate">Ombor va Nakladnoylar</h1>
+</div>
+<div class="flex items-center gap-1">
+<button class="flex items-center gap-1.5 px-3 h-10 rounded-lg bg-surface-container-low text-primary font-label-md text-label-md hover:bg-secondary-container active:scale-95 transition-transform duration-150" type="button">
+<span class="material-symbols-outlined text-[18px]">local_shipping</span>
+<span>Ta'minotchilar</span>
+</button>
+</div>
+</header>
+<!-- Main Content -->
+<main class="flex-1 w-full max-w-2xl mx-auto px-4 pt-4 pb-24 space-y-4">
+<!-- Top Summary KPI Cards (2-column Bento Grid) -->
+<section class="grid grid-cols-2 gap-3">
+<!-- KPI 1: Jami mahsulotlar -->
+<div class="bg-surface-container-lowest rounded-xl p-4 shadow-sm border border-outline-variant/50 flex flex-col justify-between gap-3">
+<div class="flex items-center justify-between">
+<span class="font-label-md text-label-md text-on-surface-variant">Jami mahsulotlar</span>
+<div class="w-9 h-9 rounded-lg bg-secondary-container/60 text-primary flex items-center justify-center">
+<span class="material-symbols-outlined text-[20px]">inventory_2</span>
+</div>
+</div>
+<div>
+<p class="font-headline-lg text-headline-lg text-on-surface">48 xil</p>
+<p class="font-body-sm text-body-sm text-primary mt-0.5 flex items-center gap-1">
+<span class="material-symbols-outlined text-[14px]">check_circle</span>
+<span>Omborda mavjud</span>
+</p>
+</div>
+</div>
+<!-- KPI 2: Kam qolganlar -->
+<div class="bg-surface-container-lowest rounded-xl p-4 shadow-sm border border-error/20 flex flex-col justify-between gap-3">
+<div class="flex items-center justify-between">
+<span class="font-label-md text-label-md text-on-surface-variant">Kam qolganlar</span>
+<div class="w-9 h-9 rounded-lg bg-error-container text-on-error-container flex items-center justify-center">
+<span class="material-symbols-outlined text-[20px]">warning</span>
+</div>
+</div>
+<div>
+<p class="font-headline-lg text-headline-lg text-error">4 ta</p>
+<span class="inline-flex items-center px-2 py-0.5 rounded-full bg-error-container text-on-error-container font-label-sm text-label-sm mt-1">
+            min_quantity dan kam
+          </span>
+</div>
+</div>
+</section>
+<!-- Quick Action Buttons Row -->
+<section class="grid grid-cols-2 gap-3">
+<button class="h-12 px-3 rounded-lg bg-primary text-on-primary font-title-sm text-title-sm flex items-center justify-center gap-1.5 shadow-sm active:scale-98 active:opacity-90 transition-all duration-150" type="button">
+<span class="material-symbols-outlined text-[20px]">receipt_long</span>
+<span>+ Kirim (Nakladnoy)</span>
+</button>
+<button class="h-12 px-3 rounded-lg bg-surface-container-lowest text-on-surface border border-outline-variant font-title-sm text-title-sm flex items-center justify-center gap-1.5 shadow-sm hover:bg-surface-container-low active:scale-98 transition-all duration-150" type="button">
+<span class="material-symbols-outlined text-[20px] text-primary">add_box</span>
+<span>+ Yangi mahsulot</span>
+</button>
+</section>
+<!-- Search Bar -->
+<section class="relative">
+<div class="flex items-center h-12 w-full rounded-xl bg-surface-container-lowest border border-outline-variant focus-within:border-primary focus-within:ring-1 focus-within:ring-primary px-3 shadow-sm transition-colors">
+<span class="material-symbols-outlined text-on-surface-variant mr-2.5">search</span>
+<input class="w-full bg-transparent border-0 p-0 text-on-surface placeholder:text-on-surface-variant/70 font-body-md text-body-md focus:ring-0" id="warehouse-search" placeholder="Mahsulot yoki ta'minotchi qidirish..." type="text"/>
+<button aria-label="QR kod skanerlash" class="w-10 h-10 -mr-1.5 flex items-center justify-center rounded-lg text-on-surface-variant hover:text-primary hover:bg-surface-container-low active:scale-95 transition-transform" type="button">
+<span class="material-symbols-outlined text-[22px]">qr_code_scanner</span>
+</button>
+</div>
+</section>
+<!-- Filter Tabs -->
+<section class="flex items-center gap-2 overflow-x-auto no-scrollbar pb-1" id="filter-tabs">
+<button class="filter-tab shrink-0 h-10 px-4 rounded-full bg-primary text-on-primary font-label-lg text-label-lg transition-all" data-filter="all" type="button">
+        Barchasi
+      </button>
+<button class="filter-tab shrink-0 h-10 px-4 rounded-full bg-surface-container-lowest text-on-surface-variant border border-outline-variant font-label-lg text-label-lg hover:bg-surface-container-low transition-all" data-filter="low" type="button">
+        Kam qolganlar (4)
+      </button>
+<button class="filter-tab shrink-0 h-10 px-4 rounded-full bg-surface-container-lowest text-on-surface-variant border border-outline-variant font-label-lg text-label-lg hover:bg-surface-container-low transition-all" data-filter="recent" type="button">
+        Oxirgi kirimlar
+      </button>
+</section>
+<!-- Warehouse Items List -->
+<section class="space-y-3" id="warehouse-list">
+<!-- Item 1: Cola 1.5L -->
+<article class="warehouse-card bg-surface-container-lowest rounded-xl p-4 shadow-sm border border-outline-variant/60 space-y-3" data-search="cola 1.5l colachi sardor nak-2025-041" data-status="sufficient">
+<div class="flex items-start gap-3">
+<img class="w-16 h-16 rounded-lg object-cover bg-surface-container-low shrink-0 border border-outline-variant/40" data-alt="A crisp 1.5 liter plastic bottle of dark carbonated cola beverage with condensation droplets, photographed in a bright modern retail studio with soft white lighting and clean minimal light-mode background, matching an emerald green and pristine white commerce aesthetic." src="https://lh3.googleusercontent.com/aida-public/AB6AXuCFaQ9-3UKdfk-Nv-EeUqGvj9lKJg38UqrpMKkyhHd39GzTMR7HITBii_ga0Vb_sTz9ulVV7OUHMKeQVjQzo806x_N8TV628ep9riJOpL326UP0xTD_BRo5qN-qNs2Y_5xCNtCgsA-Whr9-HO6i2tS_SePnw92qs3VUfNMHG-BAST-VfVhzL3VgTifR0tWuZQ0n2UHHmufURYhiDtYd_A-8ZG3OunpVnr7diRpzVuU"/>
+<div class="flex-1 min-w-0">
+<div class="flex items-start justify-between gap-2">
+<h2 class="font-title-md text-title-md text-on-surface truncate">Cola 1.5L</h2>
+<span class="shrink-0 inline-flex items-center px-2.5 py-0.5 rounded-full bg-secondary-container text-on-secondary-container font-label-sm text-label-sm">
+                Yetarli
+              </span>
+</div>
+<div class="mt-1 flex items-center gap-2 flex-wrap">
+<span class="font-title-sm text-title-sm text-on-surface">Qoldiq: 100 dona</span>
+<span class="font-body-sm text-body-sm text-on-surface-variant">(Min: 20 dona)</span>
+</div>
+<div class="mt-1.5 inline-flex items-center gap-1 px-2 py-0.5 rounded bg-surface-container-low text-on-surface-variant font-label-sm text-label-sm">
+<span class="material-symbols-outlined text-[14px] text-primary">receipt</span>
+<span>#NAK-2025-041</span>
+</div>
+</div>
+</div>
+<div class="pt-2.5 border-t border-outline-variant/40 flex items-center justify-between gap-2">
+<div class="min-w-0">
+<p class="font-label-sm text-label-sm text-on-surface-variant">Oxirgi kirim:</p>
+<p class="font-body-sm text-body-sm text-on-surface truncate">Colachi Sardor • 9,500 UZS/dona • Bugun, 14:20</p>
+</div>
+<div class="flex items-center gap-1 shrink-0">
+<button aria-label="Tahrirlash" class="w-10 h-10 rounded-lg flex items-center justify-center text-on-surface-variant hover:text-primary hover:bg-surface-container-low active:scale-95 transition-all" type="button">
+<span class="material-symbols-outlined text-[20px]">edit</span>
+</button>
+<button aria-label="O'chirish" class="w-10 h-10 rounded-lg flex items-center justify-center text-on-surface-variant hover:text-error hover:bg-error-container/50 active:scale-95 transition-all" type="button">
+<span class="material-symbols-outlined text-[20px]">delete</span>
+</button>
+</div>
+</div>
+</article>
+<!-- Item 2: Fanta 1.5L -->
+<article class="warehouse-card bg-surface-container-lowest rounded-xl p-4 shadow-sm border border-error/30 space-y-3" data-search="fanta 1.5l colachi sardor" data-status="low">
+<div class="flex items-start gap-3">
+<img class="w-16 h-16 rounded-lg object-cover bg-surface-container-low shrink-0 border border-outline-variant/40" data-alt="A vibrant orange carbonated soda 1.5 liter plastic bottle with fresh water droplets on a clean white studio surface, illuminated by soft natural daylight, crisp modern e-commerce product photography style with clean minimal aesthetic." src="https://lh3.googleusercontent.com/aida-public/AB6AXuCxr0UG2rCdkqfKjsBTaDYAFQHrir9Z14DqR0k9huitO6YOCY5DpfFwEVzchBlCtBC_No8_SCdFLMws6HWKLGlZzu7TKjI2aXOYiJgmAzdzFzYs8nDxTAbT8YYjmzDUfjyLfERr45WdQ4fNg2kCynV5xuY3OUR5Sw29q9j6ZTaOx6nm80Tl55KSHFlBHJmzJojeKac_Mv3QuZ_5Cu6xMlAzeVHMcCyQ34G-1h0cDLA"/>
+<div class="flex-1 min-w-0">
+<div class="flex items-start justify-between gap-2">
+<h2 class="font-title-md text-title-md text-on-surface truncate">Fanta 1.5L</h2>
+<span class="shrink-0 inline-flex items-center px-2.5 py-0.5 rounded-full bg-error-container text-on-error-container font-label-sm text-label-sm">
+                Kam qoldi!
+              </span>
+</div>
+<div class="mt-1 flex items-center gap-2 flex-wrap">
+<span class="font-title-sm text-title-sm text-error">Qoldiq: 12 dona</span>
+<span class="font-body-sm text-body-sm text-on-surface-variant">(Min: 25 dona)</span>
+</div>
+</div>
+</div>
+<div class="pt-2.5 border-t border-outline-variant/40 flex items-center justify-between gap-2">
+<div class="min-w-0">
+<p class="font-label-sm text-label-sm text-on-surface-variant">Oxirgi kirim:</p>
+<p class="font-body-sm text-body-sm text-on-surface truncate">Colachi Sardor • 9,500 UZS/dona • Kecha</p>
+</div>
+<div class="flex items-center gap-1 shrink-0">
+<button aria-label="Tahrirlash" class="w-10 h-10 rounded-lg flex items-center justify-center text-on-surface-variant hover:text-primary hover:bg-surface-container-low active:scale-95 transition-all" type="button">
+<span class="material-symbols-outlined text-[20px]">edit</span>
+</button>
+<button aria-label="O'chirish" class="w-10 h-10 rounded-lg flex items-center justify-center text-on-surface-variant hover:text-error hover:bg-error-container/50 active:scale-95 transition-all" type="button">
+<span class="material-symbols-outlined text-[20px]">delete</span>
+</button>
+</div>
+</div>
+</article>
+<!-- Item 3: Kungaboqar yog'i 1L -->
+<article class="warehouse-card bg-surface-container-lowest rounded-xl p-4 shadow-sm border border-error/30 space-y-3" data-search="kungaboqar yogi 1l alisher oziq-ovqat" data-status="low">
+<div class="flex items-start gap-3">
+<img class="w-16 h-16 rounded-lg object-cover bg-surface-container-low shrink-0 border border-outline-variant/40" data-alt="A clear 1 liter bottle of golden refined sunflower cooking oil with a clean label, standing upright on a bright white minimalist studio background with soft diffused lighting, high-clarity retail grocery product photography." src="https://lh3.googleusercontent.com/aida-public/AB6AXuDwEVQ1TFV5QX9LsMmRHERMjjxrgK0fqxE8AH0mc40pHl7RFL4VViThyybTQe2xYh5hvfzURYaCDnlvegpvn7dslSJoWqYlxILpQENBdGf8d6hvJU9k8i3rB13px0PkWmb8q_tRNt2MGJ6uaK31sN9_rpL1zYtBLc2KQZlI8Ej8KySoJftPNDNx3ZQPXNI0nt5LBQLj60HoVy0l53ltdvy45ah0qxaKQLeFbbfkgnQ"/>
+<div class="flex-1 min-w-0">
+<div class="flex items-start justify-between gap-2">
+<h2 class="font-title-md text-title-md text-on-surface truncate">Kungaboqar yog'i 1L</h2>
+<span class="shrink-0 inline-flex items-center px-2.5 py-0.5 rounded-full bg-error-container text-on-error-container font-label-sm text-label-sm">
+                Kam qoldi!
+              </span>
+</div>
+<div class="mt-1 flex items-center gap-2 flex-wrap">
+<span class="font-title-sm text-title-sm text-error">Qoldiq: 8 dona</span>
+<span class="font-body-sm text-body-sm text-on-surface-variant">(Min: 15 dona)</span>
+</div>
+</div>
+</div>
+<div class="pt-2.5 border-t border-outline-variant/40 flex items-center justify-between gap-2">
+<div class="min-w-0">
+<p class="font-label-sm text-label-sm text-on-surface-variant">Oxirgi kirim:</p>
+<p class="font-body-sm text-body-sm text-on-surface truncate">Alisher (Oziq-ovqat) • 18,000 UZS/dona • 3 kun oldin</p>
+</div>
+<div class="flex items-center gap-1 shrink-0">
+<button aria-label="Tahrirlash" class="w-10 h-10 rounded-lg flex items-center justify-center text-on-surface-variant hover:text-primary hover:bg-surface-container-low active:scale-95 transition-all" type="button">
+<span class="material-symbols-outlined text-[20px]">edit</span>
+</button>
+<button aria-label="O'chirish" class="w-10 h-10 rounded-lg flex items-center justify-center text-on-surface-variant hover:text-error hover:bg-error-container/50 active:scale-95 transition-all" type="button">
+<span class="material-symbols-outlined text-[20px]">delete</span>
+</button>
+</div>
+</div>
+</article>
+</section>
+</main>
+<!-- BottomNavBar -->
+<nav class="fixed bottom-0 left-0 w-full z-50 flex justify-around items-center h-16 px-2 pb-safe bg-surface-container-lowest shadow-md md:hidden">
+<a class="flex flex-col items-center justify-center text-on-surface-variant px-3 py-1.5 hover:bg-surface-container-low rounded-xl active:scale-95 transition-transform duration-150" href="#">
+<span class="material-symbols-outlined text-[22px]">home</span>
+<span class="font-label-sm text-label-sm mt-0.5">Bosh sahifa</span>
+</a>
+<a class="flex flex-col items-center justify-center text-on-surface-variant px-3 py-1.5 hover:bg-surface-container-low rounded-xl active:scale-95 transition-transform duration-150" href="#">
+<span class="material-symbols-outlined text-[22px]">receipt_long</span>
+<span class="font-label-sm text-label-sm mt-0.5">Buyurtmalar</span>
+</a>
+<a class="flex flex-col items-center justify-center bg-secondary-container text-on-secondary-container rounded-xl px-3 py-1.5 font-semibold active:scale-95 transition-transform duration-150" href="#">
+<span class="material-symbols-outlined text-[22px]" style="font-variation-settings: 'FILL' 1;">inventory_2</span>
+<span class="font-label-sm text-label-sm mt-0.5">Mahsulotlar</span>
+</a>
+<a class="flex flex-col items-center justify-center text-on-surface-variant px-3 py-1.5 hover:bg-surface-container-low rounded-xl active:scale-95 transition-transform duration-150" href="#">
+<span class="material-symbols-outlined text-[22px]">analytics</span>
+<span class="font-label-sm text-label-sm mt-0.5">Tahlil</span>
+</a>
+<a class="flex flex-col items-center justify-center text-on-surface-variant px-3 py-1.5 hover:bg-surface-container-low rounded-xl active:scale-95 transition-transform duration-150" href="#">
+<span class="material-symbols-outlined text-[22px]">person</span>
+<span class="font-label-sm text-label-sm mt-0.5">Profil</span>
+</a>
+</nav>
+<script>
+    (function () {
+      const searchInput = document.getElementById('warehouse-search');
+      const filterTabs = document.querySelectorAll('.filter-tab');
+      const cards = document.querySelectorAll('.warehouse-card');
+      let currentFilter = 'all';
+
+      function applyFilters() {
+        const query = (searchInput.value || '').toLowerCase().trim();
+        cards.forEach((card) => {
+          const status = card.getAttribute('data-status');
+          const searchText = (card.getAttribute('data-search') || '').toLowerCase();
+          const matchesSearch = !query || searchText.includes(query);
+          const matchesTab =
+            currentFilter === 'all' ||
+            (currentFilter === 'low' && status === 'low') ||
+            (currentFilter === 'recent');
+          card.style.display = matchesSearch && matchesTab ? 'block' : 'none';
+        });
+      }
+
+      filterTabs.forEach((tab) => {
+        tab.addEventListener('click', () => {
+          currentFilter = tab.getAttribute('data-filter');
+          filterTabs.forEach((t) => {
+            t.classList.remove('bg-primary', 'text-on-primary');
+            t.classList.add('bg-surface-container-lowest', 'text-on-surface-variant', 'border', 'border-outline-variant');
+          });
+          tab.classList.remove('bg-surface-container-lowest', 'text-on-surface-variant', 'border', 'border-outline-variant');
+          tab.classList.add('bg-primary', 'text-on-primary');
+          applyFilters();
+        });
+      });
+
+      searchInput.addEventListener('input', applyFilters);
+    })();
+  </script>
+</body></html>
+
+<!-- 83 — Ta'minotchilar (Distributors) -->
+<!DOCTYPE html>
+
+<html lang="uz"><head>
+<meta charset="utf-8"/>
+<meta content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" name="viewport"/>
+<title>OlibKel Seller — Ta'minotchilar</title>
+<link href="https://fonts.googleapis.com" rel="preconnect"/>
+<link crossorigin="" href="https://fonts.gstatic.com" rel="preconnect"/>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&amp;display=swap" rel="stylesheet"/>
+<link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:wght,FILL@100..700,0..1&amp;display=swap" rel="stylesheet"/>
+<link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:wght,FILL@100..700,0..1&amp;display=swap" rel="stylesheet"/>
+<script src="https://cdn.tailwindcss.com?plugins=forms,container-queries"></script>
+<script id="tailwind-config">
+    tailwind.config = {
+      darkMode: "class",
+      theme: {
+        extend: {
+          "colors": {
+            "primary": "#006948",
+            "secondary-fixed": "#b0f0d6",
+            "tertiary-fixed": "#e1e0ff",
+            "surface-variant": "#dce2f3",
+            "inverse-primary": "#68dba9",
+            "surface-dim": "#d3daea",
+            "on-primary-container": "#f5fff7",
+            "secondary": "#2b6954",
+            "tertiary-container": "#6063ee",
+            "on-error-container": "#93000a",
+            "primary-container": "#00855d",
+            "on-primary-fixed": "#002114",
+            "on-secondary": "#ffffff",
+            "outline-variant": "#bccac0",
+            "tertiary-fixed-dim": "#c0c1ff",
+            "primary-fixed-dim": "#68dba9",
+            "on-tertiary": "#ffffff",
+            "background": "#f9f9ff",
+            "on-error": "#ffffff",
+            "surface-container-low": "#f0f3ff",
+            "surface-bright": "#f9f9ff",
+            "on-tertiary-fixed": "#07006c",
+            "on-secondary-fixed-variant": "#0b513d",
+            "inverse-on-surface": "#ebf1ff",
+            "on-primary": "#ffffff",
+            "error": "#ba1a1a",
+            "secondary-container": "#adedd3",
+            "outline": "#6d7a72",
+            "on-surface-variant": "#3d4a42",
+            "surface-container-high": "#e2e8f8",
+            "on-tertiary-fixed-variant": "#2f2ebe",
+            "on-primary-fixed-variant": "#005137",
+            "secondary-fixed-dim": "#95d3ba",
+            "tertiary": "#4648d4",
+            "surface": "#f9f9ff",
+            "surface-container-lowest": "#ffffff",
+            "surface-tint": "#006c4a",
+            "on-tertiary-container": "#fffbff",
+            "on-secondary-container": "#306d58",
+            "inverse-surface": "#2a313d",
+            "surface-container": "#e7eefe",
+            "surface-container-highest": "#dce2f3",
+            "primary-fixed": "#85f8c4",
+            "on-secondary-fixed": "#002117",
+            "error-container": "#ffdad6",
+            "on-surface": "#151c27",
+            "on-background": "#151c27"
+          },
+          "borderRadius": {
+            "DEFAULT": "0.25rem",
+            "lg": "0.5rem",
+            "xl": "0.75rem",
+            "full": "9999px"
+          },
+          "spacing": {
+            "space-md": "1rem",
+            "margin": "1rem",
+            "gutter": "1rem",
+            "space-sm": "0.5rem",
+            "gutter-sm": "0.75rem",
+            "margin-tablet": "1.5rem",
+            "space-xs": "0.25rem",
+            "space-xl": "2rem",
+            "space-lg": "1.5rem"
+          },
+          "fontFamily": {
+            "body-md": ["Inter"],
+            "title-sm": ["Inter"],
+            "body-lg": ["Inter"],
+            "headline-sm": ["Inter"],
+            "label-md": ["Inter"],
+            "label-sm": ["Inter"],
+            "headline-lg": ["Inter"],
+            "currency-display": ["Inter"],
+            "headline-md": ["Inter"],
+            "display-lg": ["Inter"],
+            "body-sm": ["Inter"],
+            "title-md": ["Inter"],
+            "label-lg": ["Inter"]
+          },
+          "fontSize": {
+            "body-md": ["14px", { "lineHeight": "20px", "fontWeight": "400" }],
+            "title-sm": ["14px", { "lineHeight": "20px", "fontWeight": "600" }],
+            "body-lg": ["16px", { "lineHeight": "24px", "fontWeight": "400" }],
+            "headline-sm": ["18px", { "lineHeight": "26px", "letterSpacing": "-0.005em", "fontWeight": "600" }],
+            "label-md": ["12px", { "lineHeight": "16px", "letterSpacing": "0.02em", "fontWeight": "600" }],
+            "label-sm": ["11px", { "lineHeight": "14px", "letterSpacing": "0.04em", "fontWeight": "600" }],
+            "headline-lg": ["24px", { "lineHeight": "32px", "letterSpacing": "-0.015em", "fontWeight": "700" }],
+            "currency-display": ["24px", { "lineHeight": "30px", "letterSpacing": "-0.01em", "fontWeight": "700" }],
+            "headline-md": ["20px", { "lineHeight": "28px", "letterSpacing": "-0.01em", "fontWeight": "600" }],
+            "display-lg": ["32px", { "lineHeight": "40px", "letterSpacing": "-0.02em", "fontWeight": "700" }],
+            "body-sm": ["12px", { "lineHeight": "16px", "fontWeight": "400" }],
+            "title-md": ["16px", { "lineHeight": "24px", "fontWeight": "600" }],
+            "label-lg": ["14px", { "lineHeight": "20px", "fontWeight": "500" }]
+          }
+        }
+      }
+    }
+  </script>
+<style>
+    body {
+      font-family: 'Inter', sans-serif;
+      -webkit-tap-highlight-color: transparent;
+    }
+    .material-symbols-outlined {
+      font-variation-settings: 'FILL' 0, 'wght' 500, 'GRAD' 0, 'opsz' 24;
+    }
+  </style>
+<style>
+    body {
+      min-height: max(884px, 100dvh);
+    }
+  </style>
+  </head>
+<body class="bg-background text-on-background min-h-screen flex flex-col">
+<!-- TopAppBar -->
+<header class="sticky top-0 z-40 flex items-center justify-between w-full px-4 h-16 bg-surface-container-lowest shadow-sm">
+<div class="flex items-center gap-3">
+<button aria-label="Orqaga" class="w-12 h-12 -ml-2 flex items-center justify-center rounded-full text-on-surface hover:bg-surface-container-low active:scale-95 transition-transform duration-150" type="button">
+<span class="material-symbols-outlined">arrow_back</span>
+</button>
+<h1 class="font-headline-sm text-headline-sm font-bold tracking-tight text-on-surface">Ta'minotchilar</h1>
+</div>
+<button class="inline-flex items-center gap-1.5 px-3.5 h-10 rounded-lg bg-primary text-on-primary font-label-lg text-label-lg font-semibold hover:bg-primary-container active:scale-95 transition-transform duration-150" id="topAddBtn" type="button">
+<span>+ Qo'shish</span>
+</button>
+</header>
+<!-- Main Content -->
+<main class="flex-1 w-full max-w-2xl mx-auto px-4 pt-4 pb-8 flex flex-col gap-4">
+<!-- Top Summary Banner -->
+<section aria-label="Umumiy qarz ma'lumoti" class="w-full rounded-xl bg-error-container/60 border border-error/20 px-4 py-3.5 flex items-center justify-between gap-3">
+<div class="flex items-center gap-3">
+<div class="w-10 h-10 rounded-lg bg-error/10 text-error flex items-center justify-center shrink-0">
+<span class="material-symbols-outlined">account_balance_wallet</span>
+</div>
+<div class="flex flex-col">
+<span class="font-label-md text-label-md text-on-error-container/80">Jami ta'minotchilarga qarz:</span>
+<span class="font-headline-md text-headline-md font-bold text-on-error-container">1,450,000 UZS</span>
+</div>
+</div>
+</section>
+<!-- Search Bar -->
+<section aria-label="Qidiruv" class="w-full">
+<div class="relative flex items-center">
+<span class="material-symbols-outlined absolute left-3.5 text-on-surface-variant pointer-events-none">search</span>
+<input class="w-full h-12 pl-11 pr-4 rounded-xl bg-surface-container-lowest border border-outline-variant text-on-surface placeholder:text-on-surface-variant/70 font-body-md text-body-md focus:outline-none focus:border-primary focus:ring-1 focus:ring-primary transition-colors" id="searchInput" placeholder="Ism yoki telefon raqam bo'yicha qidirish..." type="search"/>
+</div>
+</section>
+<!-- Distributors List -->
+<section aria-label="Ta'minotchilar ro'yxati" class="flex flex-col gap-3" id="distributorList">
+<!-- Card 1 -->
+<article class="distributor-card bg-surface-container-lowest border border-outline-variant/60 rounded-xl p-4 shadow-sm flex flex-col gap-3" data-search="colachi sardor +998 90 123 45 67 coca-cola distribyutor">
+<div class="flex items-start justify-between gap-3">
+<div class="flex flex-col gap-0.5">
+<h2 class="font-title-md text-title-md text-on-surface">Colachi Sardor</h2>
+<p class="font-body-sm text-body-sm text-on-surface-variant flex items-center gap-1.5">
+<span class="material-symbols-outlined text-[16px]">business</span>
+<span>Kompaniya: Coca-Cola Distribyutor</span>
+</p>
+</div>
+<button aria-label="Tahrirlash" class="w-10 h-10 -mt-1 -mr-1 flex items-center justify-center rounded-lg text-on-surface-variant hover:bg-surface-container-low active:scale-95 transition-transform duration-150" type="button">
+<span class="material-symbols-outlined text-[20px]">edit</span>
+</button>
+</div>
+<div class="flex flex-wrap items-center gap-x-4 gap-y-1.5 text-on-surface-variant font-body-sm text-body-sm">
+<span class="inline-flex items-center gap-1.5">
+<span class="material-symbols-outlined text-[16px] text-primary">call</span>
+<span>Tel: +998 90 123 45 67</span>
+</span>
+<span class="inline-flex items-center gap-1.5">
+<span class="material-symbols-outlined text-[16px]">local_shipping</span>
+<span>Oxirgi yetkazish: Bugun, 100 dona</span>
+</span>
+</div>
+<div class="pt-2.5 border-t border-outline-variant/40 flex items-center justify-between">
+<span class="font-label-md text-label-md text-on-surface-variant">Qarz (Farq):</span>
+<span class="inline-flex items-center px-2.5 py-1 rounded-lg bg-error-container text-on-error-container font-label-md text-label-md">
+            350,000 UZS
+          </span>
+</div>
+</article>
+<!-- Card 2 -->
+<article class="distributor-card bg-surface-container-lowest border border-outline-variant/60 rounded-xl p-4 shadow-sm flex flex-col gap-3" data-search="alisher oziq-ovqat +998 93 555 12 34 baraka savdo">
+<div class="flex items-start justify-between gap-3">
+<div class="flex flex-col gap-0.5">
+<h2 class="font-title-md text-title-md text-on-surface">Alisher (Oziq-ovqat)</h2>
+<p class="font-body-sm text-body-sm text-on-surface-variant flex items-center gap-1.5">
+<span class="material-symbols-outlined text-[16px]">business</span>
+<span>Kompaniya: Baraka Savdo</span>
+</p>
+</div>
+<button aria-label="Tahrirlash" class="w-10 h-10 -mt-1 -mr-1 flex items-center justify-center rounded-lg text-on-surface-variant hover:bg-surface-container-low active:scale-95 transition-transform duration-150" type="button">
+<span class="material-symbols-outlined text-[20px]">edit</span>
+</button>
+</div>
+<div class="flex flex-wrap items-center gap-x-4 gap-y-1.5 text-on-surface-variant font-body-sm text-body-sm">
+<span class="inline-flex items-center gap-1.5">
+<span class="material-symbols-outlined text-[16px] text-primary">call</span>
+<span>Tel: +998 93 555 12 34</span>
+</span>
+<span class="inline-flex items-center gap-1.5">
+<span class="material-symbols-outlined text-[16px]">local_shipping</span>
+<span>Oxirgi yetkazish: 3 kun oldin</span>
+</span>
+</div>
+<div class="pt-2.5 border-t border-outline-variant/40 flex items-center justify-between">
+<span class="font-label-md text-label-md text-on-surface-variant">Qarz (Farq):</span>
+<span class="inline-flex items-center px-2.5 py-1 rounded-lg bg-error-container text-on-error-container font-label-md text-label-md">
+            1,100,000 UZS
+          </span>
+</div>
+</article>
+<!-- Card 3 -->
+<article class="distributor-card bg-surface-container-lowest border border-outline-variant/60 rounded-xl p-4 shadow-sm flex flex-col gap-3" data-search="dilshod non va shirinlik +998 97 777 88 99">
+<div class="flex items-start justify-between gap-3">
+<div class="flex flex-col gap-0.5">
+<h2 class="font-title-md text-title-md text-on-surface">Dilshod (Non va shirinlik)</h2>
+</div>
+<button aria-label="Tahrirlash" class="w-10 h-10 -mt-1 -mr-1 flex items-center justify-center rounded-lg text-on-surface-variant hover:bg-surface-container-low active:scale-95 transition-transform duration-150" type="button">
+<span class="material-symbols-outlined text-[20px]">edit</span>
+</button>
+</div>
+<div class="flex flex-wrap items-center gap-x-4 gap-y-1.5 text-on-surface-variant font-body-sm text-body-sm">
+<span class="inline-flex items-center gap-1.5">
+<span class="material-symbols-outlined text-[16px] text-primary">call</span>
+<span>Tel: +998 97 777 88 99</span>
+</span>
+</div>
+<div class="pt-2.5 border-t border-outline-variant/40 flex items-center justify-between">
+<span class="font-label-md text-label-md text-on-surface-variant">Qarz:</span>
+<span class="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-secondary-container text-on-secondary-container font-label-md text-label-md">
+<span class="material-symbols-outlined text-[15px]">check_circle</span>
+<span>0 UZS (To'langan)</span>
+</span>
+</div>
+</article>
+</section>
+<!-- Inline Quick Create Card -->
+<section aria-label="Yangi ta'minotchi qo'shish" class="mt-2 bg-surface-container-lowest border border-outline-variant/80 rounded-xl p-4 shadow-md flex flex-col gap-4" id="quickCreateSection">
+<div class="flex items-center gap-2.5">
+<div class="w-9 h-9 rounded-lg bg-secondary-container text-on-secondary-container flex items-center justify-center">
+<span class="material-symbols-outlined text-[20px]">person_add</span>
+</div>
+<h2 class="font-headline-sm text-headline-sm text-on-surface">Yangi ta'minotchi qo'shish</h2>
+</div>
+<form class="flex flex-col gap-3" id="quickCreateForm">
+<div class="flex flex-col gap-1.5">
+<label class="font-label-md text-label-md text-on-surface-variant" for="supplierName">Ismi / Laqabi (masalan: Colachi Sardor)</label>
+<input class="w-full h-12 px-4 rounded-lg bg-surface-container-lowest border border-outline-variant text-on-surface placeholder:text-on-surface-variant/60 font-body-md text-body-md focus:outline-none focus:border-primary focus:ring-1 focus:ring-primary" id="supplierName" placeholder="Ismi / Laqabi (masalan: Colachi Sardor)" required="" type="text"/>
+</div>
+<div class="flex flex-col gap-1.5">
+<label class="font-label-md text-label-md text-on-surface-variant" for="supplierPhone">Telefon raqami (+998...)</label>
+<input class="w-full h-12 px-4 rounded-lg bg-surface-container-lowest border border-outline-variant text-on-surface placeholder:text-on-surface-variant/60 font-body-md text-body-md focus:outline-none focus:border-primary focus:ring-1 focus:ring-primary" id="supplierPhone" placeholder="Telefon raqami (+998...)" required="" type="tel"/>
+</div>
+<div class="flex flex-col gap-1.5">
+<label class="font-label-md text-label-md text-on-surface-variant" for="supplierCompany">Kompaniya nomi</label>
+<input class="w-full h-12 px-4 rounded-lg bg-surface-container-lowest border border-outline-variant text-on-surface placeholder:text-on-surface-variant/60 font-body-md text-body-md focus:outline-none focus:border-primary focus:ring-1 focus:ring-primary" id="supplierCompany" placeholder="Kompaniya nomi" type="text"/>
+</div>
+<button class="mt-1 w-full h-12 rounded-lg bg-primary text-on-primary font-title-sm text-title-sm flex items-center justify-center gap-2 hover:bg-primary-container active:scale-[0.98] transition-all duration-150" type="submit">
+<span class="material-symbols-outlined text-[20px]">check</span>
+<span>Ta'minotchini saqlash</span>
+</button>
+</form>
+</section>
+</main>
+<script>
+    (function () {
+      const searchInput = document.getElementById('searchInput');
+      const distributorList = document.getElementById('distributorList');
+      const topAddBtn = document.getElementById('topAddBtn');
+      const quickCreateSection = document.getElementById('quickCreateSection');
+      const quickCreateForm = document.getElementById('quickCreateForm');
+      const supplierName = document.getElementById('supplierName');
+      const supplierPhone = document.getElementById('supplierPhone');
+      const supplierCompany = document.getElementById('supplierCompany');
+
+      searchInput.addEventListener('input', function (e) {
+        const query = e.target.value.trim().toLowerCase();
+        const cards = distributorList.querySelectorAll('.distributor-card');
+        cards.forEach(function (card) {
+          const text = (card.getAttribute('data-search') || card.textContent).toLowerCase();
+          card.style.display = text.includes(query) ? 'flex' : 'none';
+        });
+      });
+
+      topAddBtn.addEventListener('click', function () {
+        quickCreateSection.scrollIntoView({ behavior: 'smooth', block: 'center' });
+        setTimeout(function () {
+          supplierName.focus();
+        }, 300);
+      });
+
+      quickCreateForm.addEventListener('submit', function (e) {
+        e.preventDefault();
+        const name = supplierName.value.trim();
+        const phone = supplierPhone.value.trim();
+        const company = supplierCompany.value.trim();
+        if (!name || !phone) return;
+
+        const article = document.createElement('article');
+        article.className = 'distributor-card bg-surface-container-lowest border border-outline-variant/60 rounded-xl p-4 shadow-sm flex flex-col gap-3';
+        article.setAttribute('data-search', (name + ' ' + phone + ' ' + company).toLowerCase());
+
+        article.innerHTML = `
+          <div class="flex items-start justify-between gap-3">
+            <div class="flex flex-col gap-0.5">
+              <h2 class="font-title-md text-title-md text-on-surface"></h2>
+              ${company ? `<p class="font-body-sm text-body-sm text-on-surface-variant flex items-center gap-1.5"><span class="material-symbols-outlined text-[16px]">business</span><span>Kompaniya: ${company}</span></p>` : ''}
+            </div>
+            <button type="button" aria-label="Tahrirlash" class="w-10 h-10 -mt-1 -mr-1 flex items-center justify-center rounded-lg text-on-surface-variant hover:bg-surface-container-low active:scale-95 transition-transform duration-150">
+              <span class="material-symbols-outlined text-[20px]">edit</span>
+            </button>
+          </div>
+          <div class="flex flex-wrap items-center gap-x-4 gap-y-1.5 text-on-surface-variant font-body-sm text-body-sm">
+            <span class="inline-flex items-center gap-1.5">
+              <span class="material-symbols-outlined text-[16px] text-primary">call</span>
+              <span>Tel: ${phone}</span>
+            </span>
+          </div>
+          <div class="pt-2.5 border-t border-outline-variant/40 flex items-center justify-between">
+            <span class="font-label-md text-label-md text-on-surface-variant">Qarz:</span>
+            <span class="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-secondary-container text-on-secondary-container font-label-md text-label-md">
+              <span class="material-symbols-outlined text-[15px]">check_circle</span>
+              <span>0 UZS (To'langan)</span>
+            </span>
+          </div>
+        `;
+        article.querySelector('h2').textContent = name;
+        distributorList.prepend(article);
+
+        quickCreateForm.reset();
+        article.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+      });
+    })();
+  </script>
+</body></html>
+
+<!-- 84 — Omborga Kirim (Nakladnoy) -->
+<!DOCTYPE html>
+
+<html lang="uz"><head>
+<meta charset="utf-8"/>
+<meta content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" name="viewport"/>
+<title>OlibKel Seller — Omborga kirim (Nakladnoy)</title>
+<link href="https://fonts.googleapis.com" rel="preconnect"/>
+<link crossorigin="" href="https://fonts.gstatic.com" rel="preconnect"/>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&amp;display=swap" rel="stylesheet"/>
+<link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:wght,FILL@100..700,0..1&amp;display=swap" rel="stylesheet"/>
+<link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:wght,FILL@100..700,0..1&amp;display=swap" rel="stylesheet"/>
+<script src="https://cdn.tailwindcss.com?plugins=forms,container-queries"></script>
+<script id="tailwind-config">
+    tailwind.config = {
+      darkMode: "class",
+      theme: {
+        extend: {
+          "colors": {
+            "primary": "#006948",
+            "secondary-fixed": "#b0f0d6",
+            "tertiary-fixed": "#e1e0ff",
+            "surface-variant": "#dce2f3",
+            "inverse-primary": "#68dba9",
+            "surface-dim": "#d3daea",
+            "on-primary-container": "#f5fff7",
+            "secondary": "#2b6954",
+            "tertiary-container": "#6063ee",
+            "on-error-container": "#93000a",
+            "primary-container": "#00855d",
+            "on-primary-fixed": "#002114",
+            "on-secondary": "#ffffff",
+            "outline-variant": "#bccac0",
+            "tertiary-fixed-dim": "#c0c1ff",
+            "primary-fixed-dim": "#68dba9",
+            "on-tertiary": "#ffffff",
+            "background": "#f9f9ff",
+            "on-error": "#ffffff",
+            "surface-container-low": "#f0f3ff",
+            "surface-bright": "#f9f9ff",
+            "on-tertiary-fixed": "#07006c",
+            "on-secondary-fixed-variant": "#0b513d",
+            "inverse-on-surface": "#ebf1ff",
+            "on-primary": "#ffffff",
+            "error": "#ba1a1a",
+            "secondary-container": "#adedd3",
+            "outline": "#6d7a72",
+            "on-surface-variant": "#3d4a42",
+            "surface-container-high": "#e2e8f8",
+            "on-tertiary-fixed-variant": "#2f2ebe",
+            "on-primary-fixed-variant": "#005137",
+            "secondary-fixed-dim": "#95d3ba",
+            "tertiary": "#4648d4",
+            "surface": "#f9f9ff",
+            "surface-container-lowest": "#ffffff",
+            "surface-tint": "#006c4a",
+            "on-tertiary-container": "#fffbff",
+            "on-secondary-container": "#306d58",
+            "inverse-surface": "#2a313d",
+            "surface-container": "#e7eefe",
+            "surface-container-highest": "#dce2f3",
+            "primary-fixed": "#85f8c4",
+            "on-secondary-fixed": "#002117",
+            "error-container": "#ffdad6",
+            "on-surface": "#151c27",
+            "on-background": "#151c27"
+          },
+          "borderRadius": {
+            "DEFAULT": "0.25rem",
+            "lg": "0.5rem",
+            "xl": "0.75rem",
+            "full": "9999px"
+          },
+          "spacing": {
+            "space-md": "1rem",
+            "margin": "1rem",
+            "gutter": "1rem",
+            "space-sm": "0.5rem",
+            "gutter-sm": "0.75rem",
+            "margin-tablet": "1.5rem",
+            "space-xs": "0.25rem",
+            "space-xl": "2rem",
+            "space-lg": "1.5rem"
+          },
+          "fontFamily": {
+            "body-md": ["Inter"],
+            "title-sm": ["Inter"],
+            "body-lg": ["Inter"],
+            "headline-sm": ["Inter"],
+            "label-md": ["Inter"],
+            "label-sm": ["Inter"],
+            "headline-lg": ["Inter"],
+            "currency-display": ["Inter"],
+            "headline-md": ["Inter"],
+            "display-lg": ["Inter"],
+            "body-sm": ["Inter"],
+            "title-md": ["Inter"],
+            "label-lg": ["Inter"]
+          },
+          "fontSize": {
+            "body-md": ["14px", { "lineHeight": "20px", "fontWeight": "400" }],
+            "title-sm": ["14px", { "lineHeight": "20px", "fontWeight": "600" }],
+            "body-lg": ["16px", { "lineHeight": "24px", "fontWeight": "400" }],
+            "headline-sm": ["18px", { "lineHeight": "26px", "letterSpacing": "-0.005em", "fontWeight": "600" }],
+            "label-md": ["12px", { "lineHeight": "16px", "letterSpacing": "0.02em", "fontWeight": "600" }],
+            "label-sm": ["11px", { "lineHeight": "14px", "letterSpacing": "0.04em", "fontWeight": "600" }],
+            "headline-lg": ["24px", { "lineHeight": "32px", "letterSpacing": "-0.015em", "fontWeight": "700" }],
+            "currency-display": ["24px", { "lineHeight": "30px", "letterSpacing": "-0.01em", "fontWeight": "700" }],
+            "headline-md": ["20px", { "lineHeight": "28px", "letterSpacing": "-0.01em", "fontWeight": "600" }],
+            "display-lg": ["32px", { "lineHeight": "40px", "letterSpacing": "-0.02em", "fontWeight": "700" }],
+            "body-sm": ["12px", { "lineHeight": "16px", "fontWeight": "400" }],
+            "title-md": ["16px", { "lineHeight": "24px", "fontWeight": "600" }],
+            "label-lg": ["14px", { "lineHeight": "20px", "fontWeight": "500" }]
+          }
+        }
+      }
+    }
+  </script>
+<style>
+    body {
+      font-family: 'Inter', sans-serif;
+      -webkit-tap-highlight-color: transparent;
+    }
+    .material-symbols-outlined {
+      font-variation-settings: 'FILL' 0, 'wght' 500, 'GRAD' 0, 'opsz' 24;
+    }
+  </style>
+<style>
+    body {
+      min-height: max(884px, 100dvh);
+    }
+  </style>
+  </head>
+<body class="bg-background text-on-background min-h-screen flex flex-col">
+<!-- TopAppBar -->
+<header class="sticky top-0 z-40 flex items-center justify-between w-full px-4 h-16 bg-surface-container-lowest shadow-sm">
+<div class="flex items-center gap-3">
+<button aria-label="Orqaga" class="w-12 h-12 -ml-2 flex items-center justify-center rounded-full text-on-surface hover:bg-surface-container-low active:scale-95 transition-transform duration-150" type="button">
+<span class="material-symbols-outlined">arrow_back</span>
+</button>
+<h1 class="font-headline-sm text-headline-sm font-bold tracking-tight text-on-surface">
+        Omborga kirim (Nakladnoy)
+      </h1>
+</div>
+<button aria-label="QR kod skanerlash" class="w-12 h-12 -mr-2 flex items-center justify-center rounded-full text-primary hover:bg-surface-container-low active:scale-95 transition-transform duration-150" type="button">
+<span class="material-symbols-outlined">qr_code_scanner</span>
+</button>
+</header>
+<!-- Main Form Content -->
+<main class="flex-1 w-full max-w-lg mx-auto px-4 pt-4 pb-28 space-y-3">
+<!-- 1. Supplier Card -->
+<section class="bg-surface-container-lowest rounded-xl p-4 border border-outline-variant/50 shadow-sm space-y-2">
+<div class="flex items-center justify-between">
+<label class="font-label-md text-label-md text-on-surface-variant" for="supplier-select">
+          Kim olib keldi? (Ta'minotchi) <span class="text-error">*</span>
+</label>
+<button class="inline-flex items-center gap-1 font-label-md text-label-md text-primary hover:text-primary-container active:scale-95 transition-transform" type="button">
+<span>+ Yangi</span>
+</button>
+</div>
+<div class="relative">
+<select class="w-full h-12 pl-3.5 pr-10 rounded-lg border border-outline-variant bg-surface-container-lowest font-body-md text-body-md text-on-surface focus:border-primary focus:ring-1 focus:ring-primary appearance-none" id="supplier-select">
+<option selected="" value="sardor">Colachi Sardor (+998 90 123 45 67)</option>
+<option value="jasur">Sutchi Jasur (+998 93 456 78 90)</option>
+<option value="umid">Nonvoy Umid (+998 99 888 11 22)</option>
+</select>
+<span class="material-symbols-outlined pointer-events-none absolute right-3 top-1/2 -translate-y-1/2 text-on-surface-variant">expand_more</span>
+</div>
+</section>
+<!-- 2. Product Card -->
+<section class="bg-surface-container-lowest rounded-xl p-4 border border-outline-variant/50 shadow-sm space-y-2">
+<div class="flex items-center justify-between">
+<label class="font-label-md text-label-md text-on-surface-variant" for="product-select">
+          Nima olib keldi? (Mahsulot) <span class="text-error">*</span>
+</label>
+<button class="inline-flex items-center gap-1 font-label-md text-label-md text-primary hover:text-primary-container active:scale-95 transition-transform" type="button">
+<span>+ Yangi</span>
+</button>
+</div>
+<div class="relative">
+<select class="w-full h-12 pl-3.5 pr-10 rounded-lg border border-outline-variant bg-surface-container-lowest font-body-md text-body-md text-on-surface focus:border-primary focus:ring-1 focus:ring-primary appearance-none" id="product-select">
+<option selected="" value="cola">Cola 1.5L (Qoldiq: 0 dona)</option>
+<option value="fanta">Fanta 1.5L (Qoldiq: 12 dona)</option>
+<option value="nestle">Nestle Suv 1L (Qoldiq: 24 dona)</option>
+</select>
+<span class="material-symbols-outlined pointer-events-none absolute right-3 top-1/2 -translate-y-1/2 text-on-surface-variant">expand_more</span>
+</div>
+</section>
+<!-- 3. Invoice Number & Date Card -->
+<section class="bg-surface-container-lowest rounded-xl p-4 border border-outline-variant/50 shadow-sm space-y-3">
+<div class="space-y-1.5">
+<label class="block font-label-md text-label-md text-on-surface-variant" for="invoice-number">
+          Nakladnoy / Ro'yxat raqami <span class="text-error">*</span>
+</label>
+<div class="relative">
+<input class="w-full h-12 pl-10 pr-3.5 rounded-lg border border-outline-variant bg-surface-container-lowest font-title-sm text-title-sm text-on-surface focus:border-primary focus:ring-1 focus:ring-primary" id="invoice-number" type="text" value="#NAK-2025-041"/>
+<span class="material-symbols-outlined pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-on-surface-variant text-[20px]">receipt_long</span>
+</div>
+</div>
+<div class="space-y-1.5">
+<label class="block font-label-md text-label-md text-on-surface-variant" for="invoice-date">
+          Sana va vaqt
+        </label>
+<div class="relative">
+<input class="w-full h-12 pl-10 pr-10 rounded-lg border border-outline-variant bg-surface-container-low/50 font-body-md text-body-md text-on-surface focus:border-primary focus:ring-1 focus:ring-primary cursor-pointer" id="invoice-date" readonly="" type="text" value="Bugun, 14:20"/>
+<span class="material-symbols-outlined pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-on-surface-variant text-[20px]">calendar_today</span>
+<span class="material-symbols-outlined pointer-events-none absolute right-3 top-1/2 -translate-y-1/2 text-on-surface-variant text-[20px]">schedule</span>
+</div>
+</div>
+</section>
+<!-- 4. Quantity & Unit Price 2-Column Row -->
+<section class="bg-surface-container-lowest rounded-xl p-4 border border-outline-variant/50 shadow-sm">
+<div class="grid grid-cols-2 gap-3">
+<!-- Quantity -->
+<div class="space-y-1.5">
+<label class="block font-label-md text-label-md text-on-surface-variant" for="qty-input">
+            Miqdori (Qancha) <span class="text-error">*</span>
+</label>
+<div class="relative">
+<input class="w-full h-12 pl-3.5 pr-12 rounded-lg border border-outline-variant bg-surface-container-lowest font-title-md text-title-md text-on-surface focus:border-primary focus:ring-1 focus:ring-primary" id="qty-input" inputmode="numeric" min="1" type="number" value="100"/>
+<span class="pointer-events-none absolute right-3 top-1/2 -translate-y-1/2 font-body-sm text-body-sm text-on-surface-variant">dona</span>
+</div>
+</div>
+<!-- Unit Price -->
+<div class="space-y-1.5">
+<label class="block font-label-md text-label-md text-on-surface-variant" for="price-input">
+            Donasi narxi (Kelish) <span class="text-error">*</span>
+</label>
+<div class="relative">
+<input class="w-full h-12 pl-3.5 pr-11 rounded-lg border border-outline-variant bg-surface-container-lowest font-title-md text-title-md text-on-surface focus:border-primary focus:ring-1 focus:ring-primary" id="price-input" inputmode="numeric" type="text" value="9,500"/>
+<span class="pointer-events-none absolute right-3 top-1/2 -translate-y-1/2 font-body-sm text-body-sm text-on-surface-variant">UZS</span>
+</div>
+</div>
+</div>
+</section>
+<!-- 5. Auto-Calculated Summary Box (Soft Emerald Tint) -->
+<section class="bg-secondary-container/45 rounded-xl p-4 border border-primary/20 flex items-center justify-between">
+<div class="flex items-center gap-2.5">
+<div class="w-9 h-9 rounded-lg bg-primary/10 flex items-center justify-center text-primary">
+<span class="material-symbols-outlined text-[20px]">calculate</span>
+</div>
+<span class="font-title-sm text-title-sm text-on-secondary-fixed-variant">Jami summa:</span>
+</div>
+<span class="font-currency-display text-currency-display text-primary" id="total-sum">950,000 UZS</span>
+</section>
+<!-- 6. Payment & Difference Card -->
+<section class="bg-surface-container-lowest rounded-xl p-4 border border-outline-variant/50 shadow-sm space-y-3.5">
+<div class="space-y-1.5">
+<label class="block font-label-md text-label-md text-on-surface-variant" for="paid-input">
+          Seller qancha berdi (To'landi) <span class="text-error">*</span>
+</label>
+<div class="relative">
+<input class="w-full h-12 pl-3.5 pr-12 rounded-lg border border-outline-variant bg-surface-container-lowest font-title-md text-title-md text-on-surface focus:border-primary focus:ring-1 focus:ring-primary" id="paid-input" inputmode="numeric" type="text" value="600,000"/>
+<span class="pointer-events-none absolute right-3.5 top-1/2 -translate-y-1/2 font-label-md text-label-md text-on-surface-variant">UZS</span>
+</div>
+</div>
+<div class="pt-3 border-t border-outline-variant/40 flex items-center justify-between">
+<span class="font-body-md text-body-md text-on-surface-variant">Oraliqdagi farq (Qarz qoldi):</span>
+<span class="font-title-md text-title-md font-bold text-error bg-error-container/50 px-2.5 py-1 rounded-lg" id="debt-amount">
+          350,000 UZS
+        </span>
+</div>
+</section>
+</main>
+<!-- Sticky Bottom Action Container -->
+<footer class="fixed bottom-0 left-0 right-0 z-40 bg-surface-container-lowest/95 backdrop-blur-sm border-t border-outline-variant/40 px-4 py-3 shadow-md">
+<div class="max-w-lg mx-auto">
+<button class="w-full h-12 rounded-lg bg-primary hover:bg-primary-container text-on-primary font-title-md text-title-md flex items-center justify-center gap-2 active:scale-[0.98] transition-all duration-150 shadow-sm" id="submit-btn" type="button">
+<span class="material-symbols-outlined text-[20px]">check_circle</span>
+<span>Kirimni tasdiqlash va saqlash</span>
+</button>
+</div>
+</footer>
+<script>
+    (function () {
+      const qtyInput = document.getElementById('qty-input');
+      const priceInput = document.getElementById('price-input');
+      const paidInput = document.getElementById('paid-input');
+      const totalSumEl = document.getElementById('total-sum');
+      const debtAmountEl = document.getElementById('debt-amount');
+      const submitBtn = document.getElementById('submit-btn');
+
+      function parseNum(val) {
+        return parseInt(String(val).replace(/[^\d]/g, ''), 10) || 0;
+      }
+
+      function formatNum(num) {
+        return num.toLocaleString('en-US');
+      }
+
+      function recalculate() {
+        const qty = parseNum(qtyInput.value);
+        const price = parseNum(priceInput.value);
+        const paid = parseNum(paidInput.value);
+
+        const total = qty * price;
+        const diff = Math.max(0, total - paid);
+
+        totalSumEl.textContent = formatNum(total) + ' UZS';
+        debtAmountEl.textContent = formatNum(diff) + ' UZS';
+
+        if (diff === 0) {
+          debtAmountEl.classList.remove('text-error', 'bg-error-container/50');
+          debtAmountEl.classList.add('text-primary', 'bg-secondary-container/50');
+        } else {
+          debtAmountEl.classList.remove('text-primary', 'bg-secondary-container/50');
+          debtAmountEl.classList.add('text-error', 'bg-error-container/50');
+        }
+      }
+
+      [priceInput, paidInput].forEach((input) => {
+        input.addEventListener('blur', () => {
+          const val = parseNum(input.value);
+          input.value = formatNum(val);
+        });
+        input.addEventListener('input', recalculate);
+      });
+
+      qtyInput.addEventListener('input', recalculate);
+
+      submitBtn.addEventListener('click', () => {
+        const originalHTML = submitBtn.innerHTML;
+        submitBtn.innerHTML = '<span class="material-symbols-outlined text-[20px]">done_all</span><span>Saqlandi!</span>';
+        submitBtn.classList.add('bg-primary-container');
+        setTimeout(() => {
+          submitBtn.innerHTML = originalHTML;
+          submitBtn.classList.remove('bg-primary-container');
+        }, 1800);
+      });
+    })();
+  </script>
+</body></html>

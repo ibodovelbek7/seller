@@ -20,7 +20,59 @@ export type ScreenId =
   | 'staff'
   | 'reviews'
   | 'edit-store'
-  | 'profile';
+  | 'profile'
+  | 'warehouse'
+  | 'warehouse-product'
+  | 'suppliers'
+  | 'warehouse-intake'
+  | 'owner-profile'
+  | 'settlement-detail'
+  | 'unsettled-orders'
+  | 'store-financials'
+  | 'sms-dashboard'
+  | 'sms-recipients'
+  | 'sms-history'
+  | 'sms-detail'
+  | 'sms-templates'
+  | 'sms-billing'
+  | 'staff-roles'
+  | 'custom-role-editor'
+  | 'salary-settings'
+  | 'payroll'
+  | 'salary-payment'
+  | 'staff-audit'
+  | 'store-notifications'
+  | 'telegram-bot'
+  | 'staff-profile'
+  | 'staff-invite'
+  | 'staff-invitation'
+  | 'staff-offer-preview'
+  | 'add-expense'
+  | 'expense-categories'
+  | 'expense-detail'
+  | 'recurring-expenses'
+  | 'expense-analytics'
+  | 'debtor-profile'
+  | 'debt-detail'
+  | 'add-debt'
+  | 'repay-debt'
+  | 'debt-repayment-receipt'
+  | 'debt-calendar'
+  | 'pos-history'
+  | 'pos-shift'
+  | 'pos-analytics'
+  | 'pos-transaction-detail'
+  | 'pos-scanner'
+  | 'pos-search'
+  | 'pos-cart'
+  | 'pos-checkout'
+  | 'pos-cash'
+  | 'pos-card-payment'
+  | 'pos-receipt'
+  | 'pos-nasiya-setup'
+  | 'pos-debtor-search'
+  | 'pos-new-debtor'
+  | 'pos-nasiya-confirm';
 
 export type Language = 'uz' | 'ru' | 'en';
 
@@ -72,11 +124,14 @@ export interface Store {
   mapPreviewImage: string;
   todayRevenue: number;
   todayOrdersCount: number;
+  activeProductsCount?: number;
+  lowStockCount?: number;
   avgPrepTime: string;
   nasiyaTotal: number;
   monthlyExpenses: number;
   pendingSettlement: number;
   staffCount: number;
+  manualIsOpen?: boolean | null;
   workingHours: DaySchedule[];
   gallery: GalleryPhoto[];
 }
@@ -88,6 +143,8 @@ export interface Product {
   barcode: string;
   category: string;
   categoryKey: string;
+  categoryId?: number | null;
+  menuCategoryId?: number | null;
   subcategory: string;
   unit: 'dona' | 'kg' | 'porsiya' | 'litr';
   name: {
@@ -103,9 +160,12 @@ export interface Product {
   price: number;
   discountPercent: number;
   stock: number;
+  inStock?: boolean;
   threshold: number;
   prepTimeMinutes: number;
   isActive: boolean;
+  moderationStatus?: string;
+  rejectionReason?: string | null;
   soldCount: number;
   images: string[];
   createdAt: number;
@@ -117,7 +177,9 @@ export interface Order {
   storeId: string;
   storeName: string;
   status: OrderStatus;
+  statusLabel?: string;
   timeAgoLabel: string;
+  createdAt?: string;
   customerName: string;
   customerPhone: string;
   deliveryType: 'delivery' | 'pickup';
@@ -156,9 +218,61 @@ export interface NotificationItem {
 
 export interface NasiyaPayment {
   id: string;
+  receiptNumber?: string;
   amount: number;
   method: 'Naqd' | 'Karta' | 'Click/Payme';
   dateLabel: string;
+  cashierName?: string;
+  note?: string;
+}
+
+export type DebtReason =
+  | 'Kassa orqali Nasiya savdosi'
+  | 'Qo‘lda kiritilgan qarz'
+  | 'Avvalgi davr qoldig‘i'
+  | 'Boshqa sabab';
+
+export interface DebtDocument {
+  id: string;
+  docNumber: string;
+  storeId: string;
+  debtorId: string;
+  title: string;
+  reason: DebtReason;
+  originPosId?: string;
+  originReceiptNumber?: string;
+  initialPosTotal?: number;
+  initialPosPaid?: number;
+  totalAmount: number;
+  paidAmount: number;
+  issueDateLabel: string;
+  dueDateLabel: string;
+  dueIsoDate?: string;
+  daysOverdue?: number;
+  status: 'overdue' | 'due_today' | 'active' | 'closed';
+  note?: string;
+  smsSent?: boolean;
+  smsSentAtLabel?: string;
+  payments: NasiyaPayment[];
+}
+
+export interface DebtRepaymentReceipt {
+  id: string;
+  receiptNumber: string;
+  storeId: string;
+  debtorId: string;
+  customerName: string;
+  customerPhone: string;
+  amountPaid: number;
+  method: NasiyaPayment['method'];
+  cashierName: string;
+  dateLabel: string;
+  overdueClosedAmount: number;
+  currentClosedAmount: number;
+  previousDebt: number;
+  remainingDebt: number;
+  allocatedDocs: { docNumber: string; appliedAmount: number }[];
+  smsSent: boolean;
   note?: string;
 }
 
@@ -167,13 +281,20 @@ export interface NasiyaRecord {
   storeId: string;
   customerName: string;
   customerPhone: string;
+  customerAddress?: string;
+  telegramHandle?: string;
+  disciplineScore?: number;
   totalDebt: number;
   paidAmount: number;
   dueDate: string;
+  dueIsoDate?: string;
+  dueBucket?: 'overdue' | 'today' | 'upcoming_7d' | 'later' | 'closed';
   status: 'active' | 'overdue' | 'closed';
   itemsNote: string;
   createdAtLabel: string;
+  lastReminderLabel?: string;
   payments: NasiyaPayment[];
+  documents?: DebtDocument[];
 }
 
 export interface PosReceiptItem {
@@ -181,6 +302,7 @@ export interface PosReceiptItem {
   name: string;
   qty: number;
   unitPrice: number;
+  sku?: string;
 }
 
 export interface PosTransaction {
@@ -188,24 +310,197 @@ export interface PosTransaction {
   receiptNumber: string;
   storeId: string;
   cashierName: string;
+  cashierCode?: string;
   customerName: string;
+  customerPhone?: string;
   paymentMethod: 'Naqd' | 'Uzcard / Humo' | 'Click / Payme' | 'Nasiya';
   totalAmount: number;
   timeLabel: string;
+  dateBucket?: 'today' | 'yesterday' | 'week' | 'month';
+  hourBucket?: number;
+  status?: 'completed' | 'refunded' | 'partial_refund';
+  cashReceived?: number;
+  changeGiven?: number;
+  initialPaidAmount?: number;
+  nasiyaRemainingAmount?: number;
+  nasiyaDueDateLabel?: string;
+  refundedAmount?: number;
+  refundReason?: string;
+  refundedAtLabel?: string;
+  refundedProductIds?: string[];
+  terminalRrn?: string;
+  terminalCardMask?: string;
+  fiscalSign?: string;
+  fiscalModule?: string;
+  linkedNasiyaId?: string;
+  discountAmount?: number;
+  note?: string;
   items: PosReceiptItem[];
 }
 
-export type ExpenseCategory = 'rent' | 'salary' | 'utilities' | 'inventory' | 'other';
+export interface PosNewDebtorDraft {
+  fullName: string;
+  phone: string;
+  secondaryPhone?: string;
+  address?: string;
+  note?: string;
+}
+
+export interface PosCheckoutDraft {
+  paymentChannel: 'cash' | 'card' | 'online' | 'nasiya';
+  cardSubTab: 'pos' | 'qr';
+  initialPaid: number;
+  initialPayMethod: 'Naqd' | 'Karta';
+  dueDateLabel: string;
+  dueIsoDate: string;
+  debtorId: string | null;
+  newDebtor: PosNewDebtorDraft | null;
+  debtNote: string;
+  sendSms: boolean;
+}
+
+export interface PosDrawerMovement {
+  id: string;
+  storeId: string;
+  type: 'cash_in' | 'encashment' | 'refund_out' | 'nasiya_cash_in';
+  amount: number;
+  reason: string;
+  actorName: string;
+  timeLabel: string;
+}
+
+export interface PosShiftSession {
+  storeId: string;
+  shiftNumber: number;
+  registerName: string;
+  openedAtLabel: string;
+  openedBy: string;
+  openingFloat: number;
+  movements: PosDrawerMovement[];
+  lastZReportNumber?: string;
+  lastZReportAt?: string;
+}
+
+export interface ZReportRecord {
+  id: string;
+  reportNumber: string;
+  storeId: string;
+  shiftNumber: number;
+  closedBy: string;
+  closedAtLabel: string;
+  expectedCash: number;
+  countedCash: number;
+  discrepancy: number;
+  totalRevenue: number;
+  cashRevenue: number;
+  cardRevenue: number;
+  onlineRevenue: number;
+  nasiyaRevenue: number;
+  refundTotal: number;
+  receiptCount: number;
+}
+
+export type ExpenseCategory =
+  | 'rent'
+  | 'salary'
+  | 'utilities'
+  | 'inventory'
+  | 'marketing'
+  | 'packaging'
+  | 'sms'
+  | 'other';
+
+export type ExpensePaymentStatus = 'paid' | 'unpaid' | 'partial';
+
+export type ExpensePaymentMethod = 'Naqd' | 'Hisob raqam' | 'Karta' | 'Click / Payme';
+
+export interface ExpensePaymentRecord {
+  id: string;
+  voucherNumber: string;
+  amount: number;
+  method: ExpensePaymentMethod;
+  dateLabel: string;
+  paidByName: string;
+  note?: string;
+}
+
+export interface ExpenseAuditEntry {
+  id: string;
+  title: string;
+  subtitle: string;
+  actorName: string;
+  dateLabel: string;
+  tone?: 'emerald' | 'amber' | 'slate';
+}
 
 export interface ExpenseItem {
   id: string;
   storeId: string;
   title: string;
   category: ExpenseCategory;
+  categoryId?: string;
+  categoryLabel?: string;
   amount: number;
   dateLabel: string;
-  paymentMethod: 'Naqd' | 'Hisob raqam' | 'Karta';
+  monthKey?: string;
+  paymentMethod: ExpensePaymentMethod;
   note?: string;
+  voucherNumber?: string;
+  status?: ExpensePaymentStatus;
+  paidAmount?: number;
+  dueDateLabel?: string;
+  dueDaysLabel?: string;
+  isRecurring?: boolean;
+  recurringCycleLabel?: string;
+  createdByName?: string;
+  createdByRole?: string;
+  receiptFileName?: string;
+  paymentHistory?: ExpensePaymentRecord[];
+  auditTimeline?: ExpenseAuditEntry[];
+}
+
+export interface ExpenseCategoryItem {
+  id: string;
+  key: ExpenseCategory;
+  name: string;
+  description: string;
+  icon: string;
+  tone: 'blue' | 'purple' | 'amber' | 'emerald' | 'rose' | 'teal' | 'indigo' | 'slate';
+  isSystem: boolean;
+  isArchived: boolean;
+}
+
+export interface RecurringExpense {
+  id: string;
+  storeId: string;
+  title: string;
+  category: ExpenseCategory;
+  categoryLabel: string;
+  amount: number;
+  isVariableAmount?: boolean;
+  cycle: 'monthly' | 'weekly' | 'yearly';
+  cycleLabel: string;
+  nextDueDateLabel: string;
+  daysRemaining: number;
+  isActive: boolean;
+  paidThisMonth: boolean;
+  paymentMethod: ExpensePaymentMethod;
+  reminderLabel?: string;
+  lastPaidDateLabel?: string;
+}
+
+export interface ExpenseFilterState {
+  categories: ExpenseCategory[];
+  datePreset: 'all' | 'today' | 'week' | 'month' | 'prev_month' | 'custom';
+  startDate: string;
+  endDate: string;
+  minAmount: string;
+  maxAmount: string;
+  status: 'all' | ExpensePaymentStatus;
+  paymentMethods: ExpensePaymentMethod[];
+  recurringFilter: 'all' | 'one_time' | 'recurring';
+  createdBy: string;
+  sortBy: 'newest' | 'oldest' | 'amount_desc' | 'amount_asc';
 }
 
 export type SettlementStatus = 'paid' | 'processing' | 'pending';
@@ -225,17 +520,60 @@ export interface SettlementRecord {
 
 export type StaffRole = 'manager' | 'cashier' | 'chef' | 'packer';
 
+export type StaffInvitationStatus =
+  | 'pending_acceptance'
+  | 'accepted_awaiting_owner'
+  | 'approved'
+  | 'rejected'
+  | 'cancelled';
+
+export interface StaffInvitation {
+  id: string;
+  storeId: string;
+  code: string;
+  fullName: string;
+  phone: string;
+  avatarUrl?: string;
+  role: StaffRole;
+  customTitle: string;
+  monthlySalary: number;
+  paymentDay: number;
+  startDateLabel: string;
+  invitedAtLabel: string;
+  acceptedAtLabel?: string;
+  status: StaffInvitationStatus;
+  permissionKeys: string[];
+  note?: string;
+  pinCode?: string;
+  rejectionReason?: string;
+}
+
 export interface StaffMember {
   id: string;
   storeId: string;
   fullName: string;
   phone: string;
   role: StaffRole;
+  customTitle?: string;
   onShift: boolean;
+  suspended?: boolean;
   pinCode: string;
   monthlySalary: number;
   joinedLabel: string;
+  startDateLabel?: string;
+  tenureLabel?: string;
   permissions: string[];
+  employeeCode?: string;
+  avatarUrl?: string;
+  paymentDay?: number;
+  salaryEffectiveDate?: string;
+  cardMasked?: string;
+  permissionKeys?: string[];
+  customRoleId?: string;
+  totalReceiptsCount?: number;
+  lastActiveLabel?: string;
+  activeShiftPos?: string;
+  shiftElapsedLabel?: string;
 }
 
 export interface ReviewItem {
@@ -250,3 +588,313 @@ export interface ReviewItem {
   reply?: string;
   replyDateLabel?: string;
 }
+
+export type WarehouseUnit = 'Dona' | 'Kg' | 'Litr' | 'Blok';
+
+export interface WarehouseItem {
+  id: string;
+  storeId: string;
+  name: string;
+  unit: WarehouseUnit;
+  quantity: number;
+  minQuantity: number;
+  barcode?: string;
+  imageUrl: string;
+  lastInvoiceNumber?: string;
+  lastSupplierId?: string;
+  lastSupplierName?: string;
+  lastUnitPrice?: number;
+  lastIntakeDateLabel?: string;
+  updatedAt: number;
+}
+
+export interface Supplier {
+  id: string;
+  storeId: string;
+  name: string;
+  phone: string;
+  company?: string;
+  debtAmount: number;
+  lastDeliveryLabel?: string;
+}
+
+export interface WarehouseIntake {
+  id: string;
+  storeId: string;
+  invoiceNumber: string;
+  supplierId: string;
+  supplierName: string;
+  warehouseItemId: string;
+  itemName: string;
+  unit: WarehouseUnit;
+  quantity: number;
+  unitPrice: number;
+  totalAmount: number;
+  paidAmount: number;
+  debtAmount: number;
+  dateLabel: string;
+  createdAt: number;
+}
+
+export interface OwnerDocument {
+  id: string;
+  title: string;
+  subtitle: string;
+  icon: string;
+  verified: boolean;
+  uploadedAt?: string;
+}
+
+export interface OwnerProfile {
+  fullName: string;
+  shortName: string;
+  roleTitle: string;
+  partnerSince: string;
+  avatarUrl: string;
+  primaryPhone: string;
+  secondaryPhone: string;
+  pinfl: string;
+  passportNumber: string;
+  birthDate: string;
+  ageLabel: string;
+  email: string;
+  legalEntityName: string;
+  brandName: string;
+  inn: string;
+  certificateNumber: string;
+  ownershipTitle: string;
+  ownershipShare: string;
+  legalAddress: string;
+  bankName: string;
+  bankAccount: string;
+  bankMfo: string;
+  currency: string;
+  contractNumber: string;
+  contractExpiry: string;
+  documents: OwnerDocument[];
+}
+
+export interface SettlementOrderItem {
+  id: string;
+  orderNumber: string;
+  dateLabel: string;
+  customerName: string;
+  itemsSummary: string;
+  grossAmount: number;
+  commissionAmount: number;
+  netAmount: number;
+}
+
+export interface UnsettledOrder {
+  id: string;
+  storeId: string;
+  orderNumber: string;
+  dateLabel: string;
+  customerName: string;
+  status: 'delivering' | 'delivered' | 'accepted';
+  auditStatus: 'scheduled' | 'audit';
+  grossAmount: number;
+  commissionAmount: number;
+  logisticsFee: number;
+  netAmount: number;
+  scheduledPayoutLabel: string;
+}
+
+export type SmsChannel = 'sms' | 'telegram' | 'push';
+export type SmsDeliveryStatus = 'delivered' | 'failed' | 'pending';
+export type SmsRecipientRole = 'debtor' | 'customer' | 'staff' | 'owner';
+export type SmsCategory = 'debt' | 'order' | 'staff' | 'cashier';
+
+export interface SmsMessage {
+  id: string;
+  storeId: string;
+  externalId: string;
+  channel: SmsChannel;
+  provider: string;
+  recipientName: string;
+  recipientRole: SmsRecipientRole;
+  recipientPhone: string;
+  maskedPhone: string;
+  purposeTitle: string;
+  category: SmsCategory;
+  referenceCode?: string;
+  referenceLabel?: string;
+  body: string;
+  templateName: string;
+  encoding: 'GSM 7-bit (Lotin)' | 'Unicode (Kirill/UTF-16)' | 'UTF-8';
+  charCount: number;
+  segments: number;
+  cost: number;
+  status: SmsDeliveryStatus;
+  dlrCode: string;
+  errorReason?: string;
+  dateLabel: string;
+  deliveredAtLabel: string;
+  cashierName: string;
+  createdAt: number;
+}
+
+export interface SmsTemplate {
+  id: string;
+  code: string;
+  title: string;
+  category: SmsCategory;
+  triggerLabel: string;
+  recipientLabel: string;
+  language: Language;
+  isActive: boolean;
+  body: string;
+}
+
+export interface SmsTransaction {
+  id: string;
+  type: 'topup' | 'usage';
+  title: string;
+  subtitle: string;
+  amount: number;
+  dateLabel: string;
+}
+
+export interface SmsBillingSettings {
+  balance: number;
+  monthlyLimit: number;
+  ratePerSegment: number;
+  autoTopUpEnabled: boolean;
+  autoTopUpThreshold: number;
+  autoTopUpAmount: number;
+  lowBalanceAlertThreshold: number;
+}
+
+export interface PermissionItemDef {
+  key: string;
+  title: string;
+  description: string;
+  badge?: string;
+  badgeTone?: 'neutral' | 'warning' | 'danger' | 'primary';
+  ownerLocked?: boolean;
+}
+
+export interface PermissionGroupDef {
+  id: string;
+  title: string;
+  subtitle: string;
+  icon: string;
+  tone?: 'default' | 'primary' | 'danger';
+  primaryBadge?: string;
+  sensitiveNotice?: string;
+  items: PermissionItemDef[];
+}
+
+export type RoleTemplateKey = 'manager' | 'cashier' | 'order_operator' | 'stockkeeper' | 'custom';
+
+export interface CustomRole {
+  id: string;
+  name: string;
+  description: string;
+  color: 'emerald' | 'blue' | 'purple' | 'amber';
+  icon: string;
+  baseTemplate: RoleTemplateKey;
+  permissionKeys: string[];
+  updatedAtLabel: string;
+}
+
+export type PayrollStatus = 'paid' | 'partial' | 'pending';
+
+export interface PayrollRecord {
+  id: string;
+  storeId: string;
+  staffId: string;
+  staffName: string;
+  staffRoleLabel: string;
+  employeeCode: string;
+  avatarUrl?: string;
+  periodLabel: string; // e.g. 'Fevral 2025'
+  baseSalary: number;
+  paidAmount: number;
+  status: PayrollStatus;
+  scheduledDateLabel: string;
+  daysLeftLabel?: string;
+  lastPaymentMethod?: 'Naqd' | 'Karta' | 'Hisob raqam';
+  lastPaymentDateLabel?: string;
+  voucherNumber?: string;
+  receiptFileName?: string;
+  isNewHire?: boolean;
+  startPeriodNote?: string;
+}
+
+export interface SalaryChangeAudit {
+  id: string;
+  staffId: string;
+  previousSalary: number;
+  newSalary: number;
+  effectiveDateLabel: string;
+  paymentDay: number;
+  reason: string;
+  changedBy: string;
+  changedAtLabel: string;
+}
+
+export type StaffAuditCategory = 'pos' | 'nasiya' | 'debt_payment' | 'expense' | 'inventory' | 'shift';
+
+export interface StaffAuditEvent {
+  id: string;
+  storeId: string;
+  staffId: string;
+  category: StaffAuditCategory;
+  badgeLabel: string;
+  referenceCode: string;
+  title: string;
+  description: string;
+  timeLabel: string;
+  dayGroupLabel: string;
+  datePeriod: 'today' | 'yesterday' | '7d';
+  amountLabel?: string;
+  paymentMethodLabel?: string;
+  deviceLabel?: string;
+  beforeValue?: string;
+  afterValue?: string;
+  diffLabel?: string;
+  metaPrimaryLabel?: string;
+  metaPrimaryValue?: string;
+}
+
+export type NotificationAudience = 'owner' | 'staff' | 'debtors' | 'customers';
+
+export interface StoreNotificationEvent {
+  id: string;
+  audience: NotificationAudience;
+  title: string;
+  targetRoleBadge: string;
+  icon: string;
+  iconTone: 'primary' | 'tertiary' | 'secondary' | 'danger';
+  enabled: boolean;
+  channels: {
+    push: boolean;
+    telegram: boolean;
+    sms: boolean;
+  };
+  previewText: string;
+}
+
+export interface StoreNotificationConfig {
+  quietHoursEnabled: boolean;
+  quietHoursLabel: string;
+  frequencyLabel: string;
+  dailyLimit: number;
+  smsBudgetThresholdPct: number;
+  smsBudgetAmount: number;
+  events: StoreNotificationEvent[];
+}
+
+export interface TelegramBotState {
+  botUsername: string;
+  botTitle: string;
+  linked: boolean;
+  verificationCode: string;
+  connectedUsername: string;
+  connectedAtLabel?: string;
+  expiresInSeconds: number;
+}
+
+
+

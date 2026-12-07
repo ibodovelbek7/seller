@@ -1,19 +1,49 @@
-import React, { createContext, useContext, useEffect, useState } from 'react';
+import React, { createContext, useCallback, useContext, useEffect, useReducer, useRef, useState } from 'react';
+import { formatDateShort, formatDateTime, formatSum } from '../data/seedData';
 import {
-  INITIAL_EXPENSES,
-  INITIAL_NASIYA,
-  INITIAL_NOTIFICATIONS,
-  INITIAL_ORDERS,
-  INITIAL_POS_TRANSACTIONS,
-  INITIAL_PRODUCTS,
-  INITIAL_REVIEWS,
-  INITIAL_SETTLEMENTS,
-  INITIAL_STAFF,
-  INITIAL_STORES,
-} from '../data/seedData';
+  apiConfig,
+  connectSellerNotificationsSse,
+  getReadableErrorMessage,
+  resolveMediaUrl,
+} from '../services/apiClient';
+import { authApi, LoginUserInfo, TokenResponseDto } from '../services/authApi';
+import { DebtorDto, debtsApi } from '../services/debtsApi';
+import { ExpenseCategoryDto, ExpenseDto, expensesApi, RecurringExpenseDto } from '../services/expensesApi';
+import { financeAnalyticsApi } from '../services/financeAnalyticsApi';
+import { OrderListStatus, ordersApi, SellerOrderListItemDto } from '../services/ordersApi';
 import {
+  loadPosCatalogCache,
+  loadPosOutbox,
+  posApi,
+  PosOutboxEntry,
+  PosSaleRequestDto,
+  PosSalesHistoryItemDto,
+  PosShiftDto,
+  PosSyncProductDto,
+  savePosOutbox,
+} from '../services/posApi';
+import { productsApi, SellerProductDto } from '../services/productsApi';
+import {
+  DashboardSummaryDto,
+  profileNotificationsApi,
+  SellerNotificationItemDto,
+  SellerProfileDataDto,
+  SellerSmsLogsResponseDto,
+} from '../services/profileNotificationsApi';
+import { RoleDto, staffApi, StaffInvitationDto, StaffListItemDto } from '../services/staffApi';
+import { StoreListItemDto, storesApi } from '../services/storesApi';
+import { SupplierDto, warehouseApi, WarehouseInvoiceDto, WarehouseProductDto } from '../services/warehouseApi';
+import { ApiSyncState, nasiyaPosReducer } from '../store/nasiyaPosStore';
+import {
+  CustomRole,
   DaySchedule,
+  DebtDocument,
+  DebtRepaymentReceipt,
+  ExpenseCategory,
+  ExpenseCategoryItem,
+  ExpenseFilterState,
   ExpenseItem,
+  ExpensePaymentMethod,
   GalleryPhoto,
   Language,
   NasiyaPayment,
@@ -21,15 +51,34 @@ import {
   NotificationItem,
   Order,
   OrderStatus,
+  OwnerDocument,
+  OwnerProfile,
+  PayrollRecord,
+  PosCheckoutDraft,
+  PosDrawerMovement,
   PosReceiptItem,
+  PosShiftSession,
   PosTransaction,
   Product,
   ProductFilterState,
+  RecurringExpense,
   ReviewItem,
+  RoleTemplateKey,
+  SalaryChangeAudit,
   ScreenId,
   SettlementRecord,
+  SmsMessage,
+  StaffAuditEvent,
+  StaffInvitation,
   StaffMember,
+  StaffRole,
   Store,
+  StoreNotificationConfig,
+  Supplier,
+  UnsettledOrder,
+  WarehouseIntake,
+  WarehouseItem,
+  ZReportRecord,
 } from '../types';
 
 export const DEFAULT_FILTERS: ProductFilterState = {
@@ -37,9 +86,62 @@ export const DEFAULT_FILTERS: ProductFilterState = {
   status: 'all',
   stockLevel: 'all',
   minPrice: 0,
-  maxPrice: 150000,
+  maxPrice: 1000000,
   discountOnly: false,
   sortBy: 'popular',
+};
+
+export const DEFAULT_EXPENSE_FILTERS: ExpenseFilterState = {
+  categories: [],
+  datePreset: 'all',
+  startDate: '',
+  endDate: '',
+  minAmount: '',
+  maxAmount: '',
+  status: 'all',
+  paymentMethods: [],
+  recurringFilter: 'all',
+  createdBy: 'all',
+  sortBy: 'newest',
+};
+
+const EMPTY_OWNER_PROFILE: OwnerProfile = {
+  fullName: '',
+  shortName: '',
+  roleTitle: 'Do‘kon egasi',
+  partnerSince: '',
+  avatarUrl: '',
+  primaryPhone: '',
+  secondaryPhone: '',
+  pinfl: '',
+  passportNumber: '',
+  birthDate: '',
+  ageLabel: '',
+  email: '',
+  legalEntityName: '',
+  brandName: '',
+  inn: '',
+  certificateNumber: '',
+  ownershipTitle: '',
+  ownershipShare: '',
+  legalAddress: '',
+  bankName: '',
+  bankAccount: '',
+  bankMfo: '',
+  currency: 'UZS',
+  contractNumber: '',
+  contractExpiry: '',
+  documents: [],
+};
+
+const EMPTY_STORE_NOTIFICATIONS: StoreNotificationConfig = {
+  quietHoursEnabled: false,
+  quietHoursLabel: '—',
+  frequencyLabel: 'Darhol',
+  dailyLimit: 0,
+  smsBudgetThresholdPct: 0,
+  smsBudgetAmount: 0,
+  events: [],
 };
 
 interface ToastState {
@@ -48,8 +150,590 @@ interface ToastState {
   icon: string;
 }
 
+const UI_PREFS_KEY = 'olibkel_seller_ui_prefs_v2';
+
+function mapOrderStatusFromServer(status: string): OrderStatus {
+  const s = status.toUpperCase();
+  if (s === 'NEW' || s === 'PENDING') return 'pending';
+  if (s === 'PREPARING' || s === 'ACCEPTED') return 'preparing';
+  if (s === 'READY_FOR_PICKUP' || s === 'READY') return 'ready';
+  if (s === 'DELIVERING' || s === 'PICKED_UP') return 'delivering';
+  if (s === 'DELIVERED') return 'delivered';
+  if (s === 'CANCELLED' || s === 'CANCELED') return 'cancelled';
+  return 'pending';
+}
+
+export function mapOrderStatusToServer(
+  status: OrderStatus
+): 'new' | 'preparing' | 'ready' | 'delivering' | 'delivered' | 'cancelled' {
+  if (status === 'pending') return 'new';
+  return status;
+}
+
+export function mapOrderStatusToListFilter(status: OrderStatus): OrderListStatus {
+  if (status === 'pending') return 'NEW';
+  if (status === 'preparing') return 'PREPARING';
+  if (status === 'ready') return 'READY_FOR_PICKUP';
+  if (status === 'delivering') return 'DELIVERING';
+  if (status === 'delivered') return 'DELIVERED';
+  return 'CANCELLED';
+}
+
+function mapStoreDto(dto: StoreListItemDto): Store {
+  const firstVenue = dto.venue_type || dto.venue_types?.[0] || null;
+  const catName = firstVenue?.name || 'Do‘kon';
+  const catLower = catName.toLowerCase();
+  const categoryIcon = catLower.includes('dorixona') || catLower.includes('pharm')
+    ? 'medication'
+    : catLower.includes('market') || catLower.includes('oziq')
+    ? 'local_grocery_store'
+    : catLower.includes('restoran') || catLower.includes('cafe') || catLower.includes('food')
+    ? 'restaurant'
+    : 'storefront';
+
+  return {
+    id: String(dto.id),
+    code: `#${dto.id}`,
+    branchId: `#FIL-${dto.id}`,
+    slug: dto.slug || String(dto.id),
+    name: dto.name,
+    category: catName,
+    categoryIcon,
+    isOpen: dto.is_open,
+    isPaused: !dto.is_open,
+    is247: dto.is_24_7,
+    hoursLabel: dto.working_hours_display || '—',
+    rating: dto.rating ?? 0,
+    reviewCount: dto.reviews_count ?? 0,
+    address: dto.address?.full_address || dto.address?.district || 'Manzil ko‘rsatilmagan',
+    landmark: dto.address?.district || '',
+    phone: '',
+    description: '',
+    coverImage: resolveMediaUrl(dto.cover_image_url),
+    logoImage: resolveMediaUrl(dto.cover_image_url),
+    mapPreviewImage: '',
+    todayRevenue: dto.today_stats?.gross_revenue ?? 0,
+    todayOrdersCount: dto.today_stats?.orders_count ?? 0,
+    activeProductsCount: dto.today_stats?.active_products_count ?? 0,
+    lowStockCount: dto.today_stats?.low_stock_count ?? 0,
+    avgPrepTime: '—',
+    nasiyaTotal: 0,
+    monthlyExpenses: 0,
+    pendingSettlement: 0,
+    staffCount: 0,
+    workingHours: [],
+    gallery: dto.cover_image_url
+      ? [{ id: 'cover', url: resolveMediaUrl(dto.cover_image_url), label: 'Muqova', isCover: true }]
+      : [],
+  };
+}
+
+function pickLocalizedText(val: unknown, lang: Language = 'uz'): string {
+  if (!val) return '';
+  if (typeof val === 'string') return val;
+  if (typeof val === 'object') {
+    const obj = val as Record<string, string | undefined>;
+    return obj[lang] || obj.uz || obj.ru || obj.en || Object.values(obj).find(Boolean) || '';
+  }
+  return '';
+}
+
+function mapProductDto(dto: SellerProductDto, fallbackStoreId: string): Product {
+  const uzName = typeof dto.name === 'string' ? dto.name : dto.name?.uz || pickLocalizedText(dto.name, 'uz');
+  const ruName = typeof dto.name === 'string' ? dto.name : dto.name?.ru || uzName;
+  const enName = typeof dto.name === 'string' ? dto.name : dto.name?.en || uzName;
+  const uzDesc = typeof dto.description === 'string' ? dto.description : dto.description?.uz || '';
+  const ruDesc = typeof dto.description === 'string' ? dto.description : dto.description?.ru || uzDesc;
+  const enDesc = typeof dto.description === 'string' ? dto.description : dto.description?.en || uzDesc;
+
+  const rawUnit = (dto.sale_unit || dto.unit || 'dona').toLowerCase();
+  const unit: Product['unit'] =
+    rawUnit === 'kg'
+      ? 'kg'
+      : rawUnit === 'litr' || rawUnit === 'liter' || rawUnit === 'l'
+      ? 'litr'
+      : rawUnit === 'porsiya' || rawUnit === 'portion'
+      ? 'porsiya'
+      : 'dona';
+
+  const imgs = [
+    ...(dto.image_url ? [resolveMediaUrl(dto.image_url)] : []),
+    ...(Array.isArray(dto.images) ? dto.images.map((u) => resolveMediaUrl(u)) : []),
+  ].filter(Boolean);
+
+  const catName =
+    pickLocalizedText(dto.menu_category?.name, 'uz') ||
+    pickLocalizedText(dto.category?.name, 'uz') ||
+    'Umumiy';
+
+  return {
+    id: String(dto.id),
+    storeId: String(dto.store_id ?? fallbackStoreId),
+    sku: dto.sku || `#${dto.id}`,
+    barcode: dto.product_bar_code || '',
+    category: catName,
+    categoryKey: dto.category?.slug || catName.toLowerCase(),
+    categoryId: dto.category_id ?? dto.category?.id ?? null,
+    menuCategoryId: dto.menu_category_id ?? dto.menu_category?.id ?? null,
+    subcategory: catName,
+    unit,
+    name: { uz: uzName, ru: ruName, en: enName },
+    description: { uz: uzDesc, ru: ruDesc, en: enDesc },
+    price: Number(dto.price ?? 0),
+    discountPercent: Number(dto.discount ?? 0),
+    stock: Number(dto.stock_qty ?? dto.available_stock ?? (dto.in_stock === false ? 0 : 0)),
+    inStock: dto.in_stock ?? true,
+    threshold: Number(dto.min_stock ?? 5),
+    prepTimeMinutes: Number(dto.prep_average_time ?? 15),
+    isActive: Boolean(dto.is_active),
+    moderationStatus: dto.moderation_status,
+    rejectionReason: dto.rejection_reason,
+    soldCount: Number(dto.orders_count ?? dto.sold_count ?? 0),
+    images: imgs,
+    createdAt: Date.now(),
+  };
+}
+
+function mapOrderListItemDto(dto: SellerOrderListItemDto): Order {
+  const status = mapOrderStatusFromServer(dto.status);
+  return {
+    id: String(dto.id),
+    orderNumber: dto.order_number || `#${dto.id}`,
+    storeId: String(dto.store?.id ?? ''),
+    storeName: dto.store?.name || '',
+    status,
+    statusLabel: dto.status_label,
+    timeAgoLabel: dto.time_ago || formatDateTime(dto.created_at),
+    createdAt: dto.created_at,
+    customerName: dto.customer?.name || 'Mijoz',
+    customerPhone: dto.customer?.phone_masked || '—',
+    deliveryType: dto.customer?.delivery_type === 'PICKUP' ? 'pickup' : 'delivery',
+    address: dto.customer?.delivery_label || '',
+    courierName: dto.courier?.name || dto.courier?.service || undefined,
+    courierEta: dto.courier?.eta || undefined,
+    itemsSummary: dto.items_summary || '',
+    itemCount: dto.total_items_count ?? 0,
+    note: dto.customer_note || undefined,
+    totalAmount: Number(dto.total_amount ?? 0),
+    paymentMethod: dto.payment?.display_text || dto.payment?.provider || '—',
+    isPaid: dto.payment?.status?.toUpperCase() === 'PAID',
+    timerLabel: dto.preparation_timer || undefined,
+    cancelReason: dto.cancellation_reason || undefined,
+    refundNote: dto.refund_status || undefined,
+  };
+}
+
+function mapNotificationDto(dto: SellerNotificationItemDto): NotificationItem {
+  const route = dto.primary_action?.route || '';
+  let targetScreen: ScreenId | undefined;
+  if (dto.category === 'NEW_ORDERS' || route.includes('order')) targetScreen = 'orders';
+  else if (dto.category === 'INVENTORY' || route.includes('product') || route.includes('warehouse'))
+    targetScreen = 'products';
+  else if (dto.category === 'REVIEWS' || route.includes('review')) targetScreen = 'reviews';
+  else if (dto.category === 'FINANCE' || route.includes('finance') || route.includes('settlement'))
+    targetScreen = 'settlements';
+  else if (dto.category === 'STAFF' || route.includes('staff')) targetScreen = 'staff';
+
+  return {
+    id: String(dto.id),
+    title: dto.title,
+    body: dto.description,
+    time: dto.time_ago || formatDateTime(dto.created_at),
+    unread: !dto.is_read,
+    targetScreen,
+  };
+}
+
+function mapDebtorDto(dto: DebtorDto, storeId: string): NasiyaRecord {
+  const remaining = Math.max(0, Number(dto.total_debt ?? 0) - Number(dto.total_paid ?? 0));
+  const status: NasiyaRecord['status'] =
+    dto.status === 'paid' || remaining <= 0
+      ? 'closed'
+      : dto.status === 'overdue' || dto.overdue_amount > 0
+      ? 'overdue'
+      : 'active';
+
+  return {
+    id: String(dto.id),
+    storeId,
+    customerName: dto.full_name,
+    customerPhone: dto.phone || '—',
+    totalDebt: Number(dto.total_debt ?? 0),
+    paidAmount: Number(dto.total_paid ?? 0),
+    dueDate: dto.nearest_due_date ? formatDateShort(dto.nearest_due_date) : 'Belgilanmagan',
+    dueIsoDate: dto.nearest_due_date || undefined,
+    dueBucket:
+      status === 'closed'
+        ? 'closed'
+        : status === 'overdue'
+        ? 'overdue'
+        : 'upcoming_7d',
+    status,
+    itemsNote: dto.note || '',
+    createdAtLabel: dto.last_transaction_at ? formatDateShort(dto.last_transaction_at) : '—',
+    payments: [],
+    documents: [],
+  };
+}
+
+function mapPosSaleDto(dto: PosSalesHistoryItemDto, storeId: string): PosTransaction {
+  const pmLower = (dto.payment_method || '').toLowerCase();
+  const paymentMethod: PosTransaction['paymentMethod'] =
+    pmLower === 'cash'
+      ? 'Naqd'
+      : pmLower === 'card'
+      ? 'Uzcard / Humo'
+      : pmLower === 'debt'
+      ? 'Nasiya'
+      : 'Click / Payme';
+
+  const status: PosTransaction['status'] =
+    dto.status === 'refunded'
+      ? 'refunded'
+      : dto.status === 'partially_refunded'
+      ? 'partial_refund'
+      : 'completed';
+
+  return {
+    id: String(dto.id),
+    receiptNumber: dto.receipt_number || `#POS-${dto.id}`,
+    storeId,
+    cashierName: dto.cashier?.name || 'Kassir',
+    customerName: dto.customer?.name || 'Zal mijozi',
+    customerPhone: dto.customer?.phone || undefined,
+    paymentMethod,
+    totalAmount: Number(dto.final_amount ?? dto.total_amount ?? 0),
+    timeLabel: formatDateTime(dto.sold_at || dto.created_at),
+    status,
+    cashReceived: dto.paid_amount ?? undefined,
+    changeGiven: dto.change_amount ?? undefined,
+    refundedAmount: dto.refunded_amount ?? undefined,
+    discountAmount: dto.discount_amount ?? undefined,
+    items: [],
+  };
+}
+
+function mapExpensePaymentMethodFromServer(
+  m: string | null | undefined
+): ExpensePaymentMethod {
+  if (m === 'card') return 'Karta';
+  if (m === 'bank_transfer') return 'Hisob raqam';
+  if (m === 'click' || m === 'payme') return 'Click / Payme';
+  return 'Naqd';
+}
+
+export function mapExpensePaymentMethodToServer(
+  m: ExpensePaymentMethod
+): 'cash' | 'card' | 'bank_transfer' | 'click' | 'payme' | 'other' {
+  if (m === 'Karta') return 'card';
+  if (m === 'Hisob raqam') return 'bank_transfer';
+  if (m === 'Click / Payme') return 'click';
+  return 'cash';
+}
+
+function guessExpenseCategoryKey(name: string): ExpenseCategory {
+  const l = name.toLowerCase();
+  if (l.includes('ijara') || l.includes('rent')) return 'rent';
+  if (l.includes('maosh') || l.includes('ish haqi') || l.includes('salary')) return 'salary';
+  if (l.includes('kommunal') || l.includes('elektr') || l.includes('gaz')) return 'utilities';
+  if (l.includes('tovar') || l.includes('xarid') || l.includes('ombor')) return 'inventory';
+  if (l.includes('reklama') || l.includes('market')) return 'marketing';
+  if (l.includes('qadoq') || l.includes('paket')) return 'packaging';
+  if (l.includes('sms') || l.includes('aloqa')) return 'sms';
+  return 'other';
+}
+
+function mapExpenseCategoryDto(dto: ExpenseCategoryDto): ExpenseCategoryItem {
+  return {
+    id: String(dto.id),
+    key: guessExpenseCategoryKey(dto.name),
+    name: dto.name,
+    description: '',
+    icon: dto.icon || 'category',
+    tone: 'slate',
+    isSystem: false,
+    isArchived: false,
+  };
+}
+
+function mapExpenseDto(dto: ExpenseDto, storeId: string): ExpenseItem {
+  const catName = dto.category?.name || 'Boshqa';
+  return {
+    id: String(dto.id),
+    storeId,
+    voucherNumber: `#EXP-${dto.id}`,
+    title: dto.title,
+    category: guessExpenseCategoryKey(catName),
+    categoryId: dto.category ? String(dto.category.id) : undefined,
+    categoryLabel: catName,
+    amount: Number(dto.amount ?? 0),
+    paidAmount: Number(dto.amount ?? 0),
+    status: 'paid',
+    dateLabel: formatDateShort(dto.expense_date),
+    monthKey: dto.expense_date ? dto.expense_date.slice(0, 7) : undefined,
+    paymentMethod: mapExpensePaymentMethodFromServer(dto.payment_method),
+    note: dto.note || undefined,
+    isRecurring: dto.is_recurring,
+    createdByName: dto.created_by || undefined,
+    receiptFileName: dto.receipt_url || undefined,
+  };
+}
+
+function mapRecurringExpenseDto(
+  dto: RecurringExpenseDto,
+  storeId: string,
+  cats: ExpenseCategoryItem[]
+): RecurringExpense {
+  const cat = cats.find((c) => c.id === String(dto.category_id));
+  return {
+    id: String(dto.id),
+    storeId,
+    title: dto.title,
+    category: cat?.key || 'other',
+    categoryLabel: cat?.name || 'Doimiy',
+    amount: Number(dto.amount ?? 0),
+    cycle: dto.frequency === 'weekly' ? 'weekly' : dto.frequency === 'yearly' ? 'yearly' : 'monthly',
+    cycleLabel:
+      dto.frequency === 'daily'
+        ? 'Kunlik'
+        : dto.frequency === 'weekly'
+        ? 'Haftalik'
+        : dto.frequency === 'yearly'
+        ? 'Yillik'
+        : 'Oylik',
+    nextDueDateLabel: formatDateShort(dto.next_due_date),
+    daysRemaining: dto.next_due_date
+      ? Math.max(0, Math.ceil((new Date(dto.next_due_date).getTime() - Date.now()) / 86400000))
+      : 0,
+    isActive: dto.is_active,
+    paidThisMonth: false,
+    paymentMethod: mapExpensePaymentMethodFromServer(dto.payment_method),
+  };
+}
+
+function mapStaffItemDto(dto: StaffListItemDto, storeId: string): StaffMember {
+  const roleLower = (dto.role?.name || '').toLowerCase();
+  const role: StaffRole = roleLower.includes('menedj') || roleLower.includes('manag')
+    ? 'manager'
+    : roleLower.includes('oshpaz') || roleLower.includes('chef')
+    ? 'chef'
+    : roleLower.includes('ombor') || roleLower.includes('qadoq') || roleLower.includes('pack')
+    ? 'packer'
+    : 'cashier';
+
+  return {
+    id: String(dto.staff_id ?? dto.invitation_id ?? dto.user_id ?? Math.random()),
+    storeId,
+    fullName: dto.full_name,
+    phone: dto.phone,
+    role,
+    customTitle: dto.role?.name || 'Xodim',
+    onShift: dto.status === 'active',
+    suspended: dto.status === 'suspended',
+    pinCode: '—',
+    monthlySalary: 0,
+    joinedLabel: dto.joined_at ? formatDateShort(dto.joined_at) : '—',
+    permissions: dto.permissions || [],
+    permissionKeys: dto.permissions || [],
+    customRoleId: dto.role?.id ? String(dto.role.id) : undefined,
+    avatarUrl: resolveMediaUrl(dto.avatar_url),
+  };
+}
+
+function mapInvitationDto(dto: StaffInvitationDto): StaffInvitation {
+  const statusMap: Record<string, StaffInvitation['status']> = {
+    pending_employee_acceptance: 'pending_acceptance',
+    pending_owner_approval: 'accepted_awaiting_owner',
+    approved: 'approved',
+    rejected: 'rejected',
+    declined: 'rejected',
+    cancelled: 'cancelled',
+    expired: 'cancelled',
+  };
+  return {
+    id: String(dto.invitation_id),
+    storeId: String(dto.store_id),
+    code: `#INV-${dto.invitation_id}`,
+    fullName: dto.full_name,
+    phone: dto.phone,
+    role: 'cashier',
+    customTitle: dto.role_name || 'Xodim',
+    monthlySalary: 0,
+    paymentDay: 5,
+    startDateLabel: formatDateShort(dto.created_at),
+    invitedAtLabel: formatDateTime(dto.created_at),
+    status: statusMap[dto.status] || 'pending_acceptance',
+    permissionKeys: [],
+    note: dto.note || undefined,
+  };
+}
+
+function mapRoleDto(dto: RoleDto): CustomRole {
+  return {
+    id: String(dto.id),
+    name: dto.name,
+    description: dto.is_system ? 'Tizim roli' : 'Maxsus filial roli',
+    color: dto.is_system ? 'blue' : 'emerald',
+    icon: dto.is_system ? 'verified_user' : 'tune',
+    baseTemplate: 'custom',
+    permissionKeys: dto.permissions || [],
+    updatedAtLabel: `${dto.staff_count} xodim`,
+  };
+}
+
+function mapWarehouseProductDto(dto: WarehouseProductDto, storeId: string): WarehouseItem {
+  const u = (dto.unit || 'dona').toLowerCase();
+  const unit: WarehouseItem['unit'] =
+    u === 'kg' ? 'Kg' : u === 'liter' || u === 'litr' ? 'Litr' : 'Dona';
+  return {
+    id: String(dto.id),
+    storeId,
+    name: dto.name,
+    unit,
+    quantity: Number(dto.stock_qty ?? 0),
+    minQuantity: Number(dto.min_stock_alert ?? 0),
+    barcode: dto.barcode || undefined,
+    imageUrl: '',
+    lastUnitPrice: Number(dto.cost_price ?? 0),
+    updatedAt: Date.now(),
+  };
+}
+
+function mapSupplierDto(dto: SupplierDto, storeId: string): Supplier {
+  return {
+    id: String(dto.id),
+    storeId,
+    name: dto.name,
+    phone: dto.phone,
+    company: dto.contact_person || dto.address || undefined,
+    debtAmount: Number(dto.current_debt ?? 0),
+    lastDeliveryLabel: dto.last_delivery_at ? formatDateShort(dto.last_delivery_at) : undefined,
+  };
+}
+
+function mapWarehouseInvoiceDto(dto: WarehouseInvoiceDto, storeId: string): WarehouseIntake {
+  return {
+    id: String(dto.id),
+    storeId,
+    invoiceNumber: dto.invoice_number,
+    supplierId: dto.supplier ? String(dto.supplier.id) : '',
+    supplierName: dto.supplier?.name || 'Ta’minotchi',
+    warehouseItemId: '',
+    itemName: `${dto.items_count} ta pozitsiya`,
+    unit: 'Dona',
+    quantity: dto.items_count,
+    unitPrice: 0,
+    totalAmount: Number(dto.total_amount ?? 0),
+    paidAmount: Number(dto.paid_amount ?? 0),
+    debtAmount: Number(dto.remaining_debt ?? 0),
+    dateLabel: formatDateShort(dto.received_at),
+    createdAt: new Date(dto.received_at).getTime() || Date.now(),
+  };
+}
+
+function mapProfileDtoToOwnerProfile(dto: SellerProfileDataDto): OwnerProfile {
+  const u = dto.user;
+  const fullName = u.full_name || `${u.first_name || ''} ${u.last_name || ''}`.trim();
+  const shortName =
+    u.first_name || (fullName ? fullName.split(' ')[0] : 'Foydalanuvchi');
+  return {
+    fullName,
+    shortName,
+    roleTitle: u.role_label || u.role || 'Seller',
+    partnerSince: u.registered_at ? formatDateShort(u.registered_at) : '—',
+    avatarUrl: resolveMediaUrl(u.avatar_url),
+    primaryPhone: u.phone || '',
+    secondaryPhone: '',
+    pinfl: '',
+    passportNumber: '',
+    birthDate: '',
+    ageLabel: '',
+    email: u.email || '',
+    legalEntityName: dto.business_summary?.legal_entity_name || '',
+    brandName: fullName,
+    inn: dto.business_summary?.inn_tin || '',
+    certificateNumber: '',
+    ownershipTitle: u.role_label || '',
+    ownershipShare: '',
+    legalAddress: '',
+    bankName: '',
+    bankAccount: '',
+    bankMfo: '',
+    currency: dto.preferences?.currency || 'UZS',
+    contractNumber: '',
+    contractExpiry: '',
+    documents: [],
+  };
+}
+
+function mapSmsLogToSmsMessage(
+  item: SellerSmsLogsResponseDto['items'][number]
+): SmsMessage {
+  const status: SmsMessage['status'] =
+    item.send_status?.toLowerCase() === 'sent' || item.send_status?.toLowerCase() === 'delivered'
+      ? 'delivered'
+      : item.send_status?.toLowerCase() === 'failed'
+      ? 'failed'
+      : 'pending';
+  const cat: SmsMessage['category'] =
+    item.sms_category === 'debt'
+      ? 'debt'
+      : item.sms_category?.includes('order')
+      ? 'order'
+      : 'staff';
+
+  return {
+    id: String(item.id),
+    storeId: String(item.store_id),
+    externalId: `#SMS-${item.id}`,
+    channel: 'sms',
+    provider: 'SMS Gateway',
+    recipientName: item.recipient_role || item.phone_number,
+    recipientRole: item.recipient_role === 'debtor' ? 'debtor' : item.recipient_role === 'worker' ? 'staff' : 'customer',
+    recipientPhone: item.phone_number,
+    maskedPhone: item.phone_number,
+    purposeTitle: item.sms_type || item.sms_category,
+    category: cat,
+    referenceCode: item.order_id ? `#${item.order_id}` : undefined,
+    body: item.message_text || '—',
+    templateName: item.sms_type || 'Tizim xabari',
+    encoding: 'UTF-8',
+    charCount: (item.message_text || '').length,
+    segments: 1,
+    cost: 0,
+    status,
+    dlrCode: item.send_status?.toUpperCase() || 'SENT',
+    errorReason: item.send_fail_reason || undefined,
+    dateLabel: formatDateTime(item.created_at),
+    deliveredAtLabel: formatDateTime(item.created_at),
+    cashierName: item.store_name || '',
+    createdAt: new Date(item.created_at).getTime() || Date.now(),
+  };
+}
+
 interface AppContextValue {
   isAuthenticated: boolean;
+  userRole: string | null;
+  authUser: LoginUserInfo | null;
+  bootstrapLoading: boolean;
+  bootstrapError: string | null;
+  storesLoading: boolean;
+  storesError: string | null;
+  storesNoticeBanner: { title: string; description: string } | null;
+  sellerProfile: SellerProfileDataDto | null;
+  dashboardSummary: DashboardSummaryDto | null;
+  ordersSummaryBadges: {
+    total_count: number;
+    new_count: number;
+    preparing_count: number;
+    ready_count: number;
+    delivering_count: number;
+    delivered_count: number;
+    cancelled_count: number;
+  } | null;
+  ordersLoading: boolean;
+  productsLoading: boolean;
+  unreadNotificationsCount: number;
   language: Language;
   darkMode: boolean;
   screen: ScreenId;
@@ -57,32 +741,104 @@ interface AppContextValue {
   selectedStoreId: string;
   selectedProductId: string | null;
   selectedOrderId: string | null;
+  selectedWarehouseItemId: string | null;
+  selectedSettlementId: string | null;
+  selectedSmsId: string | null;
+  selectedStaffId: string | null;
+  selectedPayrollId: string | null;
+  selectedCustomRoleId: string | null;
+  selectedInvitationId: string | null;
+  selectedExpenseId: string | null;
+  selectedDebtorId: string | null;
+  selectedDebtDocId: string | null;
+  selectedRepaymentReceiptId: string | null;
+  selectedPosTransactionId: string | null;
+  smsRecipientFilter: string;
+  ownerProfile: OwnerProfile;
   stores: Store[];
   products: Product[];
+  posCatalog: PosSyncProductDto[];
+  posCurrentShift: PosShiftDto | null;
+  posOutbox: PosOutboxEntry[];
   orders: Order[];
   notifications: NotificationItem[];
   nasiyaRecords: NasiyaRecord[];
+  repaymentReceipts: DebtRepaymentReceipt[];
   expenses: ExpenseItem[];
+  expenseCategories: ExpenseCategoryItem[];
+  recurringExpenses: RecurringExpense[];
+  expenseFilters: ExpenseFilterState;
+  expenseFilterOpen: boolean;
   posTransactions: PosTransaction[];
   posShiftOpen: Record<string, boolean>;
+  posShifts: Record<string, PosShiftSession>;
+  zReports: ZReportRecord[];
+  posCart: PosReceiptItem[];
+  posDiscount: number;
+  posOrderNote: string;
+  posCheckoutDraft: PosCheckoutDraft;
+  apiSync: ApiSyncState;
   settlements: SettlementRecord[];
+  unsettledOrders: UnsettledOrder[];
   staffMembers: StaffMember[];
+  staffInvitations: StaffInvitation[];
+  customRoles: CustomRole[];
+  payrollRecords: PayrollRecord[];
+  salaryAuditLogs: SalaryChangeAudit[];
+  staffAuditEvents: StaffAuditEvent[];
+  storeNotifications: StoreNotificationConfig;
   reviews: ReviewItem[];
+  warehouseItems: WarehouseItem[];
+  suppliers: Supplier[];
+  warehouseIntakes: WarehouseIntake[];
+  smsMessages: SmsMessage[];
   filters: ProductFilterState;
   quickStockProductId: string | null;
   filterSheetOpen: boolean;
   toast: ToastState | null;
-  login: (phone: string, password: string) => boolean;
+  login: (phone: string, password: string, mode?: 'seller' | 'worker') => Promise<{ ok: boolean; error?: string }>;
+  completeOtpLogin: (tokenRes: TokenResponseDto) => Promise<void>;
   logout: () => void;
+  refreshAllBootstrap: () => Promise<void>;
+  refreshStores: () => Promise<void>;
+  refreshOrders: (storeId?: string) => Promise<void>;
+  refreshProducts: (storeId?: string) => Promise<void>;
+  refreshNotifications: () => Promise<void>;
+  refreshPosState: (storeId?: string) => Promise<void>;
+  syncPosCatalog: (storeId?: string, forceFull?: boolean) => Promise<PosSyncProductDto[]>;
+  flushPosOutbox: (storeId?: string) => Promise<void>;
+  refreshDebtors: (storeId?: string) => Promise<void>;
+  refreshWarehouse: (storeId?: string) => Promise<void>;
+  refreshExpenses: (storeId?: string) => Promise<void>;
+  refreshStaff: (storeId?: string) => Promise<void>;
   setLanguage: (lang: Language) => void;
   toggleDarkMode: () => void;
   navigate: (
     next: ScreenId,
-    options?: { storeId?: string; productId?: string; orderId?: string }
+    options?: {
+      storeId?: string;
+      productId?: string;
+      orderId?: string;
+      warehouseItemId?: string | null;
+      settlementId?: string | null;
+      smsId?: string | null;
+      staffId?: string | null;
+      payrollId?: string | null;
+      customRoleId?: string | null;
+      invitationId?: string | null;
+      expenseId?: string | null;
+      debtorId?: string | null;
+      debtDocId?: string | null;
+      repaymentReceiptId?: string | null;
+      posTransactionId?: string | null;
+      smsRecipientFilter?: string;
+    }
   ) => void;
   goBack: () => void;
   selectStore: (storeId: string) => void;
-  toggleStorePause: (storeId: string) => void;
+  updateOwnerProfile: (updates: Partial<OwnerProfile>) => Promise<void>;
+  addOwnerDocument: (doc: Omit<OwnerDocument, 'id'>) => void;
+  toggleStorePause: (storeId: string) => Promise<void>;
   updateStoreInfo: (
     storeId: string,
     updates: Partial<
@@ -96,110 +852,280 @@ interface AppContextValue {
   saveStoreGallery: (storeId: string, gallery: GalleryPhoto[]) => void;
   openQuickStock: (productId: string) => void;
   closeQuickStock: () => void;
-  updateProductStock: (productId: string, newStock: number, newThreshold?: number) => void;
-  toggleProductActive: (productId: string) => void;
+  updateProductStock: (productId: string, newStock: number, newThreshold?: number) => Promise<void>;
+  toggleProductActive: (productId: string) => Promise<void>;
   addProduct: (product: Omit<Product, 'id' | 'soldCount' | 'createdAt'>) => void;
   updateProduct: (productId: string, updates: Partial<Product>) => void;
-  archiveProduct: (productId: string) => void;
+  archiveProduct: (productId: string) => Promise<void>;
   setFilters: (next: ProductFilterState) => void;
   resetFilters: () => void;
   setFilterSheetOpen: (open: boolean) => void;
-  updateOrderStatus: (orderId: string, status: OrderStatus, cancelReason?: string) => void;
-  addNasiyaRecord: (
-    record: Omit<NasiyaRecord, 'id' | 'paidAmount' | 'status' | 'createdAtLabel' | 'payments'>
-  ) => void;
-  recordNasiyaPayment: (
-    nasiyaId: string,
-    amount: number,
-    method: NasiyaPayment['method'],
-    note?: string
-  ) => void;
-  togglePosShift: (storeId: string) => void;
-  createPosSale: (params: {
+  updateOrderStatus: (orderId: string, status: OrderStatus, cancelReason?: string) => Promise<void>;
+  createManualDebt: (payload: {
     storeId: string;
+    debtorId?: string;
     customerName: string;
-    paymentMethod: PosTransaction['paymentMethod'];
-    items: PosReceiptItem[];
-  }) => PosTransaction;
-  addExpense: (expense: Omit<ExpenseItem, 'id' | 'dateLabel'>) => void;
-  deleteExpense: (expenseId: string) => void;
-  requestSettlementPayout: (storeId: string, amount: number, bankAccount: string) => void;
-  addStaffMember: (member: Omit<StaffMember, 'id' | 'joinedLabel'>) => void;
-  toggleStaffShift: (staffId: string) => void;
-  updateStaffMember: (staffId: string, updates: Partial<StaffMember>) => void;
-  removeStaffMember: (staffId: string) => void;
-  replyToReview: (reviewId: string, replyText: string) => void;
-  markNotificationsRead: () => void;
+    customerPhone: string;
+    customerAddress?: string;
+    amount: number;
+    reason?: string;
+    issueDateLabel: string;
+    dueDateLabel: string;
+    dueIsoDate?: string;
+    note?: string;
+    sendSms?: boolean;
+  }) => Promise<{ debtor: NasiyaRecord; document: DebtDocument } | null>;
+  recordFifoRepayment: (payload: {
+    debtorId: string;
+    amount: number;
+    method: NasiyaPayment['method'];
+    mode: 'fifo' | 'manual';
+    selectedDocIds?: string[];
+    note?: string;
+    sendSms?: boolean;
+  }) => Promise<DebtRepaymentReceipt | null>;
+  togglePosShift: (storeId: string, openingCash?: number) => Promise<void>;
+  addPosCartItem: (productId: string, qty?: number, productOverride?: { name: string; price: number; sku?: string; stock?: number }) => boolean;
+  updatePosCartQty: (productId: string, delta: number) => void;
+  removePosCartItem: (productId: string) => void;
+  clearPosCart: () => void;
+  setPosDiscount: (amount: number) => void;
+  setPosOrderNote: (note: string) => void;
+  updatePosCheckoutDraft: (updates: Partial<PosCheckoutDraft>) => void;
+  completePosCheckoutSale: (params?: {
+    cashReceived?: number;
+    cardAmount?: number;
+    terminalCardMask?: string;
+    terminalRrn?: string;
+  }) => Promise<PosTransaction | null>;
+  closePosShiftWithZReport: (payload: {
+    storeId: string;
+    actualCash: number;
+    note?: string;
+  }) => Promise<ZReportRecord | null>;
+  refundPosTransaction: (payload: {
+    transactionId: string;
+    reason: string;
+    refundMethod: 'cash' | 'card';
+    items: Array<{ sale_item_id: number; quantity: number } | { product_id: number; quantity: number }>;
+  }) => Promise<boolean>;
+  addExpense: (
+    expense: Omit<ExpenseItem, 'id' | 'dateLabel'> & {
+      dateLabel?: string;
+      expenseDateIso?: string;
+      reminderLabel?: string;
+      recurringCycle?: 'monthly' | 'weekly' | 'yearly';
+    }
+  ) => Promise<ExpenseItem | null>;
+  deleteExpense: (expenseId: string) => Promise<void>;
+  updateExpenseItem: (expenseId: string, updates: Partial<ExpenseItem>) => Promise<void>;
+  addExpenseCategory: (
+    cat: Omit<ExpenseCategoryItem, 'id' | 'isSystem' | 'isArchived'>
+  ) => Promise<ExpenseCategoryItem | null>;
+  updateExpenseCategory: (categoryId: string, updates: Partial<ExpenseCategoryItem>) => Promise<void>;
+  toggleExpenseCategoryArchive: (categoryId: string) => Promise<void>;
+  toggleRecurringExpenseActive: (recurringId: string) => Promise<void>;
+  setExpenseFilters: (next: ExpenseFilterState) => void;
+  resetExpenseFilters: () => void;
+  setExpenseFilterOpen: (open: boolean) => void;
+  toggleStaffShift: (staffId: string) => Promise<void>;
+  toggleStaffSuspended: (staffId: string) => Promise<void>;
+  updateStaffMember: (staffId: string, updates: Partial<StaffMember>) => Promise<void>;
+  inviteStaffMember: (params: {
+    storeId: string;
+    fullName: string;
+    phone: string;
+    roleId: number;
+    note?: string;
+  }) => Promise<StaffInvitation | null>;
+  approveStaffInvitation: (invitationId: string) => Promise<void>;
+  rejectStaffInvitation: (invitationId: string, reason?: string) => Promise<void>;
+  cancelStaffInvitation: (invitationId: string) => Promise<void>;
+  respondToStaffOffer: (invitationId: string, accepted: boolean) => Promise<void>;
+  replyToReview: (reviewId: string, replyText: string) => Promise<void>;
+  addWarehouseItem: (
+    item: Omit<WarehouseItem, 'id' | 'updatedAt'> & { costPrice?: number; sellingPrice?: number; categoryId?: number | null }
+  ) => Promise<WarehouseItem | null>;
+  updateWarehouseItem: (itemId: string, updates: Partial<WarehouseItem>) => Promise<void>;
+  deleteWarehouseItem: (itemId: string) => Promise<void>;
+  addSupplier: (
+    supplier: Omit<Supplier, 'id' | 'debtAmount'> & { debtAmount?: number }
+  ) => Promise<Supplier | null>;
+  updateSupplier: (supplierId: string, updates: Partial<Supplier>) => Promise<void>;
+  paySupplierInvoice: (invoiceId: number, amount: number, method: 'cash' | 'card' | 'bank_transfer' | 'click' | 'payme' | 'other', note?: string) => Promise<void>;
+  createWarehouseIntake: (params: {
+    storeId: string;
+    supplierId: string;
+    invoiceNumber: string;
+    receivedAtIso: string;
+    paymentMethod: 'cash' | 'card' | 'bank_transfer' | 'click' | 'payme' | 'other';
+    paidAmount: number;
+    note?: string;
+    items: Array<{ product_id: number; quantity: number; cost_price: number; selling_price?: number }>;
+  }) => Promise<WarehouseIntake | null>;
+  setSmsRecipientFilter: (q: string) => void;
+  saveCustomRole: (
+    role: Omit<CustomRole, 'id' | 'updatedAtLabel'> & { id?: string }
+  ) => Promise<CustomRole | null>;
+  deleteCustomRole: (roleId: string) => Promise<void>;
+  recordSalaryPayment: (params: {
+    staffId: number;
+    amount: number;
+    method: 'cash' | 'card' | 'bank_transfer';
+    period: string;
+    note?: string;
+  }) => Promise<boolean>;
+  markNotificationRead: (notificationId: string) => Promise<void>;
+  markNotificationsRead: () => Promise<void>;
   showToast: (message: string, icon?: string) => void;
-  resetDemoData: () => void;
 }
-
-const STORAGE_KEY = 'olibkel_seller_state_v1';
 
 const AppContext = createContext<AppContextValue | null>(null);
 
 export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
-  const loadSaved = () => {
+  const loadUiPrefs = () => {
     try {
-      const raw = localStorage.getItem(STORAGE_KEY);
-      if (!raw) return null;
-      return JSON.parse(raw);
+      const raw = localStorage.getItem(UI_PREFS_KEY);
+      return raw ? JSON.parse(raw) : null;
     } catch {
       return null;
     }
   };
+  const prefs = loadUiPrefs();
 
-  const saved = loadSaved();
+  const initialAuth = Boolean(apiConfig.getAccessToken());
+  const [isAuthenticated, setIsAuthenticated] = useState<boolean>(initialAuth);
+  const [userRole, setUserRole] = useState<string | null>(apiConfig.getUserRole());
+  const [authUser, setAuthUser] = useState<LoginUserInfo | null>(null);
 
-  const [isAuthenticated, setIsAuthenticated] = useState<boolean>(
-    saved?.isAuthenticated ?? true
+  const [bootstrapLoading, setBootstrapLoading] = useState<boolean>(initialAuth);
+  const [bootstrapError, setBootstrapError] = useState<string | null>(null);
+  const [storesLoading, setStoresLoading] = useState<boolean>(false);
+  const [storesError, setStoresError] = useState<string | null>(null);
+  const [storesNoticeBanner, setStoresNoticeBanner] = useState<{ title: string; description: string } | null>(null);
+
+  const [language, setLanguageState] = useState<Language>(
+    (prefs?.language as Language) || apiConfig.getLanguage()
   );
-  const [language, setLanguage] = useState<Language>(saved?.language ?? 'uz');
-  const [darkMode, setDarkMode] = useState<boolean>(saved?.darkMode ?? false);
+  const [darkMode, setDarkMode] = useState<boolean>(Boolean(prefs?.darkMode));
   const [screen, setScreen] = useState<ScreenId>(
-    saved?.isAuthenticated === false ? 'login' : saved?.screen ?? 'dashboard'
+    !initialAuth ? 'login' : prefs?.screen && prefs.screen !== 'login' ? prefs.screen : 'dashboard'
   );
-  const [history, setHistory] = useState<ScreenId[]>(['dashboard']);
-  const [selectedStoreId, setSelectedStoreId] = useState<string>(
-    saved?.selectedStoreId ?? 'store-1'
-  );
-  const [selectedProductId, setSelectedProductId] = useState<string | null>(
-    saved?.selectedProductId ?? null
-  );
-  const [selectedOrderId, setSelectedOrderId] = useState<string | null>(
-    saved?.selectedOrderId ?? 'ord-1'
-  );
-  const [stores, setStores] = useState<Store[]>(saved?.stores ?? INITIAL_STORES);
-  const [products, setProducts] = useState<Product[]>(saved?.products ?? INITIAL_PRODUCTS);
-  const [orders, setOrders] = useState<Order[]>(saved?.orders ?? INITIAL_ORDERS);
-  const [notifications, setNotifications] = useState<NotificationItem[]>(
-    saved?.notifications ?? INITIAL_NOTIFICATIONS
-  );
-  const [nasiyaRecords, setNasiyaRecords] = useState<NasiyaRecord[]>(
-    saved?.nasiyaRecords ?? INITIAL_NASIYA
-  );
-  const [expenses, setExpenses] = useState<ExpenseItem[]>(
-    saved?.expenses ?? INITIAL_EXPENSES
-  );
-  const [posTransactions, setPosTransactions] = useState<PosTransaction[]>(
-    saved?.posTransactions ?? INITIAL_POS_TRANSACTIONS
-  );
-  const [posShiftOpen, setPosShiftOpen] = useState<Record<string, boolean>>(
-    saved?.posShiftOpen ?? { 'store-1': true, 'store-2': true, 'store-3': true }
-  );
-  const [settlements, setSettlements] = useState<SettlementRecord[]>(
-    saved?.settlements ?? INITIAL_SETTLEMENTS
-  );
-  const [staffMembers, setStaffMembers] = useState<StaffMember[]>(
-    saved?.staffMembers ?? INITIAL_STAFF
-  );
-  const [reviews, setReviews] = useState<ReviewItem[]>(
-    saved?.reviews ?? INITIAL_REVIEWS
-  );
+  const [history, setHistory] = useState<ScreenId[]>([initialAuth ? 'dashboard' : 'login']);
+  const [selectedStoreId, setSelectedStoreId] = useState<string>(prefs?.selectedStoreId || '');
+  const [selectedProductId, setSelectedProductId] = useState<string | null>(null);
+  const [selectedOrderId, setSelectedOrderId] = useState<string | null>(null);
+  const [selectedWarehouseItemId, setSelectedWarehouseItemId] = useState<string | null>(null);
+  const [selectedSettlementId, setSelectedSettlementId] = useState<string | null>(null);
+  const [selectedSmsId, setSelectedSmsId] = useState<string | null>(null);
+  const [selectedStaffId, setSelectedStaffId] = useState<string | null>(null);
+  const [selectedPayrollId, setSelectedPayrollId] = useState<string | null>(null);
+  const [selectedCustomRoleId, setSelectedCustomRoleId] = useState<string | null>(null);
+  const [selectedInvitationId, setSelectedInvitationId] = useState<string | null>(null);
+  const [selectedExpenseId, setSelectedExpenseId] = useState<string | null>(null);
+  const [selectedDebtorId, setSelectedDebtorId] = useState<string | null>(null);
+  const [selectedDebtDocId, setSelectedDebtDocId] = useState<string | null>(null);
+  const [selectedRepaymentReceiptId, setSelectedRepaymentReceiptId] = useState<string | null>(null);
+  const [selectedPosTransactionId, setSelectedPosTransactionId] = useState<string | null>(null);
+  const [smsRecipientFilter, setSmsRecipientFilter] = useState<string>('');
+
+  const [sellerProfile, setSellerProfile] = useState<SellerProfileDataDto | null>(null);
+  const [ownerProfile, setOwnerProfile] = useState<OwnerProfile>(EMPTY_OWNER_PROFILE);
+  const [dashboardSummary, setDashboardSummary] = useState<DashboardSummaryDto | null>(null);
+  const [stores, setStores] = useState<Store[]>([]);
+  const [products, setProducts] = useState<Product[]>([]);
+  const [productsLoading, setProductsLoading] = useState<boolean>(false);
+  const [orders, setOrders] = useState<Order[]>([]);
+  const [ordersLoading, setOrdersLoading] = useState<boolean>(false);
+  const [ordersSummaryBadges, setOrdersSummaryBadges] = useState<AppContextValue['ordersSummaryBadges']>(null);
+  const [notifications, setNotifications] = useState<NotificationItem[]>([]);
+  const [unreadNotificationsCount, setUnreadNotificationsCount] = useState<number>(0);
+
+  const [posCatalog, setPosCatalog] = useState<PosSyncProductDto[]>([]);
+  const [posCurrentShift, setPosCurrentShift] = useState<PosShiftDto | null>(null);
+  const [posOutbox, setPosOutbox] = useState<PosOutboxEntry[]>([]);
+
+  const [nasiyaPosState, dispatchNasiyaPos] = useReducer(nasiyaPosReducer, {
+    nasiyaRecords: [],
+    repaymentReceipts: [],
+    posTransactions: [],
+    posShiftOpen: {},
+    posShifts: {},
+    zReports: [],
+    sync: {
+      status: 'idle',
+      lastSyncedAt: null,
+      pendingCount: 0,
+      lastError: null,
+    },
+  });
+
+  const {
+    nasiyaRecords,
+    repaymentReceipts,
+    posTransactions,
+    posShiftOpen,
+    posShifts,
+    zReports,
+    sync: apiSync,
+  } = nasiyaPosState;
+
+  const [expenses, setExpenses] = useState<ExpenseItem[]>([]);
+  const [expenseCategories, setExpenseCategories] = useState<ExpenseCategoryItem[]>([]);
+  const [recurringExpenses, setRecurringExpenses] = useState<RecurringExpense[]>([]);
+  const [expenseFilters, setExpenseFilters] = useState<ExpenseFilterState>(DEFAULT_EXPENSE_FILTERS);
+  const [expenseFilterOpen, setExpenseFilterOpen] = useState(false);
+
+  const [settlements, setSettlements] = useState<SettlementRecord[]>([]);
+  const [unsettledOrders, setUnsettledOrders] = useState<UnsettledOrder[]>([]);
+  const [staffMembers, setStaffMembers] = useState<StaffMember[]>([]);
+  const [staffInvitations, setStaffInvitations] = useState<StaffInvitation[]>([]);
+  const [customRoles, setCustomRoles] = useState<CustomRole[]>([]);
+  const [payrollRecords, setPayrollRecords] = useState<PayrollRecord[]>([]);
+  const [salaryAuditLogs] = useState<SalaryChangeAudit[]>([]);
+  const [staffAuditEvents, setStaffAuditEvents] = useState<StaffAuditEvent[]>([]);
+  const [storeNotifications] = useState<StoreNotificationConfig>(EMPTY_STORE_NOTIFICATIONS);
+  const [reviews, setReviews] = useState<ReviewItem[]>([]);
+  const [warehouseItems, setWarehouseItems] = useState<WarehouseItem[]>([]);
+  const [suppliers, setSuppliers] = useState<Supplier[]>([]);
+  const [warehouseIntakes, setWarehouseIntakes] = useState<WarehouseIntake[]>([]);
+  const [smsMessages, setSmsMessages] = useState<SmsMessage[]>([]);
+
   const [filters, setFilters] = useState<ProductFilterState>(DEFAULT_FILTERS);
   const [quickStockProductId, setQuickStockProductId] = useState<string | null>(null);
   const [filterSheetOpen, setFilterSheetOpen] = useState(false);
   const [toast, setToast] = useState<ToastState | null>(null);
+  const [posCart, setPosCart] = useState<PosReceiptItem[]>(prefs?.posCart ?? []);
+  const [posDiscount, setPosDiscount] = useState<number>(prefs?.posDiscount ?? 0);
+  const [posOrderNote, setPosOrderNote] = useState<string>(prefs?.posOrderNote ?? '');
+  const [posCheckoutDraft, setPosCheckoutDraft] = useState<PosCheckoutDraft>({
+    paymentChannel: 'cash',
+    cardSubTab: 'pos',
+    initialPaid: 0,
+    initialPayMethod: 'Naqd',
+    dueDateLabel: '7 kun ichida',
+    dueIsoDate: new Date(Date.now() + 7 * 86400000).toISOString().slice(0, 10),
+    debtorId: null,
+    newDebtor: null,
+    debtNote: '',
+    sendSms: true,
+  });
+
+  const lastEventIdRef = useRef<string | null>(null);
+  const sseAbortRef = useRef<AbortController | null>(null);
+
+  const showToast = useCallback((message: string, icon = 'check_circle') => {
+    const id = Date.now();
+    setToast({ id, message, icon });
+    window.setTimeout(() => {
+      setToast((prev) => (prev?.id === id ? null : prev));
+    }, 3000);
+  }, []);
+
+  const setLanguage = useCallback((lang: Language) => {
+    setLanguageState(lang);
+    apiConfig.setLanguage(lang);
+  }, []);
 
   useEffect(() => {
     document.documentElement.classList.toggle('dark', darkMode);
@@ -208,91 +1134,591 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   useEffect(() => {
     try {
       localStorage.setItem(
-        STORAGE_KEY,
+        UI_PREFS_KEY,
         JSON.stringify({
-          isAuthenticated,
           language,
           darkMode,
           screen: screen === 'login' ? 'dashboard' : screen,
           selectedStoreId,
-          selectedProductId,
-          selectedOrderId,
-          stores,
-          products,
-          orders,
-          notifications,
-          nasiyaRecords,
-          expenses,
-          posTransactions,
-          posShiftOpen,
-          settlements,
-          staffMembers,
-          reviews,
+          posCart,
+          posDiscount,
+          posOrderNote,
         })
       );
     } catch {
-      // Ignore storage quota errors
+      // ignore storage errors
     }
-  }, [
-    isAuthenticated,
-    language,
-    darkMode,
-    screen,
-    selectedStoreId,
-    selectedProductId,
-    selectedOrderId,
-    stores,
-    products,
-    orders,
-    notifications,
-    nasiyaRecords,
-    expenses,
-    posTransactions,
-    posShiftOpen,
-    settlements,
-    staffMembers,
-    reviews,
-  ]);
+  }, [language, darkMode, screen, selectedStoreId, posCart, posDiscount, posOrderNote]);
 
-  const showToast = (message: string, icon = 'check_circle') => {
-    const id = Date.now();
-    setToast({ id, message, icon });
-    window.setTimeout(() => {
-      setToast((prev) => (prev?.id === id ? null : prev));
-    }, 2600);
-  };
+  const clearDomainState = useCallback(() => {
+    setSellerProfile(null);
+    setOwnerProfile(EMPTY_OWNER_PROFILE);
+    setAuthUser(null);
+    setDashboardSummary(null);
+    setStores([]);
+    setProducts([]);
+    setOrders([]);
+    setOrdersSummaryBadges(null);
+    setNotifications([]);
+    setUnreadNotificationsCount(0);
+    setPosCatalog([]);
+    setPosCurrentShift(null);
+    setPosOutbox([]);
+    dispatchNasiyaPos({
+      type: 'HYDRATE_NASIYA_POS',
+      payload: {
+        nasiyaRecords: [],
+        repaymentReceipts: [],
+        posTransactions: [],
+        posShiftOpen: {},
+        posShifts: {},
+        zReports: [],
+      },
+    });
+    setExpenses([]);
+    setExpenseCategories([]);
+    setRecurringExpenses([]);
+    setSettlements([]);
+    setUnsettledOrders([]);
+    setStaffMembers([]);
+    setStaffInvitations([]);
+    setCustomRoles([]);
+    setPayrollRecords([]);
+    setStaffAuditEvents([]);
+    setReviews([]);
+    setWarehouseItems([]);
+    setSuppliers([]);
+    setWarehouseIntakes([]);
+    setSmsMessages([]);
+    setPosCart([]);
+    setPosDiscount(0);
+    setPosOrderNote('');
+  }, []);
 
-  const login = (phone: string, password: string) => {
-    const clean = phone.replace(/\D/g, '');
-    if (clean.length < 9 || password.trim().length < 4) {
-      return false;
-    }
-    setIsAuthenticated(true);
-    setScreen('dashboard');
-    setHistory(['dashboard']);
-    showToast('Xush kelibsiz, Ruslan aka!', 'verified_user');
-    return true;
-  };
-
-  const logout = () => {
+  const logout = useCallback(() => {
+    sseAbortRef.current?.abort();
+    sseAbortRef.current = null;
+    apiConfig.clearSession();
     setIsAuthenticated(false);
+    setUserRole(null);
+    setSelectedStoreId('');
+    clearDomainState();
     setScreen('login');
     setHistory(['login']);
+  }, [clearDomainState]);
+
+  useEffect(() => {
+    apiConfig.setOnAuthExpired(() => {
+      sseAbortRef.current?.abort();
+      setIsAuthenticated(false);
+      setUserRole(null);
+      setScreen('login');
+      showToast('Sessiya muddati tugadi. Qayta kiring.', 'lock_clock');
+    });
+    return () => apiConfig.setOnAuthExpired(null);
+  }, [showToast]);
+
+  const refreshNotifications = useCallback(async () => {
+    if (!apiConfig.getAccessToken()) return;
+    try {
+      const res = await profileNotificationsApi.getNotifications({ page: 1, limit: 20 });
+      const flat = res.notifications_grouped.flatMap((g) => g.items.map(mapNotificationDto));
+      setNotifications(flat);
+      setUnreadNotificationsCount(res.summary?.unread_count ?? 0);
+    } catch {
+      // keep existing notifications on transient error
+    }
+  }, []);
+
+  const refreshStores = useCallback(async () => {
+    if (!apiConfig.getAccessToken()) return;
+    setStoresLoading(true);
+    setStoresError(null);
+    try {
+      const res = await storesApi.getStoresList({ page: 1, limit: 100 });
+      const mapped = res.stores.map(mapStoreDto);
+      setStores(mapped);
+      setStoresNoticeBanner(res.summary?.notice_banner || null);
+      setSelectedStoreId((prev) => {
+        if (prev && mapped.some((s) => s.id === prev)) return prev;
+        return mapped[0]?.id || '';
+      });
+    } catch (err) {
+      // Fallback for worker accounts whose stores come from auth/me assigned_stores
+      try {
+        const me = await authApi.getMe();
+        setAuthUser(me);
+        if (Array.isArray(me.assigned_stores) && me.assigned_stores.length > 0) {
+          const workerStores: Store[] = me.assigned_stores.map((as) => {
+            const sid = String(as.store_id ?? as.id ?? '');
+            return {
+              id: sid,
+              code: `#${sid}`,
+              branchId: `#FIL-${sid}`,
+              slug: sid,
+              name: as.name || `Filial #${sid}`,
+              category: 'Filial',
+              categoryIcon: 'storefront',
+              isOpen: true,
+              isPaused: false,
+              is247: false,
+              hoursLabel: '—',
+              rating: 0,
+              reviewCount: 0,
+              address: '',
+              landmark: '',
+              phone: '',
+              description: '',
+              coverImage: '',
+              logoImage: '',
+              mapPreviewImage: '',
+              todayRevenue: 0,
+              todayOrdersCount: 0,
+              avgPrepTime: '—',
+              nasiyaTotal: 0,
+              monthlyExpenses: 0,
+              pendingSettlement: 0,
+              staffCount: 0,
+              workingHours: [],
+              gallery: [],
+            };
+          });
+          setStores(workerStores);
+          setSelectedStoreId((prev) =>
+            prev && workerStores.some((s) => s.id === prev) ? prev : workerStores[0]?.id || ''
+          );
+          return;
+        }
+      } catch {
+        // ignore fallback error
+      }
+      setStoresError(getReadableErrorMessage(err, 'Do‘konlar ro‘yxatini yuklab bo‘lmadi'));
+    } finally {
+      setStoresLoading(false);
+    }
+  }, []);
+
+  const refreshAllBootstrap = useCallback(async () => {
+    if (!apiConfig.getAccessToken()) return;
+    setBootstrapLoading(true);
+    setBootstrapError(null);
+    try {
+      const [profileResult, meResult] = await Promise.allSettled([
+        profileNotificationsApi.getProfile(),
+        authApi.getMe(),
+      ]);
+
+      if (profileResult.status === 'fulfilled') {
+        const dto = profileResult.value;
+        setSellerProfile(dto);
+        setOwnerProfile(mapProfileDtoToOwnerProfile(dto));
+        if (dto.preferences?.language) {
+          setLanguage(dto.preferences.language);
+        }
+        if (dto.preferences?.theme === 'DARK') setDarkMode(true);
+        else if (dto.preferences?.theme === 'LIGHT') setDarkMode(false);
+      }
+      if (meResult.status === 'fulfilled') {
+        const me = meResult.value;
+        setAuthUser(me);
+        if (me.role) setUserRole(me.role);
+        if (profileResult.status !== 'fulfilled') {
+          const full = me.full_name || 'Foydalanuvchi';
+          setOwnerProfile((prev) => ({
+            ...prev,
+            fullName: full,
+            shortName: full.split(' ')[0] || full,
+            primaryPhone: me.phone_number || '',
+            email: me.email || '',
+            avatarUrl: resolveMediaUrl(me.avatar_url),
+            roleTitle: me.role || 'Staff',
+          }));
+        }
+      }
+
+      await Promise.all([refreshStores(), refreshNotifications()]);
+    } catch (err) {
+      setBootstrapError(getReadableErrorMessage(err, 'Ma’lumotlarni yuklashda xatolik'));
+    } finally {
+      setBootstrapLoading(false);
+    }
+  }, [refreshNotifications, refreshStores, setLanguage]);
+
+  useEffect(() => {
+    if (isAuthenticated && apiConfig.getAccessToken()) {
+      void refreshAllBootstrap();
+    }
+  }, [isAuthenticated, refreshAllBootstrap]);
+
+  // Real-time SSE notifications listener
+  useEffect(() => {
+    if (!isAuthenticated || !apiConfig.getAccessToken()) return;
+    let active = true;
+    let retryDelay = 2000;
+
+    const startSse = async () => {
+      while (active && apiConfig.getAccessToken()) {
+        const controller = new AbortController();
+        sseAbortRef.current = controller;
+        try {
+          await connectSellerNotificationsSse({
+            storeId: selectedStoreId && !Number.isNaN(Number(selectedStoreId)) ? Number(selectedStoreId) : null,
+            lastEventId: lastEventIdRef.current,
+            signal: controller.signal,
+            onCursorUpdate: (cid) => {
+              lastEventIdRef.current = cid;
+            },
+            onSync: (payload) => {
+              setUnreadNotificationsCount(payload.unread_count ?? 0);
+              void refreshNotifications();
+            },
+            onNotificationReceived: () => {
+              void refreshNotifications();
+            },
+          });
+          retryDelay = 2000;
+        } catch {
+          if (!active) break;
+        }
+        await new Promise((r) => window.setTimeout(r, retryDelay));
+        retryDelay = Math.min(30000, retryDelay * 1.5);
+      }
+    };
+
+    void startSse();
+
+    return () => {
+      active = false;
+      sseAbortRef.current?.abort();
+    };
+  }, [isAuthenticated, selectedStoreId, refreshNotifications]);
+
+  const refreshOrders = useCallback(
+    async (storeIdOverride?: string) => {
+      const sid = storeIdOverride ?? selectedStoreId;
+      if (!apiConfig.getAccessToken()) return;
+      setOrdersLoading(true);
+      try {
+        const res = await ordersApi.getOrdersList({
+          store_id: sid && !Number.isNaN(Number(sid)) ? Number(sid) : undefined,
+          page: 1,
+          limit: 50,
+        });
+        setOrders(res.orders.map(mapOrderListItemDto));
+        setOrdersSummaryBadges(res.summary_badges);
+      } catch {
+        // handled per screen
+      } finally {
+        setOrdersLoading(false);
+      }
+    },
+    [selectedStoreId]
+  );
+
+  const refreshProducts = useCallback(
+    async (storeIdOverride?: string) => {
+      const sid = storeIdOverride ?? selectedStoreId;
+      if (!apiConfig.getAccessToken() || !sid) return;
+      const store = stores.find((s) => s.id === sid);
+      const slug = store?.slug || sid;
+      setProductsLoading(true);
+      try {
+        const res = await productsApi.getStoreProducts(slug, { skip: 0, limit: 100 });
+        setProducts((res.items || []).map((item) => mapProductDto(item, sid)));
+      } catch {
+        // handled per screen
+      } finally {
+        setProductsLoading(false);
+      }
+    },
+    [selectedStoreId, stores]
+  );
+
+  const syncPosCatalog = useCallback(
+    async (storeIdOverride?: string, forceFull = false): Promise<PosSyncProductDto[]> => {
+      const sid = storeIdOverride ?? selectedStoreId;
+      if (!sid) return [];
+      const cached = loadPosCatalogCache(sid);
+      if (cached.items.length > 0 && !forceFull) {
+        setPosCatalog(cached.items);
+      }
+      dispatchNasiyaPos({ type: 'SYNC_START' });
+      try {
+        const status = await posApi.checkSyncStatus(sid, {
+          local_products_count: cached.items.length,
+          last_synced_at: cached.syncedAt,
+          local_checksum: cached.checksum,
+        });
+        if (!status.is_synced || status.full_sync_required || cached.items.length === 0 || forceFull) {
+          const synced = await posApi.syncAllProducts(sid, forceFull || status.full_sync_required);
+          setPosCatalog(synced.items);
+          dispatchNasiyaPos({
+            type: 'SYNC_SUCCESS',
+            timestamp: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
+          });
+          return synced.items;
+        }
+        dispatchNasiyaPos({
+          type: 'SYNC_SUCCESS',
+          timestamp: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
+        });
+        return cached.items;
+      } catch (err) {
+        dispatchNasiyaPos({
+          type: 'SYNC_ERROR',
+          error: getReadableErrorMessage(err, 'POS katalog sinxronizatsiyasi xatoligi'),
+        });
+        return cached.items;
+      }
+    },
+    [selectedStoreId]
+  );
+
+  const flushPosOutbox = useCallback(
+    async (storeIdOverride?: string) => {
+      const sid = storeIdOverride ?? selectedStoreId;
+      if (!sid) return;
+      const queued = loadPosOutbox(sid);
+      setPosOutbox(queued);
+      if (queued.length === 0) return;
+
+      try {
+        const res = await posApi.batchSyncSales(
+          sid,
+          queued.map((q) => q.payload)
+        );
+        const succeeded = new Set<string>();
+        const errors = new Map<string, string>();
+        res.results.forEach((r) => {
+          if (r.success) succeeded.add(r.offline_id);
+          else if (r.error?.message) errors.set(r.offline_id, r.error.message);
+        });
+        const remaining = queued
+          .filter((entry) => !succeeded.has(entry.offline_id))
+          .map((entry) => ({
+            ...entry,
+            last_error: errors.get(entry.offline_id) ?? entry.last_error,
+          }));
+        savePosOutbox(sid, remaining);
+        setPosOutbox(remaining);
+        if (succeeded.size > 0) {
+          showToast(`${succeeded.size} ta navbatdagi chek sinxronlandi`, 'cloud_done');
+        }
+      } catch {
+        // leave in outbox for retry
+      }
+    },
+    [selectedStoreId, showToast]
+  );
+
+  const refreshPosState = useCallback(
+    async (storeIdOverride?: string) => {
+      const sid = storeIdOverride ?? selectedStoreId;
+      if (!apiConfig.getAccessToken() || !sid) return;
+      setPosOutbox(loadPosOutbox(sid));
+      try {
+        const [shift, historyRes] = await Promise.all([
+          posApi.getCurrentShift(sid),
+          posApi.getSalesHistory(sid, { page: 1, limit: 40 }),
+        ]);
+        setPosCurrentShift(shift);
+        dispatchNasiyaPos({
+          type: 'SET_POS_SHIFT_OPEN',
+          payload: { ...posShiftOpen, [sid]: Boolean(shift?.is_open) },
+        });
+        if (shift) {
+          dispatchNasiyaPos({
+            type: 'SET_POS_SHIFTS',
+            payload: {
+              ...posShifts,
+              [sid]: {
+                storeId: sid,
+                shiftNumber: shift.id,
+                registerName: `Smena #${shift.id}`,
+                openedAtLabel: formatDateTime(shift.opened_at),
+                openedBy: shift.cashier_name || ownerProfile.shortName || 'Kassir',
+                openingFloat: Number(shift.opening_cash ?? 0),
+                movements: [],
+              },
+            },
+          });
+        }
+        dispatchNasiyaPos({
+          type: 'SET_POS_TRANSACTIONS',
+          payload: (historyRes.items || []).map((item) => mapPosSaleDto(item, sid)),
+        });
+      } catch {
+        // permission or transient error handled by screens
+      }
+    },
+    [selectedStoreId, ownerProfile.shortName, posShiftOpen, posShifts]
+  );
+
+  const refreshDebtors = useCallback(
+    async (storeIdOverride?: string) => {
+      const sid = storeIdOverride ?? selectedStoreId;
+      if (!apiConfig.getAccessToken() || !sid) return;
+      try {
+        const res = await debtsApi.getDebtors(sid, { page: 1, limit: 100 });
+        dispatchNasiyaPos({
+          type: 'SET_NASIYA_RECORDS',
+          payload: (res.items || []).map((d) => mapDebtorDto(d, sid)),
+        });
+      } catch {
+        // handled by screen
+      }
+    },
+    [selectedStoreId]
+  );
+
+  const refreshWarehouse = useCallback(
+    async (storeIdOverride?: string) => {
+      const sid = storeIdOverride ?? selectedStoreId;
+      if (!apiConfig.getAccessToken() || !sid) return;
+      try {
+        const [overviewRes, supRes, prodRes] = await Promise.all([
+          warehouseApi.getOverview(sid, { page: 1, limit: 50 }),
+          warehouseApi.getSuppliers(sid, { page: 1, limit: 100 }),
+          posApi.syncProductsPage(sid, { page: 1, limit: 200 }),
+        ]);
+        setWarehouseIntakes((overviewRes.invoices || []).map((inv) => mapWarehouseInvoiceDto(inv, sid)));
+        setSuppliers((supRes.items || []).map((s) => mapSupplierDto(s, sid)));
+        setWarehouseItems(
+          (prodRes.items || []).map((p) => ({
+            id: String(p.id),
+            storeId: sid,
+            name: p.name,
+            unit: p.unit === 'kg' ? 'Kg' : p.unit === 'liter' || p.unit === 'litr' ? 'Litr' : 'Dona',
+            quantity: Number(p.stock_qty ?? 0),
+            minQuantity: 5,
+            barcode: p.barcode || undefined,
+            imageUrl: resolveMediaUrl(p.image_url),
+            lastUnitPrice: p.cost_price ?? undefined,
+            updatedAt: Date.now(),
+          }))
+        );
+      } catch {
+        // handled by screen
+      }
+    },
+    [selectedStoreId]
+  );
+
+  const refreshExpenses = useCallback(
+    async (storeIdOverride?: string) => {
+      const sid = storeIdOverride ?? selectedStoreId;
+      if (!apiConfig.getAccessToken() || !sid) return;
+      try {
+        const [catsRes, expRes, recRes] = await Promise.all([
+          expensesApi.getCategories(sid),
+          expensesApi.getExpenses(sid, { page: 1, limit: 50 }),
+          expensesApi.getRecurringExpenses(sid),
+        ]);
+        const mappedCats = (catsRes.items || []).map(mapExpenseCategoryDto);
+        setExpenseCategories(mappedCats);
+        setExpenses((expRes.items || []).map((e) => mapExpenseDto(e, sid)));
+        setRecurringExpenses((recRes.items || []).map((r) => mapRecurringExpenseDto(r, sid, mappedCats)));
+      } catch {
+        // handled by screen
+      }
+    },
+    [selectedStoreId]
+  );
+
+  const refreshStaff = useCallback(
+    async (storeIdOverride?: string) => {
+      const sid = storeIdOverride ?? selectedStoreId;
+      if (!apiConfig.getAccessToken() || !sid) return;
+      try {
+        const [staffRes, invRes, rolesRes] = await Promise.all([
+          staffApi.getStaffList(sid, { page: 1, limit: 100 }),
+          staffApi.getStoreInvitations(sid),
+          staffApi.getRoles(sid),
+        ]);
+        setStaffMembers((staffRes.items || []).map((item) => mapStaffItemDto(item, sid)));
+        setStaffInvitations((invRes.items || []).map(mapInvitationDto));
+        setCustomRoles((rolesRes.roles || []).map(mapRoleDto));
+      } catch {
+        // handled by screen
+      }
+    },
+    [selectedStoreId]
+  );
+
+  // Sync store dashboard + orders when selectedStoreId changes
+  useEffect(() => {
+    if (!isAuthenticated || !selectedStoreId || !apiConfig.getAccessToken()) return;
+    const sidNum = Number(selectedStoreId);
+    if (Number.isFinite(sidNum) && sidNum > 0) {
+      profileNotificationsApi
+        .getDashboardSummary(sidNum)
+        .then((sum) => setDashboardSummary(sum))
+        .catch(() => setDashboardSummary(null));
+    }
+    void refreshOrders(selectedStoreId);
+    void refreshProducts(selectedStoreId);
+  }, [isAuthenticated, selectedStoreId, refreshOrders, refreshProducts]);
+
+  const login: AppContextValue['login'] = async (phone, password, mode = 'seller') => {
+    try {
+      const res =
+        mode === 'worker'
+          ? await authApi.workerLogin({
+              phone_number: phone,
+              password,
+              preferred_language: language,
+            })
+          : await authApi.sellerLogin({
+              phone_number: phone,
+              password,
+              preferred_language: language,
+            });
+      setIsAuthenticated(true);
+      setUserRole(res.role);
+      setAuthUser(res.user);
+      setScreen('dashboard');
+      setHistory(['dashboard']);
+      showToast(`Xush kelibsiz${res.user?.full_name ? `, ${res.user.full_name.split(' ')[0]}` : ''}!`, 'verified_user');
+      await refreshAllBootstrap();
+      return { ok: true };
+    } catch (err) {
+      return {
+        ok: false,
+        error: getReadableErrorMessage(err, 'Telefon raqami yoki parol noto‘g‘ri'),
+      };
+    }
   };
 
-  const navigate = (
-    next: ScreenId,
-    options?: { storeId?: string; productId?: string; orderId?: string }
-  ) => {
-    if (options?.storeId) {
-      setSelectedStoreId(options.storeId);
-    }
-    if (options?.productId !== undefined) {
-      setSelectedProductId(options.productId);
-    }
-    if (options?.orderId !== undefined) {
-      setSelectedOrderId(options.orderId);
-    }
+  const completeOtpLogin: AppContextValue['completeOtpLogin'] = async (tokenRes) => {
+    setIsAuthenticated(true);
+    setUserRole(tokenRes.role);
+    setAuthUser(tokenRes.user);
+    setScreen('dashboard');
+    setHistory(['dashboard']);
+    showToast('Muvaffaqiyatli kirdingiz!', 'verified_user');
+    await refreshAllBootstrap();
+  };
+
+  const navigate: AppContextValue['navigate'] = (next, options) => {
+    if (options?.storeId) setSelectedStoreId(options.storeId);
+    if (options?.productId !== undefined) setSelectedProductId(options.productId);
+    if (options?.orderId !== undefined) setSelectedOrderId(options.orderId);
+    if (options?.warehouseItemId !== undefined) setSelectedWarehouseItemId(options.warehouseItemId);
+    if (options?.settlementId !== undefined) setSelectedSettlementId(options.settlementId);
+    if (options?.smsId !== undefined) setSelectedSmsId(options.smsId);
+    if (options?.staffId !== undefined) setSelectedStaffId(options.staffId);
+    if (options?.payrollId !== undefined) setSelectedPayrollId(options.payrollId);
+    if (options?.customRoleId !== undefined) setSelectedCustomRoleId(options.customRoleId);
+    if (options?.invitationId !== undefined) setSelectedInvitationId(options.invitationId);
+    if (options?.expenseId !== undefined) setSelectedExpenseId(options.expenseId);
+    if (options?.debtorId !== undefined) setSelectedDebtorId(options.debtorId);
+    if (options?.debtDocId !== undefined) setSelectedDebtDocId(options.debtDocId);
+    if (options?.repaymentReceiptId !== undefined)
+      setSelectedRepaymentReceiptId(options.repaymentReceiptId);
+    if (options?.posTransactionId !== undefined)
+      setSelectedPosTransactionId(options.posTransactionId);
+    if (options?.smsRecipientFilter !== undefined)
+      setSmsRecipientFilter(options.smsRecipientFilter);
     setHistory((prev) => (prev[prev.length - 1] === next ? prev : [...prev, next]));
     setScreen(next);
     window.scrollTo({ top: 0, behavior: 'smooth' });
@@ -314,453 +1740,1105 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     setSelectedStoreId(storeId);
   };
 
-  const toggleStorePause = (storeId: string) => {
-    setStores((prev) =>
-      prev.map((s) => {
-        if (s.id !== storeId) return s;
-        const nextPaused = !s.isPaused;
-        showToast(
-          nextPaused
-            ? `${s.name} vaqtinchalik yopildi`
-            : `${s.name} qayta faollashtirildi`,
-          nextPaused ? 'pause_circle' : 'play_circle'
-        );
-        return { ...s, isPaused: nextPaused, isOpen: !nextPaused };
-      })
-    );
+  const updateOwnerProfile: AppContextValue['updateOwnerProfile'] = async (updates) => {
+    try {
+      const nameParts = (updates.fullName || ownerProfile.fullName || '').trim().split(/\s+/);
+      const updatedDto = await profileNotificationsApi.updateProfile({
+        first_name: nameParts[0] || undefined,
+        last_name: nameParts.slice(1).join(' ') || undefined,
+        email: updates.email ?? (ownerProfile.email || undefined),
+      });
+      setSellerProfile(updatedDto);
+      setOwnerProfile(mapProfileDtoToOwnerProfile(updatedDto));
+      showToast('Profil ma’lumotlari saqlandi', 'verified_user');
+    } catch (err) {
+      showToast(getReadableErrorMessage(err, 'Profilni saqlab bo‘lmadi'), 'error');
+      throw err;
+    }
   };
 
-  const updateStoreInfo = (
-    storeId: string,
-    updates: Partial<
-      Pick<
-        Store,
-        'name' | 'category' | 'phone' | 'address' | 'landmark' | 'description' | 'coverImage' | 'logoImage'
-      >
-    >
-  ) => {
-    setStores((prev) => prev.map((s) => (s.id === storeId ? { ...s, ...updates } : s)));
-    showToast('Do‘kon ma’lumotlari saqlandi', 'task_alt');
+  const addOwnerDocument: AppContextValue['addOwnerDocument'] = () => {
+    showToast('Hujjatlar boshqaruvi OlibKel operatori orqali amalga oshiriladi', 'info');
   };
 
-  const saveStoreWorkingHours = (
-    storeId: string,
-    is247: boolean,
-    workingHours: DaySchedule[]
-  ) => {
-    setStores((prev) =>
-      prev.map((s) => {
-        if (s.id !== storeId) return s;
-        const firstOpen = workingHours.find((d) => d.isOpen);
-        const hoursLabel = is247
-          ? '24/7 (Kechayu-kunduz)'
-          : firstOpen
-          ? `${firstOpen.openTime} - ${firstOpen.closeTime}`
-          : 'Yopiq';
-        return { ...s, is247, workingHours, hoursLabel };
-      })
-    );
-    showToast('Ish vaqtlari muvaffaqiyatli saqlandi', 'task_alt');
+  const toggleStorePause = async (storeId: string) => {
+    const store = stores.find((s) => s.id === storeId);
+    if (!store) return;
+    const nextOpen = !store.isOpen;
+    try {
+      const res = await storesApi.updateStoreStatus(storeId, nextOpen);
+      setStores((prev) =>
+        prev.map((s) =>
+          s.id === storeId
+            ? {
+                ...s,
+                isOpen: res.is_open,
+                isPaused: !res.is_open,
+                manualIsOpen: res.manual_is_open,
+              }
+            : s
+        )
+      );
+      showToast(
+        res.is_open ? `${store.name} ochildi` : `${store.name} vaqtinchalik yopildi`,
+        res.is_open ? 'play_circle' : 'pause_circle'
+      );
+    } catch (err) {
+      showToast(getReadableErrorMessage(err, 'Do‘kon holatini o‘zgartirib bo‘lmadi'), 'error');
+    }
   };
 
-  const saveStoreGallery = (storeId: string, gallery: GalleryPhoto[]) => {
-    const cover = gallery.find((g) => g.isCover) || gallery[0];
-    setStores((prev) =>
-      prev.map((s) =>
-        s.id === storeId
-          ? { ...s, gallery, coverImage: cover ? cover.url : s.coverImage }
-          : s
-      )
-    );
-    showToast('Galereya muvaffaqiyatli saqlandi!', 'task_alt');
+  const updateStoreInfo: AppContextValue['updateStoreInfo'] = () => {
+    showToast('Do‘kon profili ma’lumotlari markaziy operator orqali tahrirlanadi', 'info');
+  };
+
+  const saveStoreWorkingHours: AppContextValue['saveStoreWorkingHours'] = () => {
+    showToast('Ish vaqti jadvali markaziy operator orqali yangilanadi', 'info');
+  };
+
+  const saveStoreGallery: AppContextValue['saveStoreGallery'] = () => {
+    showToast('Galereya rasmlari markaziy operator orqali yangilanadi', 'info');
   };
 
   const openQuickStock = (productId: string) => setQuickStockProductId(productId);
   const closeQuickStock = () => setQuickStockProductId(null);
 
-  const updateProductStock = (productId: string, newStock: number, newThreshold?: number) => {
-    setProducts((prev) =>
-      prev.map((p) => {
-        if (p.id !== productId) return p;
-        const threshold = newThreshold !== undefined ? newThreshold : p.threshold;
-        const isActive = newStock === 0 ? false : p.isActive || newStock > 0;
-        return { ...p, stock: newStock, threshold, isActive };
-      })
-    );
-    setQuickStockProductId(null);
-    showToast(`Yangi qoldiq saqlandi: ${newStock} dona`, 'check');
+  const updateProductStock = async (productId: string, newStock: number, newThreshold?: number) => {
+    const prod = products.find((p) => p.id === productId);
+    if (!prod) return;
+    try {
+      const numId = Number(productId);
+      if (newThreshold !== undefined && selectedStoreId) {
+        await warehouseApi.updateProduct(selectedStoreId, numId, {
+          stock_qty: newStock,
+          min_stock_alert: newThreshold,
+        });
+      } else {
+        const fd = new FormData();
+        fd.append('stock_qty', String(newStock));
+        fd.append('in_stock', String(newStock > 0));
+        await productsApi.updateProduct(numId, fd);
+      }
+      setProducts((prev) =>
+        prev.map((p) =>
+          p.id === productId
+            ? {
+                ...p,
+                stock: newStock,
+                inStock: newStock > 0,
+                threshold: newThreshold ?? p.threshold,
+              }
+            : p
+        )
+      );
+      setQuickStockProductId(null);
+      showToast(`Qoldiq yangilandi: ${newStock} ${prod.unit}`, 'check');
+    } catch (err) {
+      showToast(getReadableErrorMessage(err, 'Qoldiqni yangilab bo‘lmadi'), 'error');
+    }
   };
 
-  const toggleProductActive = (productId: string) => {
-    setProducts((prev) =>
-      prev.map((p) => {
-        if (p.id !== productId) return p;
-        const nextActive = !p.isActive;
-        showToast(
-          nextActive ? 'Mahsulot faollashtirildi' : 'Mahsulot savdodan olindi (Nofaol)',
-          nextActive ? 'check_circle' : 'pause_circle'
-        );
-        return { ...p, isActive: nextActive };
-      })
-    );
+  const toggleProductActive = async (productId: string) => {
+    const prod = products.find((p) => p.id === productId);
+    if (!prod) return;
+    const nextActive = !prod.isActive;
+    try {
+      await productsApi.toggleProductStatus(Number(productId), nextActive);
+      setProducts((prev) =>
+        prev.map((p) => (p.id === productId ? { ...p, isActive: nextActive } : p))
+      );
+      showToast(
+        nextActive ? 'Mahsulot faollashtirildi' : 'Mahsulot savdodan olindi',
+        nextActive ? 'check_circle' : 'pause_circle'
+      );
+    } catch (err) {
+      showToast(getReadableErrorMessage(err, 'Holatni o‘zgartirib bo‘lmadi'), 'error');
+    }
   };
 
-  const addProduct = (product: Omit<Product, 'id' | 'soldCount' | 'createdAt'>) => {
-    const created: Product = {
-      ...product,
-      id: `prod-${Date.now()}`,
-      soldCount: 0,
-      createdAt: Date.now(),
-    };
-    setProducts((prev) => [created, ...prev]);
-    showToast(`${created.name.uz} menyuga qo‘shildi!`, 'add_shopping_cart');
+  const addProduct: AppContextValue['addProduct'] = () => {
+    void refreshProducts();
   };
 
-  const updateProduct = (productId: string, updates: Partial<Product>) => {
-    setProducts((prev) => prev.map((p) => (p.id === productId ? { ...p, ...updates } : p)));
-    showToast('Mahsulot ma’lumotlari saqlandi!', 'task_alt');
+  const updateProduct: AppContextValue['updateProduct'] = () => {
+    void refreshProducts();
   };
 
-  const archiveProduct = (productId: string) => {
-    setProducts((prev) => prev.filter((p) => p.id !== productId));
-    showToast('Mahsulot arxivlandi va katalogdan olindi', 'archive');
+  const archiveProduct = async (productId: string) => {
+    try {
+      await productsApi.deleteProduct(Number(productId));
+      setProducts((prev) => prev.filter((p) => p.id !== productId));
+      showToast('Mahsulot o‘chirildi', 'delete');
+    } catch (err) {
+      showToast(getReadableErrorMessage(err, 'Mahsulotni o‘chirib bo‘lmadi'), 'error');
+    }
   };
 
   const resetFilters = () => setFilters(DEFAULT_FILTERS);
 
-  const updateOrderStatus = (
+  const updateOrderStatus = async (
     orderId: string,
     status: OrderStatus,
     cancelReason?: string
   ) => {
-    setOrders((prev) =>
-      prev.map((o) => {
-        if (o.id !== orderId) return o;
-        if (status === 'cancelled') {
-          return {
-            ...o,
-            status,
-            cancelReason: cancelReason || 'Sabab: Do‘kon tomonidan rad etildi',
-            refundNote: o.isPaid
-              ? `${o.paymentMethod.split(' ')[0]}: ${o.totalAmount.toLocaleString()} so‘m qaytarildi ✓`
-              : undefined,
-          };
+    try {
+      await ordersApi.updateOrderStatus(
+        Number(orderId),
+        mapOrderStatusToServer(status),
+        cancelReason
+      );
+      await refreshOrders();
+      showToast('Buyurtma holati yangilandi', status === 'cancelled' ? 'cancel' : 'done_all');
+    } catch (err) {
+      showToast(getReadableErrorMessage(err, 'Buyurtma holatini yangilab bo‘lmadi'), 'error');
+      throw err;
+    }
+  };
+
+  const createManualDebt: AppContextValue['createManualDebt'] = async (payload) => {
+    try {
+      let debtorIdNum = payload.debtorId ? Number(payload.debtorId) : 0;
+      if (!debtorIdNum) {
+        const createdDebtor = await debtsApi.createDebtor(payload.storeId, {
+          full_name: payload.customerName.trim(),
+          phone: payload.customerPhone.trim(),
+          note: payload.customerAddress?.trim() || payload.note?.trim() || null,
+        });
+        debtorIdNum = createdDebtor.id;
+      }
+
+      const docDto = await debtsApi.createDebt(payload.storeId, {
+        debtor_id: debtorIdNum,
+        amount: payload.amount,
+        due_date: payload.dueIsoDate || null,
+        note: payload.note?.trim() || payload.reason || null,
+        source: 'manual',
+        send_sms_notification: Boolean(payload.sendSms),
+      });
+
+      await refreshDebtors(payload.storeId);
+      const debtorRec: NasiyaRecord = {
+        id: String(debtorIdNum),
+        storeId: payload.storeId,
+        customerName: payload.customerName,
+        customerPhone: payload.customerPhone,
+        totalDebt: payload.amount,
+        paidAmount: 0,
+        dueDate: payload.dueDateLabel,
+        dueIsoDate: payload.dueIsoDate,
+        status: 'active',
+        itemsNote: payload.note || '',
+        createdAtLabel: payload.issueDateLabel,
+        payments: [],
+      };
+      const mappedDoc: DebtDocument = {
+        id: String(docDto.id),
+        docNumber: docDto.receipt_number || `#QZ-${docDto.id}`,
+        storeId: payload.storeId,
+        debtorId: String(debtorIdNum),
+        title: docDto.note || 'Nasiya',
+        reason: 'Qo‘lda kiritilgan qarz',
+        totalAmount: Number(docDto.original_amount ?? payload.amount),
+        paidAmount: Number(docDto.paid_amount ?? 0),
+        issueDateLabel: formatDateShort(docDto.created_at),
+        dueDateLabel: docDto.due_date ? formatDateShort(docDto.due_date) : payload.dueDateLabel,
+        dueIsoDate: docDto.due_date || undefined,
+        status: docDto.status === 'overdue' ? 'overdue' : 'active',
+        note: docDto.note || undefined,
+        payments: [],
+      };
+
+      showToast(`${mappedDoc.docNumber} muvaffaqiyatli yaratildi`, 'credit_score');
+      return { debtor: debtorRec, document: mappedDoc };
+    } catch (err) {
+      showToast(getReadableErrorMessage(err, 'Qarz yaratishda xatolik'), 'error');
+      return null;
+    }
+  };
+
+  const recordFifoRepayment: AppContextValue['recordFifoRepayment'] = async (payload) => {
+    const debtor = nasiyaRecords.find((r) => r.id === payload.debtorId);
+    if (!debtor || payload.amount <= 0 || !selectedStoreId) return null;
+
+    const methodMap: Record<NasiyaPayment['method'], 'cash' | 'card' | 'click'> = {
+      Naqd: 'cash',
+      Karta: 'card',
+      'Click/Payme': 'click',
+    };
+
+    try {
+      const debtId =
+        payload.mode === 'manual' && payload.selectedDocIds?.[0]
+          ? Number(payload.selectedDocIds[0])
+          : null;
+      const res = await debtsApi.recordPayment(selectedStoreId, Number(payload.debtorId), {
+        debt_id: debtId,
+        amount: payload.amount,
+        payment_method: methodMap[payload.method] || 'cash',
+        note: payload.note?.trim() || null,
+        send_sms_receipt: Boolean(payload.sendSms),
+      });
+
+      const prevDebt = Math.max(0, debtor.totalDebt - debtor.paidAmount);
+      const receipt: DebtRepaymentReceipt = {
+        id: String(res.payment_id),
+        receiptNumber: res.receipt_number || `#TR-${res.payment_id}`,
+        storeId: selectedStoreId,
+        debtorId: debtor.id,
+        customerName: debtor.customerName,
+        customerPhone: debtor.customerPhone,
+        amountPaid: res.paid_amount,
+        method: payload.method,
+        cashierName: ownerProfile.shortName || 'Kassir',
+        dateLabel: formatDateTime(res.paid_at),
+        overdueClosedAmount: 0,
+        currentClosedAmount: res.paid_amount,
+        previousDebt: prevDebt,
+        remainingDebt: res.remaining_total_debt,
+        allocatedDocs: (res.allocations || []).map((a) => ({
+          docNumber: `#${a.debt_id}`,
+          appliedAmount: a.amount,
+        })),
+        smsSent: Boolean(payload.sendSms),
+        note: payload.note,
+      };
+      dispatchNasiyaPos({ type: 'ADD_REPAYMENT_RECEIPT', payload: receipt });
+      setSelectedRepaymentReceiptId(receipt.id);
+      await refreshDebtors(selectedStoreId);
+      showToast(`To‘lov qabul qilindi: ${formatSum(res.paid_amount)} so‘m`, 'payments');
+      return receipt;
+    } catch (err) {
+      showToast(getReadableErrorMessage(err, 'To‘lovni qayd etib bo‘lmadi'), 'error');
+      return null;
+    }
+  };
+
+  const togglePosShift = async (storeId: string, openingCash = 0) => {
+    try {
+      const current = posCurrentShift;
+      if (current?.is_open) {
+        await posApi.closeShift(storeId, current.id, {
+          actual_cash: current.expected_cash,
+          note: 'Kassa yopildi',
+        });
+        showToast('Kassa smenasi yopildi', 'lock');
+      } else {
+        await posApi.openShift(storeId, openingCash);
+        showToast('Kassa smenasi ochildi', 'lock_open');
+      }
+      await refreshPosState(storeId);
+    } catch (err) {
+      showToast(getReadableErrorMessage(err, 'Smena amalida xatolik'), 'error');
+    }
+  };
+
+  const addPosCartItem: AppContextValue['addPosCartItem'] = (
+    productId,
+    qty = 1,
+    productOverride
+  ) => {
+    const catProd = posCatalog.find((p) => String(p.id) === String(productId));
+    const storeProd = products.find((p) => p.id === String(productId));
+    const name = productOverride?.name || catProd?.name || storeProd?.name.uz;
+    const price =
+      productOverride?.price ??
+      (catProd
+        ? Number(catProd.price)
+        : storeProd
+        ? Math.round(storeProd.price * (1 - storeProd.discountPercent / 100))
+        : 0);
+    const sku = productOverride?.sku || catProd?.sku || storeProd?.sku || undefined;
+    const availStock =
+      productOverride?.stock ?? catProd?.stock_qty ?? storeProd?.stock ?? null;
+
+    if (!name) return false;
+    if (availStock !== null && availStock <= 0) {
+      showToast('Ushbu mahsulot omborda tugagan', 'warning');
+      return false;
+    }
+
+    const existing = posCart.find((item) => item.productId === String(productId));
+    const nextQty = (existing?.qty ?? 0) + qty;
+    if (availStock !== null && nextQty > availStock) {
+      showToast(`Omborda faqat ${availStock} dona mavjud`, 'inventory_2');
+      return false;
+    }
+
+    setPosCart((prev) => {
+      const found = prev.find((item) => item.productId === String(productId));
+      if (found) {
+        return prev.map((item) =>
+          item.productId === String(productId) ? { ...item, qty: item.qty + qty } : item
+        );
+      }
+      return [...prev, { productId: String(productId), name, qty, unitPrice: price, sku }];
+    });
+    return true;
+  };
+
+  const updatePosCartQty: AppContextValue['updatePosCartQty'] = (productId, delta) => {
+    setPosCart((prev) =>
+      prev
+        .map((item) =>
+          item.productId === productId ? { ...item, qty: item.qty + delta } : item
+        )
+        .filter((item) => item.qty > 0)
+    );
+  };
+
+  const removePosCartItem: AppContextValue['removePosCartItem'] = (productId) => {
+    setPosCart((prev) => prev.filter((item) => item.productId !== productId));
+  };
+
+  const clearPosCart: AppContextValue['clearPosCart'] = () => {
+    setPosCart([]);
+    setPosDiscount(0);
+    setPosOrderNote('');
+  };
+
+  const updatePosCheckoutDraft: AppContextValue['updatePosCheckoutDraft'] = (updates) => {
+    setPosCheckoutDraft((prev) => ({ ...prev, ...updates }));
+  };
+
+  const completePosCheckoutSale: AppContextValue['completePosCheckoutSale'] = async (params) => {
+    if (posCart.length === 0 || !selectedStoreId) return null;
+    if (!posCurrentShift?.is_open) {
+      showToast('Avval kassa smenasini oching', 'warning');
+      return null;
+    }
+
+    const subtotal = posCart.reduce((acc, item) => acc + item.qty * item.unitPrice, 0);
+    const effectiveDiscount = Math.min(subtotal, Math.max(0, posDiscount));
+    const finalTotal = Math.max(0, subtotal - effectiveDiscount);
+
+    let paymentMethodApi: PosSaleRequestDto['payment_method'] = 'cash';
+    let cashAmount: number | undefined;
+    let cardAmount: number | undefined;
+    let paidAmount = finalTotal;
+    let changeAmount = 0;
+    let debtorIdNum: number | null = null;
+
+    if (posCheckoutDraft.paymentChannel === 'cash') {
+      paymentMethodApi = 'cash';
+      paidAmount = params?.cashReceived ?? finalTotal;
+      changeAmount = Math.max(0, paidAmount - finalTotal);
+      cashAmount = finalTotal;
+    } else if (
+      posCheckoutDraft.paymentChannel === 'card' ||
+      posCheckoutDraft.paymentChannel === 'online'
+    ) {
+      paymentMethodApi = 'card';
+      cardAmount = finalTotal;
+    } else if (posCheckoutDraft.paymentChannel === 'nasiya') {
+      if (posCheckoutDraft.newDebtor) {
+        try {
+          const createdDebtor = await debtsApi.createDebtor(selectedStoreId, {
+            full_name: posCheckoutDraft.newDebtor.fullName.trim(),
+            phone: posCheckoutDraft.newDebtor.phone.trim(),
+            note: posCheckoutDraft.newDebtor.address?.trim() || posCheckoutDraft.newDebtor.note || null,
+          });
+          debtorIdNum = createdDebtor.id;
+        } catch (err) {
+          showToast(getReadableErrorMessage(err, 'Qarzdor yaratishda xatolik'), 'error');
+          return null;
         }
-        return {
-          ...o,
-          status,
-          timerLabel: status === 'preparing' ? '15:00' : o.timerLabel,
-          courierName:
-            status === 'ready' || status === 'delivering'
-              ? o.courierName || 'OlibKel Kuryer'
-              : o.courierName,
-          courierEta:
-            status === 'ready'
-              ? 'Kuryer tayinlandi (3 daqiqada keladi)'
-              : status === 'delivering'
-              ? 'Buyurtma kuryerda — mijozga yo‘lda'
-              : o.courierEta,
+      } else if (posCheckoutDraft.debtorId) {
+        debtorIdNum = Number(posCheckoutDraft.debtorId);
+      }
+
+      if (!debtorIdNum) {
+        showToast('Nasiya uchun qarzdor tanlang', 'warning');
+        return null;
+      }
+
+      const initialPaid = Math.min(finalTotal, Math.max(0, posCheckoutDraft.initialPaid));
+      paidAmount = initialPaid;
+      if (initialPaid > 0) {
+        paymentMethodApi = 'mix';
+        if (posCheckoutDraft.initialPayMethod === 'Karta') cardAmount = initialPaid;
+        else cashAmount = initialPaid;
+      } else {
+        paymentMethodApi = 'debt';
+      }
+    }
+
+    const offlineId = `pos-${selectedStoreId}-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
+    const soldAt = new Date().toISOString();
+    const salePayload: PosSaleRequestDto = {
+      offline_id: offlineId,
+      shift_id: posCurrentShift.id,
+      items: posCart.map((i) => ({
+        product_id: Number(i.productId),
+        quantity: i.qty,
+        unit_price: i.unitPrice,
+      })),
+      subtotal,
+      discount_total: effectiveDiscount,
+      total_amount: finalTotal,
+      payment_method: paymentMethodApi,
+      paid_amount: paidAmount,
+      change_amount: changeAmount,
+      cash_amount: cashAmount,
+      card_amount: cardAmount,
+      debtor_id: debtorIdNum,
+      sold_at: soldAt,
+    };
+
+    try {
+      const created = await posApi.createSale(selectedStoreId, salePayload);
+      const pmLabel: PosTransaction['paymentMethod'] =
+        posCheckoutDraft.paymentChannel === 'nasiya'
+          ? 'Nasiya'
+          : posCheckoutDraft.paymentChannel === 'card'
+          ? 'Uzcard / Humo'
+          : posCheckoutDraft.paymentChannel === 'online'
+          ? 'Click / Payme'
+          : 'Naqd';
+
+      const tx: PosTransaction = {
+        id: String(created.id),
+        receiptNumber: created.receipt_number,
+        storeId: selectedStoreId,
+        cashierName: posCurrentShift.cashier_name || ownerProfile.shortName || 'Kassir',
+        customerName:
+          posCheckoutDraft.paymentChannel === 'nasiya'
+            ? posCheckoutDraft.newDebtor?.fullName ||
+              nasiyaRecords.find((r) => r.id === String(debtorIdNum))?.customerName ||
+              'Mijoz'
+            : 'Zal mijozi',
+        paymentMethod: pmLabel,
+        totalAmount: created.total_amount,
+        cashReceived: paidAmount,
+        changeGiven: created.change_amount,
+        initialPaidAmount: posCheckoutDraft.paymentChannel === 'nasiya' ? paidAmount : undefined,
+        nasiyaRemainingAmount:
+          posCheckoutDraft.paymentChannel === 'nasiya' ? Math.max(0, finalTotal - paidAmount) : undefined,
+        timeLabel: formatDateTime(created.sold_at),
+        status: 'completed',
+        items: [...posCart],
+      };
+
+      dispatchNasiyaPos({
+        type: 'SET_POS_TRANSACTIONS',
+        payload: [tx, ...posTransactions],
+      });
+      setSelectedPosTransactionId(tx.id);
+      setPosCart([]);
+      setPosDiscount(0);
+      setPosOrderNote('');
+      setPosCheckoutDraft((prev) => ({
+        ...prev,
+        initialPaid: 0,
+        newDebtor: null,
+        debtNote: '',
+      }));
+      void refreshPosState(selectedStoreId);
+      showToast(`Chek ${tx.receiptNumber} yakunlandi`, 'receipt_long');
+      return tx;
+    } catch (err: unknown) {
+      // Queue to durable offline outbox ONLY on network timeout/error (status === 0)
+      const status = (err as { status?: number })?.status;
+      if (status === 0) {
+        const entry: PosOutboxEntry = {
+          offline_id: offlineId,
+          store_id: Number(selectedStoreId),
+          payload: salePayload,
+          created_at: soldAt,
+          last_error: getReadableErrorMessage(err),
         };
-      })
-    );
-    const messages: Record<OrderStatus, string> = {
-      pending: 'Buyurtma kutilmoqda holatiga o‘tdi',
-      preparing: 'Buyurtma qabul qilindi va tayyorlanmoqda',
-      ready: 'Buyurtma tayyor deb belgilandi',
-      delivering: 'Buyurtma kuryerga topshirildi',
-      delivered: 'Buyurtma muvaffaqiyatli yetkazildi',
-      cancelled: 'Buyurtma bekor qilindi',
-    };
-    showToast(messages[status], status === 'cancelled' ? 'cancel' : 'done_all');
+        const nextOutbox = [...loadPosOutbox(selectedStoreId), entry];
+        savePosOutbox(selectedStoreId, nextOutbox);
+        setPosOutbox(nextOutbox);
+        setPosCart([]);
+        setPosDiscount(0);
+        setPosOrderNote('');
+        showToast('Internet uzildi. Savdo sinxronlash navbatiga saqlandi.', 'cloud_queue');
+        return null;
+      }
+      showToast(getReadableErrorMessage(err, 'Sotuvni saqlab bo‘lmadi'), 'error');
+      return null;
+    }
   };
 
-  const addNasiyaRecord: AppContextValue['addNasiyaRecord'] = (record) => {
-    const newItem: NasiyaRecord = {
-      ...record,
-      id: `nas-${Date.now()}`,
-      paidAmount: 0,
-      status: 'active',
-      createdAtLabel: 'Bugun',
-      payments: [],
-    };
-    setNasiyaRecords((prev) => [newItem, ...prev]);
-    setStores((prev) =>
-      prev.map((s) =>
-        s.id === record.storeId ? { ...s, nasiyaTotal: s.nasiyaTotal + record.totalDebt } : s
-      )
-    );
-    showToast(`${record.customerName} uchun nasiya yozildi`, 'credit_score');
+  const closePosShiftWithZReport: AppContextValue['closePosShiftWithZReport'] = async (payload) => {
+    if (!posCurrentShift?.is_open) return null;
+    try {
+      const closed = await posApi.closeShift(payload.storeId, posCurrentShift.id, {
+        actual_cash: payload.actualCash,
+        note: payload.note?.trim() || null,
+      });
+      const report: ZReportRecord = {
+        id: String(closed.id),
+        reportNumber: `#Z-${closed.id}`,
+        storeId: payload.storeId,
+        shiftNumber: closed.id,
+        closedBy: closed.cashier_name || ownerProfile.shortName || 'Kassir',
+        closedAtLabel: formatDateTime(closed.closed_at || new Date().toISOString()),
+        expectedCash: closed.expected_cash,
+        countedCash: closed.actual_cash ?? payload.actualCash,
+        discrepancy: closed.difference ?? payload.actualCash - closed.expected_cash,
+        totalRevenue: (closed.cash_revenue ?? 0) + (closed.card_revenue ?? 0),
+        cashRevenue: closed.cash_revenue ?? 0,
+        cardRevenue: closed.card_revenue ?? 0,
+        onlineRevenue: 0,
+        nasiyaRevenue: 0,
+        refundTotal: (closed.cash_refunds ?? 0) + (closed.card_refunds ?? 0),
+        receiptCount: closed.sales_count ?? 0,
+      };
+      dispatchNasiyaPos({ type: 'ADD_Z_REPORT', payload: report });
+      await refreshPosState(payload.storeId);
+      showToast(`Z-Hisobot ${report.reportNumber} yopildi`, 'assignment_turned_in');
+      return report;
+    } catch (err) {
+      showToast(getReadableErrorMessage(err, 'Smenani yopishda xatolik'), 'error');
+      return null;
+    }
   };
 
-  const recordNasiyaPayment: AppContextValue['recordNasiyaPayment'] = (
-    nasiyaId,
+  const refundPosTransaction: AppContextValue['refundPosTransaction'] = async (payload) => {
+    if (!selectedStoreId) return false;
+    try {
+      await posApi.refundSale(selectedStoreId, Number(payload.transactionId), {
+        reason: payload.reason,
+        refund_method: payload.refundMethod,
+        items: payload.items,
+      });
+      await refreshPosState(selectedStoreId);
+      showToast('Qaytarish (Vozvrat) muvaffaqiyatli amalga oshirildi', 'undo');
+      return true;
+    } catch (err) {
+      showToast(getReadableErrorMessage(err, 'Vozvrat amalida xatolik'), 'error');
+      return false;
+    }
+  };
+
+  const addExpense: AppContextValue['addExpense'] = async (expense) => {
+    const sid = expense.storeId || selectedStoreId;
+    if (!sid) return null;
+    try {
+      const catId = Number(expense.categoryId || expenseCategories[0]?.id || 0);
+      const created = await expensesApi.createExpense(sid, {
+        title: expense.title,
+        amount: expense.amount,
+        category_id: catId,
+        payment_method: mapExpensePaymentMethodToServer(expense.paymentMethod),
+        expense_date: expense.expenseDateIso || new Date().toISOString().slice(0, 10),
+        note: expense.note || null,
+        is_recurring: Boolean(expense.isRecurring),
+      });
+      if (expense.isRecurring) {
+        await expensesApi.createRecurringExpense(sid, {
+          title: expense.title,
+          amount: expense.amount,
+          category_id: catId,
+          payment_method: mapExpensePaymentMethodToServer(expense.paymentMethod),
+          frequency: expense.recurringCycle || 'monthly',
+          next_due_date: new Date(Date.now() + 30 * 86400000).toISOString().slice(0, 10),
+          auto_create: true,
+          note: expense.note || null,
+        });
+      }
+      await refreshExpenses(sid);
+      showToast('Xarajat saqlandi', 'payments');
+      return mapExpenseDto(created, sid);
+    } catch (err) {
+      showToast(getReadableErrorMessage(err, 'Xarajatni saqlab bo‘lmadi'), 'error');
+      return null;
+    }
+  };
+
+  const deleteExpense = async (expenseId: string) => {
+    if (!selectedStoreId) return;
+    try {
+      await expensesApi.deleteExpense(selectedStoreId, Number(expenseId));
+      setExpenses((prev) => prev.filter((e) => e.id !== expenseId));
+      showToast('Xarajat o‘chirildi', 'delete');
+    } catch (err) {
+      showToast(getReadableErrorMessage(err, 'Xarajatni o‘chirib bo‘lmadi'), 'error');
+    }
+  };
+
+  const updateExpenseItem: AppContextValue['updateExpenseItem'] = async (expenseId, updates) => {
+    if (!selectedStoreId) return;
+    try {
+      await expensesApi.updateExpense(selectedStoreId, Number(expenseId), {
+        ...(updates.title !== undefined ? { title: updates.title } : {}),
+        ...(updates.amount !== undefined ? { amount: updates.amount } : {}),
+        ...(updates.categoryId !== undefined ? { category_id: Number(updates.categoryId) } : {}),
+        ...(updates.paymentMethod !== undefined
+          ? { payment_method: mapExpensePaymentMethodToServer(updates.paymentMethod) }
+          : {}),
+        ...(updates.note !== undefined ? { note: updates.note || null } : {}),
+      });
+      await refreshExpenses(selectedStoreId);
+      showToast('Xarajat yangilandi', 'task_alt');
+    } catch (err) {
+      showToast(getReadableErrorMessage(err, 'Xarajatni yangilab bo‘lmadi'), 'error');
+    }
+  };
+
+  const addExpenseCategory: AppContextValue['addExpenseCategory'] = async (cat) => {
+    if (!selectedStoreId) return null;
+    try {
+      const created = await expensesApi.createCategory(selectedStoreId, {
+        name: cat.name,
+        icon: cat.icon,
+        color: cat.tone,
+      });
+      const mapped = mapExpenseCategoryDto(created);
+      setExpenseCategories((prev) => [mapped, ...prev]);
+      showToast(`"${mapped.name}" kategoriyasi qo‘shildi`, 'category');
+      return mapped;
+    } catch (err) {
+      showToast(getReadableErrorMessage(err, 'Kategoriya yaratib bo‘lmadi'), 'error');
+      return null;
+    }
+  };
+
+  const updateExpenseCategory: AppContextValue['updateExpenseCategory'] = async (categoryId, updates) => {
+    if (!selectedStoreId) return;
+    try {
+      const updated = await expensesApi.updateCategory(selectedStoreId, Number(categoryId), {
+        name: updates.name,
+        icon: updates.icon,
+        color: updates.tone,
+      });
+      setExpenseCategories((prev) =>
+        prev.map((c) => (c.id === categoryId ? mapExpenseCategoryDto(updated) : c))
+      );
+      showToast('Kategoriya yangilandi', 'task_alt');
+    } catch (err) {
+      showToast(getReadableErrorMessage(err, 'Kategoriyani yangilab bo‘lmadi'), 'error');
+    }
+  };
+
+  const toggleExpenseCategoryArchive: AppContextValue['toggleExpenseCategoryArchive'] = async (categoryId) => {
+    if (!selectedStoreId) return;
+    try {
+      await expensesApi.deleteCategory(selectedStoreId, Number(categoryId));
+      setExpenseCategories((prev) => prev.filter((c) => c.id !== categoryId));
+      showToast('Kategoriya o‘chirildi', 'delete');
+    } catch (err) {
+      showToast(getReadableErrorMessage(err, 'Kategoriyani o‘chirib bo‘lmadi'), 'error');
+    }
+  };
+
+  const toggleRecurringExpenseActive: AppContextValue['toggleRecurringExpenseActive'] = async (
+    recurringId
+  ) => {
+    if (!selectedStoreId) return;
+    const item = recurringExpenses.find((r) => r.id === recurringId);
+    if (!item) return;
+    try {
+      const updated = await expensesApi.toggleRecurringExpense(
+        selectedStoreId,
+        Number(recurringId),
+        !item.isActive
+      );
+      setRecurringExpenses((prev) =>
+        prev.map((r) =>
+          r.id === recurringId ? { ...r, isActive: updated.is_active } : r
+        )
+      );
+      showToast(updated.is_active ? 'Faollashtirildi' : 'To‘xtatildi', 'event_repeat');
+    } catch (err) {
+      showToast(getReadableErrorMessage(err, 'Holatni o‘zgartirib bo‘lmadi'), 'error');
+    }
+  };
+
+  const resetExpenseFilters = () => setExpenseFilters(DEFAULT_EXPENSE_FILTERS);
+
+  const toggleStaffShift = async (staffId: string) => {
+    const member = staffMembers.find((s) => s.id === staffId);
+    if (!member || !selectedStoreId) return;
+    const nextStatus = member.suspended ? 'active' : 'suspended';
+    try {
+      await staffApi.updateStaffMember(selectedStoreId, Number(staffId), { status: nextStatus });
+      await refreshStaff(selectedStoreId);
+      showToast(
+        nextStatus === 'active' ? `${member.fullName} faollashtirildi` : `${member.fullName} to‘xtatildi`,
+        'badge'
+      );
+    } catch (err) {
+      showToast(getReadableErrorMessage(err, 'Xodim holatini o‘zgartirib bo‘lmadi'), 'error');
+    }
+  };
+
+  const toggleStaffSuspended = toggleStaffShift;
+
+  const updateStaffMember: AppContextValue['updateStaffMember'] = async (staffId, updates) => {
+    if (!selectedStoreId) return;
+    try {
+      await staffApi.updateStaffMember(selectedStoreId, Number(staffId), {
+        role_id: updates.customRoleId ? Number(updates.customRoleId) : undefined,
+        status: updates.suspended ? 'suspended' : 'active',
+      });
+      await refreshStaff(selectedStoreId);
+      showToast('Xodim ma’lumotlari yangilandi', 'task_alt');
+    } catch (err) {
+      showToast(getReadableErrorMessage(err, 'Xodimni yangilab bo‘lmadi'), 'error');
+    }
+  };
+
+  const inviteStaffMember: AppContextValue['inviteStaffMember'] = async (params) => {
+    try {
+      const created = await staffApi.createInvitation(params.storeId, {
+        phone: params.phone,
+        full_name: params.fullName.trim(),
+        role_id: params.roleId,
+        note: params.note?.trim() || null,
+      });
+      const mapped = mapInvitationDto(created);
+      setStaffInvitations((prev) => [mapped, ...prev]);
+      setSelectedInvitationId(mapped.id);
+      showToast(`${mapped.fullName} ga taklif yuborildi`, 'send');
+      return mapped;
+    } catch (err) {
+      showToast(getReadableErrorMessage(err, 'Taklif yuborib bo‘lmadi'), 'error');
+      return null;
+    }
+  };
+
+  const approveStaffInvitation: AppContextValue['approveStaffInvitation'] = async (invitationId) => {
+    if (!selectedStoreId) return;
+    try {
+      await staffApi.approveInvitation(selectedStoreId, Number(invitationId), true);
+      await refreshStaff(selectedStoreId);
+      showToast('Xodim taklifi tasdiqlandi ✓', 'verified');
+    } catch (err) {
+      showToast(getReadableErrorMessage(err, 'Tasdiqlashda xatolik'), 'error');
+    }
+  };
+
+  const rejectStaffInvitation: AppContextValue['rejectStaffInvitation'] = async (invitationId) => {
+    if (!selectedStoreId) return;
+    try {
+      await staffApi.approveInvitation(selectedStoreId, Number(invitationId), false);
+      await refreshStaff(selectedStoreId);
+      showToast('Taklif rad etildi', 'cancel');
+    } catch (err) {
+      showToast(getReadableErrorMessage(err, 'Rad etishda xatolik'), 'error');
+    }
+  };
+
+  const cancelStaffInvitation: AppContextValue['cancelStaffInvitation'] = async (invitationId) => {
+    if (!selectedStoreId) return;
+    try {
+      await staffApi.cancelInvitation(selectedStoreId, Number(invitationId));
+      await refreshStaff(selectedStoreId);
+      showToast('Taklif bekor qilindi', 'delete');
+    } catch (err) {
+      showToast(getReadableErrorMessage(err, 'Bekor qilishda xatolik'), 'error');
+    }
+  };
+
+  const respondToStaffOffer: AppContextValue['respondToStaffOffer'] = async (
+    invitationId,
+    accepted
+  ) => {
+    try {
+      await staffApi.respondToInvitation(Number(invitationId), accepted ? 'accept' : 'decline');
+      showToast(accepted ? 'Taklif qabul qilindi!' : 'Taklif rad etildi', accepted ? 'task_alt' : 'cancel');
+    } catch (err) {
+      showToast(getReadableErrorMessage(err, 'Javob yuborishda xatolik'), 'error');
+    }
+  };
+
+  const replyToReview = async (reviewId: string, replyText: string) => {
+    if (!selectedStoreId) return;
+    try {
+      const res = await storesApi.replyToReview(selectedStoreId, Number(reviewId), replyText);
+      setReviews((prev) =>
+        prev.map((r) =>
+          r.id === reviewId
+            ? { ...r, reply: res.text, replyDateLabel: formatDateTime(res.replied_at) }
+            : r
+        )
+      );
+      showToast('Sharhga javob yuborildi', 'reply');
+    } catch (err) {
+      showToast(getReadableErrorMessage(err, 'Javob yuborib bo‘lmadi'), 'error');
+      throw err;
+    }
+  };
+
+  const addWarehouseItem: AppContextValue['addWarehouseItem'] = async (item) => {
+    const sid = item.storeId || selectedStoreId;
+    if (!sid) return null;
+    try {
+      const unitMap: Record<WarehouseItem['unit'], 'dona' | 'kg' | 'liter'> = {
+        Dona: 'dona',
+        Blok: 'dona',
+        Kg: 'kg',
+        Litr: 'liter',
+      };
+      const created = await warehouseApi.createProduct(sid, {
+        name: item.name,
+        barcode: item.barcode || null,
+        category_id: item.categoryId ?? null,
+        cost_price: item.costPrice ?? item.lastUnitPrice ?? 0,
+        selling_price: item.sellingPrice ?? item.lastUnitPrice ?? 0,
+        stock_qty: item.quantity,
+        min_stock_alert: item.minQuantity,
+        unit: unitMap[item.unit] || 'dona',
+      });
+      const mapped = mapWarehouseProductDto(created, sid);
+      setWarehouseItems((prev) => [mapped, ...prev]);
+      showToast(`${mapped.name} omborga qo‘shildi`, 'inventory_2');
+      return mapped;
+    } catch (err) {
+      showToast(getReadableErrorMessage(err, 'Ombor mahsulotini yaratib bo‘lmadi'), 'error');
+      return null;
+    }
+  };
+
+  const updateWarehouseItem: AppContextValue['updateWarehouseItem'] = async (itemId, updates) => {
+    if (!selectedStoreId) return;
+    try {
+      const unitMap: Record<WarehouseItem['unit'], 'dona' | 'kg' | 'liter'> = {
+        Dona: 'dona',
+        Blok: 'dona',
+        Kg: 'kg',
+        Litr: 'liter',
+      };
+      await warehouseApi.updateProduct(selectedStoreId, Number(itemId), {
+        ...(updates.name !== undefined ? { name: updates.name } : {}),
+        ...(updates.barcode !== undefined ? { barcode: updates.barcode || null } : {}),
+        ...(updates.quantity !== undefined ? { stock_qty: updates.quantity } : {}),
+        ...(updates.minQuantity !== undefined ? { min_stock_alert: updates.minQuantity } : {}),
+        ...(updates.lastUnitPrice !== undefined ? { cost_price: updates.lastUnitPrice } : {}),
+        ...(updates.unit !== undefined ? { unit: unitMap[updates.unit] } : {}),
+      });
+      await refreshWarehouse(selectedStoreId);
+      showToast('Ombor mahsuloti yangilandi', 'task_alt');
+    } catch (err) {
+      showToast(getReadableErrorMessage(err, 'Ombor mahsulotini yangilab bo‘lmadi'), 'error');
+    }
+  };
+
+  const deleteWarehouseItem: AppContextValue['deleteWarehouseItem'] = async (itemId) => {
+    if (!selectedStoreId) return;
+    try {
+      await warehouseApi.deleteProduct(selectedStoreId, Number(itemId));
+      setWarehouseItems((prev) => prev.filter((item) => item.id !== itemId));
+      showToast('Ombor mahsuloti o‘chirildi', 'delete');
+    } catch (err) {
+      showToast(getReadableErrorMessage(err, 'Ombor mahsulotini o‘chirib bo‘lmadi'), 'error');
+    }
+  };
+
+  const addSupplier: AppContextValue['addSupplier'] = async (supplier) => {
+    const sid = supplier.storeId || selectedStoreId;
+    if (!sid) return null;
+    try {
+      const created = await warehouseApi.createSupplier(sid, {
+        name: supplier.name,
+        contact_person: supplier.company || null,
+        phone: supplier.phone,
+      });
+      const mapped = mapSupplierDto(created, sid);
+      setSuppliers((prev) => [mapped, ...prev]);
+      showToast(`${mapped.name} ta’minotchilarga qo‘shildi`, 'local_shipping');
+      return mapped;
+    } catch (err) {
+      showToast(getReadableErrorMessage(err, 'Ta’minotchini qo‘shib bo‘lmadi'), 'error');
+      return null;
+    }
+  };
+
+  const updateSupplier: AppContextValue['updateSupplier'] = async (supplierId, updates) => {
+    if (!selectedStoreId) return;
+    try {
+      const updated = await warehouseApi.updateSupplier(selectedStoreId, Number(supplierId), {
+        ...(updates.name !== undefined ? { name: updates.name } : {}),
+        ...(updates.phone !== undefined ? { phone: updates.phone } : {}),
+        ...(updates.company !== undefined ? { contact_person: updates.company || null } : {}),
+      });
+      setSuppliers((prev) =>
+        prev.map((s) => (s.id === supplierId ? mapSupplierDto(updated, selectedStoreId) : s))
+      );
+      showToast('Ta’minotchi ma’lumotlari saqlandi', 'task_alt');
+    } catch (err) {
+      showToast(getReadableErrorMessage(err, 'Ta’minotchini yangilab bo‘lmadi'), 'error');
+    }
+  };
+
+  const paySupplierInvoice: AppContextValue['paySupplierInvoice'] = async (
+    invoiceId,
     amount,
     method,
     note
   ) => {
-    if (amount <= 0) return;
-    let targetStoreId = '';
-    let appliedAmount = 0;
-
-    setNasiyaRecords((prev) =>
-      prev.map((rec) => {
-        if (rec.id !== nasiyaId) return rec;
-        targetStoreId = rec.storeId;
-        const remaining = Math.max(0, rec.totalDebt - rec.paidAmount);
-        appliedAmount = Math.min(remaining, amount);
-        const nextPaid = rec.paidAmount + appliedAmount;
-        const isClosed = nextPaid >= rec.totalDebt;
-        const payment: NasiyaPayment = {
-          id: `pay-${Date.now()}`,
-          amount: appliedAmount,
-          method,
-          dateLabel: 'Bugun',
-          note,
-        };
-        return {
-          ...rec,
-          paidAmount: nextPaid,
-          status: isClosed ? 'closed' : rec.status,
-          payments: [payment, ...rec.payments],
-        };
-      })
-    );
-
-    if (targetStoreId && appliedAmount > 0) {
-      setStores((prev) =>
-        prev.map((s) =>
-          s.id === targetStoreId
-            ? { ...s, nasiyaTotal: Math.max(0, s.nasiyaTotal - appliedAmount) }
-            : s
-        )
-      );
+    if (!selectedStoreId) return;
+    try {
+      await warehouseApi.payInvoice(selectedStoreId, invoiceId, {
+        amount,
+        payment_method: method,
+        note: note || null,
+      });
+      await refreshWarehouse(selectedStoreId);
+      showToast('Nakladnoy to‘lovi qabul qilindi', 'payments');
+    } catch (err) {
+      showToast(getReadableErrorMessage(err, 'Nakladnoy to‘lovida xatolik'), 'error');
+      throw err;
     }
-    showToast('Nasiya to‘lovi muvaffaqiyatli qabul qilindi', 'payments');
   };
 
-  const togglePosShift = (storeId: string) => {
-    setPosShiftOpen((prev) => {
-      const next = !(prev[storeId] ?? true);
-      showToast(
-        next ? 'Kassa navbatchiligi ochildi' : 'Smena yopildi va Z-hisobot saqlandi',
-        next ? 'point_of_sale' : 'lock'
-      );
-      return { ...prev, [storeId]: next };
-    });
-  };
-
-  const createPosSale: AppContextValue['createPosSale'] = ({
-    storeId,
-    customerName,
-    paymentMethod,
-    items,
-  }) => {
-    const totalAmount = items.reduce((acc, item) => acc + item.qty * item.unitPrice, 0);
-    const activeCashier =
-      staffMembers.find((st) => st.storeId === storeId && st.onShift)?.fullName || 'Kassir';
-    const receipt: PosTransaction = {
-      id: `pos-${Date.now()}`,
-      receiptNumber: `#POS-${Math.floor(4100 + Math.random() * 899)}`,
-      storeId,
-      cashierName: activeCashier,
-      customerName: customerName.trim() || 'Zal mijozi',
-      paymentMethod,
-      totalAmount,
-      timeLabel: 'Hozirgina',
-      items,
-    };
-
-    setPosTransactions((prev) => [receipt, ...prev]);
-
-    setProducts((prev) =>
-      prev.map((p) => {
-        const sold = items.find((i) => i.productId === p.id);
-        if (!sold) return p;
-        const nextStock = Math.max(0, p.stock - sold.qty);
-        return { ...p, stock: nextStock, soldCount: p.soldCount + sold.qty };
-      })
-    );
-
-    setStores((prev) =>
-      prev.map((s) =>
-        s.id === storeId
-          ? {
-              ...s,
-              todayRevenue: s.todayRevenue + totalAmount,
-              todayOrdersCount: s.todayOrdersCount + 1,
-              nasiyaTotal: paymentMethod === 'Nasiya' ? s.nasiyaTotal + totalAmount : s.nasiyaTotal,
-            }
-          : s
-      )
-    );
-
-    if (paymentMethod === 'Nasiya') {
-      setNasiyaRecords((prev) => [
-        {
-          id: `nas-${Date.now()}`,
-          storeId,
-          customerName: customerName.trim() || 'POS Mijoz',
-          customerPhone: '+998 90 000 00 00',
-          totalDebt: totalAmount,
-          paidAmount: 0,
-          dueDate: '7 kun ichida',
-          status: 'active',
-          itemsNote: items.map((i) => `${i.qty}× ${i.name}`).join(', '),
-          createdAtLabel: 'Bugun (POS)',
-          payments: [],
-        },
-        ...prev,
-      ]);
+  const createWarehouseIntake: AppContextValue['createWarehouseIntake'] = async (params) => {
+    try {
+      const created = await warehouseApi.createInvoice(params.storeId, {
+        supplier_id: Number(params.supplierId),
+        invoice_number: params.invoiceNumber,
+        received_at: params.receivedAtIso,
+        paid_amount: params.paidAmount,
+        payment_method: params.paymentMethod,
+        note: params.note || null,
+        items: params.items,
+      });
+      await refreshWarehouse(params.storeId);
+      showToast(`Nakladnoy ${created.invoice_number} saqlandi`, 'receipt_long');
+      return mapWarehouseInvoiceDto(created, params.storeId);
+    } catch (err) {
+      showToast(getReadableErrorMessage(err, 'Nakladnoy yaratishda xatolik'), 'error');
+      return null;
     }
-
-    showToast(`Chek ${receipt.receiptNumber} yakunlandi`, 'receipt_long');
-    return receipt;
   };
 
-  const addExpense: AppContextValue['addExpense'] = (expense) => {
-    const newExp: ExpenseItem = {
-      ...expense,
-      id: `exp-${Date.now()}`,
-      dateLabel: 'Bugun',
-    };
-    setExpenses((prev) => [newExp, ...prev]);
-    setStores((prev) =>
-      prev.map((s) =>
-        s.id === expense.storeId
-          ? { ...s, monthlyExpenses: s.monthlyExpenses + expense.amount }
-          : s
-      )
-    );
-    showToast('Yangi xarajat ro‘yxatga olindi', 'payments');
-  };
-
-  const deleteExpense = (expenseId: string) => {
-    const target = expenses.find((e) => e.id === expenseId);
-    setExpenses((prev) => prev.filter((e) => e.id !== expenseId));
-    if (target) {
-      setStores((prev) =>
-        prev.map((s) =>
-          s.id === target.storeId
-            ? { ...s, monthlyExpenses: Math.max(0, s.monthlyExpenses - target.amount) }
-            : s
-        )
-      );
+  const saveCustomRole: AppContextValue['saveCustomRole'] = async (role) => {
+    if (!selectedStoreId) return null;
+    try {
+      const savedDto = role.id
+        ? await staffApi.updateRole(selectedStoreId, Number(role.id), {
+            name: role.name,
+            permissions: role.permissionKeys,
+          })
+        : await staffApi.createRole(selectedStoreId, {
+            name: role.name,
+            permissions: role.permissionKeys,
+          });
+      await refreshStaff(selectedStoreId);
+      const mapped = mapRoleDto(savedDto);
+      showToast(`"${mapped.name}" roli saqlandi`, 'admin_panel_settings');
+      return mapped;
+    } catch (err) {
+      showToast(getReadableErrorMessage(err, 'Rolni saqlab bo‘lmadi'), 'error');
+      return null;
     }
-    showToast('Xarajat o‘chirildi', 'delete');
   };
 
-  const requestSettlementPayout = (storeId: string, amount: number, bankAccount: string) => {
-    if (amount <= 0) return;
-    const gross = Math.round(amount / 0.92);
-    const commission = gross - amount;
-    const newSettlement: SettlementRecord = {
-      id: `set-${Date.now()}`,
-      storeId,
-      referenceCode: `STL-2026-${Math.floor(4000 + Math.random() * 999)}`,
-      periodLabel: 'Tezkor yechib olish',
-      grossAmount: gross,
-      commissionAmount: commission,
-      netAmount: amount,
-      status: 'processing',
-      bankAccount,
-      dateLabel: 'Hozir yuborildi',
-    };
-    setSettlements((prev) => [newSettlement, ...prev]);
-    setStores((prev) =>
-      prev.map((s) =>
-        s.id === storeId
-          ? { ...s, pendingSettlement: Math.max(0, s.pendingSettlement - amount) }
-          : s
-      )
-    );
-    showToast('Pul yechib olish so‘rovi yuborildi!', 'account_balance');
-  };
-
-  const addStaffMember: AppContextValue['addStaffMember'] = (member) => {
-    const created: StaffMember = {
-      ...member,
-      id: `stf-${Date.now()}`,
-      joinedLabel: 'Bugun',
-    };
-    setStaffMembers((prev) => [created, ...prev]);
-    setStores((prev) =>
-      prev.map((s) =>
-        s.id === member.storeId ? { ...s, staffCount: s.staffCount + 1 } : s
-      )
-    );
-    showToast(`${created.fullName} jamoaga qo‘shildi`, 'person_add');
-  };
-
-  const toggleStaffShift = (staffId: string) => {
-    setStaffMembers((prev) =>
-      prev.map((st) => {
-        if (st.id !== staffId) return st;
-        const next = !st.onShift;
-        showToast(
-          next ? `${st.fullName} smenaga chiqdi` : `${st.fullName} smenani yakunladi`,
-          'badge'
-        );
-        return { ...st, onShift: next };
-      })
-    );
-  };
-
-  const updateStaffMember = (staffId: string, updates: Partial<StaffMember>) => {
-    setStaffMembers((prev) =>
-      prev.map((st) => (st.id === staffId ? { ...st, ...updates } : st))
-    );
-    showToast('Xodim ma’lumotlari yangilandi', 'task_alt');
-  };
-
-  const removeStaffMember = (staffId: string) => {
-    const target = staffMembers.find((s) => s.id === staffId);
-    setStaffMembers((prev) => prev.filter((s) => s.id !== staffId));
-    if (target) {
-      setStores((prev) =>
-        prev.map((st) =>
-          st.id === target.storeId ? { ...st, staffCount: Math.max(0, st.staffCount - 1) } : st
-        )
-      );
+  const deleteCustomRole = async (roleId: string) => {
+    if (!selectedStoreId) return;
+    try {
+      await staffApi.deleteRole(selectedStoreId, Number(roleId));
+      setCustomRoles((prev) => prev.filter((r) => r.id !== roleId));
+      showToast('Rol o‘chirildi', 'delete');
+    } catch (err) {
+      showToast(getReadableErrorMessage(err, 'Rolni o‘chirib bo‘lmadi'), 'error');
     }
-    showToast('Xodim filial ro‘yxatidan olib tashlandi', 'person_remove');
   };
 
-  const replyToReview = (reviewId: string, replyText: string) => {
-    setReviews((prev) =>
-      prev.map((r) =>
-        r.id === reviewId
-          ? { ...r, reply: replyText.trim(), replyDateLabel: 'Hozirgina' }
-          : r
-      )
-    );
-    showToast('Sharhga javob yuborildi', 'reply');
+  const recordSalaryPayment: AppContextValue['recordSalaryPayment'] = async (params) => {
+    if (!selectedStoreId) return false;
+    try {
+      await staffApi.payPayroll(selectedStoreId, {
+        staff_id: params.staffId,
+        amount: params.amount,
+        payment_method: params.method,
+        period: params.period,
+        note: params.note || null,
+      });
+      showToast(`Maosh to‘landi: ${formatSum(params.amount)} so‘m`, 'verified');
+      return true;
+    } catch (err) {
+      showToast(getReadableErrorMessage(err, 'Maosh to‘lashda xatolik'), 'error');
+      return false;
+    }
   };
 
-  const markNotificationsRead = () => {
-    setNotifications((prev) => prev.map((n) => ({ ...n, unread: false })));
+  const markNotificationRead = async (notificationId: string) => {
+    try {
+      const res = await profileNotificationsApi.markNotificationRead(Number(notificationId));
+      setNotifications((prev) =>
+        prev.map((n) => (n.id === notificationId ? { ...n, unread: false } : n))
+      );
+      setUnreadNotificationsCount(res.unread_count);
+    } catch {
+      // ignore
+    }
   };
 
-  const resetDemoData = () => {
-    localStorage.removeItem(STORAGE_KEY);
-    setStores(INITIAL_STORES);
-    setProducts(INITIAL_PRODUCTS);
-    setOrders(INITIAL_ORDERS);
-    setNotifications(INITIAL_NOTIFICATIONS);
-    setNasiyaRecords(INITIAL_NASIYA);
-    setExpenses(INITIAL_EXPENSES);
-    setPosTransactions(INITIAL_POS_TRANSACTIONS);
-    setPosShiftOpen({ 'store-1': true, 'store-2': true, 'store-3': true });
-    setSettlements(INITIAL_SETTLEMENTS);
-    setStaffMembers(INITIAL_STAFF);
-    setReviews(INITIAL_REVIEWS);
-    setFilters(DEFAULT_FILTERS);
-    showToast('Barcha ma’lumotlar boshlang‘ich holatga qaytarildi', 'restart_alt');
+  const markNotificationsRead = async () => {
+    try {
+      const sid = selectedStoreId && !Number.isNaN(Number(selectedStoreId)) ? Number(selectedStoreId) : undefined;
+      const res = await profileNotificationsApi.markAllNotificationsRead(sid);
+      setNotifications((prev) => prev.map((n) => ({ ...n, unread: false })));
+      setUnreadNotificationsCount(res.unread_count);
+    } catch {
+      // ignore
+    }
   };
+
+  // Expose helper to hydrate SMS logs on demand
+  useEffect(() => {
+    if (screen === 'sms-dashboard' || screen === 'sms-history' || screen === 'sms-recipients') {
+      const sid = selectedStoreId && !Number.isNaN(Number(selectedStoreId)) ? Number(selectedStoreId) : undefined;
+      profileNotificationsApi
+        .getSmsLogs({ store_id: sid, skip: 0, limit: 50 })
+        .then((res) => {
+          setSmsMessages((res.items || []).map(mapSmsLogToSmsMessage));
+        })
+        .catch(() => {
+          // handled inside screens
+        });
+    }
+  }, [screen, selectedStoreId]);
+
+  // Also load settlements dashboard when settlements screens open
+  useEffect(() => {
+    if (
+      (screen === 'settlements' || screen === 'settlement-detail' || screen === 'unsettled-orders') &&
+      selectedStoreId
+    ) {
+      const year = new Date().getFullYear();
+      financeAnalyticsApi
+        .getSettlementsHistory(selectedStoreId, { year, month: 'all', page: 1, limit: 30 })
+        .then((hist) => {
+          setSettlements(
+            (hist.items || []).map((it) => ({
+              id: String(it.id),
+              storeId: selectedStoreId,
+              referenceCode: it.payout_number || `#STL-${it.id}`,
+              periodLabel: it.period_label,
+              grossAmount: it.gross_amount,
+              commissionAmount: it.platform_fee,
+              netAmount: it.net_paid_amount,
+              status: it.status === 'paid' ? 'paid' : it.status === 'pending' ? 'pending' : 'processing',
+              bankAccount: it.bank_card_masked || 'Belgilanmagan',
+              dateLabel: formatDateShort(it.paid_at),
+            }))
+          );
+        })
+        .catch(() => {});
+    }
+  }, [screen, selectedStoreId]);
 
   return (
     <AppContext.Provider
       value={{
         isAuthenticated,
+        userRole,
+        authUser,
+        bootstrapLoading,
+        bootstrapError,
+        storesLoading,
+        storesError,
+        storesNoticeBanner,
+        sellerProfile,
+        dashboardSummary,
+        ordersSummaryBadges,
+        ordersLoading,
+        productsLoading,
+        unreadNotificationsCount,
         language,
         darkMode,
         screen,
@@ -768,28 +2846,83 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         selectedStoreId,
         selectedProductId,
         selectedOrderId,
+        selectedWarehouseItemId,
+        selectedSettlementId,
+        selectedSmsId,
+        selectedStaffId,
+        selectedPayrollId,
+        selectedCustomRoleId,
+        selectedInvitationId,
+        selectedExpenseId,
+        selectedDebtorId,
+        selectedDebtDocId,
+        selectedRepaymentReceiptId,
+        selectedPosTransactionId,
+        smsRecipientFilter,
+        ownerProfile,
         stores,
         products,
+        posCatalog,
+        posCurrentShift,
+        posOutbox,
         orders,
         notifications,
         nasiyaRecords,
+        repaymentReceipts,
         expenses,
+        expenseCategories,
+        recurringExpenses,
+        expenseFilters,
+        expenseFilterOpen,
         posTransactions,
         posShiftOpen,
+        posShifts,
+        zReports,
+        posCart,
+        posDiscount,
+        posOrderNote,
+        posCheckoutDraft,
+        apiSync,
         settlements,
+        unsettledOrders,
         staffMembers,
+        staffInvitations,
+        customRoles,
+        payrollRecords,
+        salaryAuditLogs,
+        staffAuditEvents,
+        storeNotifications,
         reviews,
+        warehouseItems,
+        suppliers,
+        warehouseIntakes,
+        smsMessages,
         filters,
         quickStockProductId,
         filterSheetOpen,
         toast,
         login,
+        completeOtpLogin,
         logout,
+        refreshAllBootstrap,
+        refreshStores,
+        refreshOrders,
+        refreshProducts,
+        refreshNotifications,
+        refreshPosState,
+        syncPosCatalog,
+        flushPosOutbox,
+        refreshDebtors,
+        refreshWarehouse,
+        refreshExpenses,
+        refreshStaff,
         setLanguage,
         toggleDarkMode: () => setDarkMode((d) => !d),
         navigate,
         goBack,
         selectStore,
+        updateOwnerProfile,
+        addOwnerDocument,
         toggleStorePause,
         updateStoreInfo,
         saveStoreWorkingHours,
@@ -805,21 +2938,52 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         resetFilters,
         setFilterSheetOpen,
         updateOrderStatus,
-        addNasiyaRecord,
-        recordNasiyaPayment,
+        createManualDebt,
+        recordFifoRepayment,
         togglePosShift,
-        createPosSale,
+        addPosCartItem,
+        updatePosCartQty,
+        removePosCartItem,
+        clearPosCart,
+        setPosDiscount,
+        setPosOrderNote,
+        updatePosCheckoutDraft,
+        completePosCheckoutSale,
+        closePosShiftWithZReport,
+        refundPosTransaction,
         addExpense,
         deleteExpense,
-        requestSettlementPayout,
-        addStaffMember,
+        updateExpenseItem,
+        addExpenseCategory,
+        updateExpenseCategory,
+        toggleExpenseCategoryArchive,
+        toggleRecurringExpenseActive,
+        setExpenseFilters,
+        resetExpenseFilters,
+        setExpenseFilterOpen,
         toggleStaffShift,
+        toggleStaffSuspended,
         updateStaffMember,
-        removeStaffMember,
+        inviteStaffMember,
+        approveStaffInvitation,
+        rejectStaffInvitation,
+        cancelStaffInvitation,
+        respondToStaffOffer,
         replyToReview,
+        addWarehouseItem,
+        updateWarehouseItem,
+        deleteWarehouseItem,
+        addSupplier,
+        updateSupplier,
+        paySupplierInvoice,
+        createWarehouseIntake,
+        setSmsRecipientFilter,
+        saveCustomRole,
+        deleteCustomRole,
+        recordSalaryPayment,
+        markNotificationRead,
         markNotificationsRead,
         showToast,
-        resetDemoData,
       }}
     >
       {children}

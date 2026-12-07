@@ -4,13 +4,25 @@
  */
 
 import React from 'react';
+import { ExpenseFilterModal } from './components/ExpenseFilterModal';
 import { ProductFilterModal } from './components/ProductFilterModal';
 import { QuickStockModal } from './components/QuickStockModal';
 import { AppProvider, useApp } from './context/AppContext';
+import { AddDebtScreen } from './screens/AddDebtScreen';
+import { AddExpenseScreen } from './screens/AddExpenseScreen';
 import { AddProductScreen } from './screens/AddProductScreen';
+import { CommunicationHistoryScreen } from './screens/CommunicationHistoryScreen';
+import { CustomRoleEditorScreen } from './screens/CustomRoleEditorScreen';
 import { DashboardScreen } from './screens/DashboardScreen';
+import { DebtCalendarScreen } from './screens/DebtCalendarScreen';
+import { DebtDetailScreen } from './screens/DebtDetailScreen';
+import { DebtorProfileScreen } from './screens/DebtorProfileScreen';
+import { DebtRepaymentReceiptScreen } from './screens/DebtRepaymentReceiptScreen';
 import { EditProductScreen } from './screens/EditProductScreen';
 import { EditStoreScreen } from './screens/EditStoreScreen';
+import { ExpenseAnalyticsScreen } from './screens/ExpenseAnalyticsScreen';
+import { ExpenseCategoriesScreen } from './screens/ExpenseCategoriesScreen';
+import { ExpenseDetailScreen } from './screens/ExpenseDetailScreen';
 import { ExpensesScreen } from './screens/ExpensesScreen';
 import { GalleryScreen } from './screens/GalleryScreen';
 import { GlobalAnalyticsScreen } from './screens/GlobalAnalyticsScreen';
@@ -18,16 +30,57 @@ import { LoginScreen } from './screens/LoginScreen';
 import { NasiyaScreen } from './screens/NasiyaScreen';
 import { OrderDetailScreen } from './screens/OrderDetailScreen';
 import { OrdersScreen } from './screens/OrdersScreen';
+import { OwnerPersonalInfoScreen } from './screens/OwnerPersonalInfoScreen';
+import { PayrollDashboardScreen } from './screens/PayrollDashboardScreen';
+import { PosAnalyticsScreen } from './screens/PosAnalyticsScreen';
+import { PosCardPaymentScreen } from './screens/PosCardPaymentScreen';
+import { PosCartScreen } from './screens/PosCartScreen';
+import { PosCashPaymentScreen } from './screens/PosCashPaymentScreen';
+import { PosCheckoutScreen } from './screens/PosCheckoutScreen';
+import { PosDebtorSearchScreen } from './screens/PosDebtorSearchScreen';
+import { PosHistoryScreen } from './screens/PosHistoryScreen';
+import { PosNasiyaConfirmScreen } from './screens/PosNasiyaConfirmScreen';
+import { PosNasiyaSetupScreen } from './screens/PosNasiyaSetupScreen';
+import { PosNewDebtorScreen } from './screens/PosNewDebtorScreen';
+import { PosReceiptScreen } from './screens/PosReceiptScreen';
+import { PosScannerScreen } from './screens/PosScannerScreen';
 import { PosScreen } from './screens/PosScreen';
+import { PosSearchScreen } from './screens/PosSearchScreen';
+import { PosShiftScreen } from './screens/PosShiftScreen';
+import { PosTransactionDetailScreen } from './screens/PosTransactionDetailScreen';
 import { ProductsScreen } from './screens/ProductsScreen';
 import { ProfileScreen } from './screens/ProfileScreen';
 import { QrCodeScreen } from './screens/QrCodeScreen';
+import { RecurringExpensesScreen } from './screens/RecurringExpensesScreen';
+import { RepayDebtScreen } from './screens/RepayDebtScreen';
 import { ReviewsScreen } from './screens/ReviewsScreen';
+import { SalaryPaymentScreen } from './screens/SalaryPaymentScreen';
+import { SalarySettingsScreen } from './screens/SalarySettingsScreen';
+import { SettlementDetailScreen } from './screens/SettlementDetailScreen';
 import { SettlementsScreen } from './screens/SettlementsScreen';
+import { SmsBillingScreen } from './screens/SmsBillingScreen';
+import { SmsDashboardScreen } from './screens/SmsDashboardScreen';
+import { SmsDetailScreen } from './screens/SmsDetailScreen';
+import { SmsRecipientsScreen } from './screens/SmsRecipientsScreen';
+import { SmsTemplatesScreen } from './screens/SmsTemplatesScreen';
+import { StaffAuditScreen } from './screens/StaffAuditScreen';
+import { StaffInvitationScreen } from './screens/StaffInvitationScreen';
+import { StaffInviteScreen } from './screens/StaffInviteScreen';
+import { StaffOfferPreviewScreen } from './screens/StaffOfferPreviewScreen';
+import { StaffProfileScreen } from './screens/StaffProfileScreen';
+import { StaffRolesScreen } from './screens/StaffRolesScreen';
 import { StaffScreen } from './screens/StaffScreen';
 import { StoreAnalyticsScreen } from './screens/StoreAnalyticsScreen';
 import { StoreDetailScreen } from './screens/StoreDetailScreen';
+import { StoreFinancialOverviewScreen } from './screens/StoreFinancialOverviewScreen';
+import { StoreNotificationsScreen } from './screens/StoreNotificationsScreen';
 import { StoresScreen } from './screens/StoresScreen';
+import { SuppliersScreen } from './screens/SuppliersScreen';
+import { TelegramBotScreen } from './screens/TelegramBotScreen';
+import { UnsettledOrdersScreen } from './screens/UnsettledOrdersScreen';
+import { WarehouseIntakeScreen } from './screens/WarehouseIntakeScreen';
+import { WarehouseProductScreen } from './screens/WarehouseProductScreen';
+import { WarehouseScreen } from './screens/WarehouseScreen';
 import { WorkingHoursScreen } from './screens/WorkingHoursScreen';
 
 const AppRouter: React.FC = () => {
@@ -81,6 +134,110 @@ const AppRouter: React.FC = () => {
         return <EditStoreScreen />;
       case 'profile':
         return <ProfileScreen />;
+      case 'warehouse':
+        return <WarehouseScreen />;
+      case 'warehouse-product':
+        return <WarehouseProductScreen />;
+      case 'suppliers':
+        return <SuppliersScreen />;
+      case 'warehouse-intake':
+        return <WarehouseIntakeScreen />;
+      case 'owner-profile':
+        return <OwnerPersonalInfoScreen />;
+      case 'settlement-detail':
+        return <SettlementDetailScreen />;
+      case 'unsettled-orders':
+        return <UnsettledOrdersScreen />;
+      case 'store-financials':
+        return <StoreFinancialOverviewScreen />;
+      case 'sms-dashboard':
+        return <SmsDashboardScreen />;
+      case 'sms-recipients':
+        return <SmsRecipientsScreen />;
+      case 'sms-history':
+        return <CommunicationHistoryScreen />;
+      case 'sms-detail':
+        return <SmsDetailScreen />;
+      case 'sms-templates':
+        return <SmsTemplatesScreen />;
+      case 'sms-billing':
+        return <SmsBillingScreen />;
+      case 'staff-roles':
+        return <StaffRolesScreen />;
+      case 'custom-role-editor':
+        return <CustomRoleEditorScreen />;
+      case 'salary-settings':
+        return <SalarySettingsScreen />;
+      case 'payroll':
+        return <PayrollDashboardScreen />;
+      case 'salary-payment':
+        return <SalaryPaymentScreen />;
+      case 'staff-audit':
+        return <StaffAuditScreen />;
+      case 'store-notifications':
+        return <StoreNotificationsScreen />;
+      case 'telegram-bot':
+        return <TelegramBotScreen />;
+      case 'staff-profile':
+        return <StaffProfileScreen />;
+      case 'staff-invite':
+        return <StaffInviteScreen />;
+      case 'staff-invitation':
+        return <StaffInvitationScreen />;
+      case 'staff-offer-preview':
+        return <StaffOfferPreviewScreen />;
+      case 'add-expense':
+        return <AddExpenseScreen />;
+      case 'expense-categories':
+        return <ExpenseCategoriesScreen />;
+      case 'expense-detail':
+        return <ExpenseDetailScreen />;
+      case 'recurring-expenses':
+        return <RecurringExpensesScreen />;
+      case 'expense-analytics':
+        return <ExpenseAnalyticsScreen />;
+      case 'debtor-profile':
+        return <DebtorProfileScreen />;
+      case 'debt-detail':
+        return <DebtDetailScreen />;
+      case 'add-debt':
+        return <AddDebtScreen />;
+      case 'repay-debt':
+        return <RepayDebtScreen />;
+      case 'debt-repayment-receipt':
+        return <DebtRepaymentReceiptScreen />;
+      case 'debt-calendar':
+        return <DebtCalendarScreen />;
+      case 'pos-history':
+        return <PosHistoryScreen />;
+      case 'pos-shift':
+        return <PosShiftScreen />;
+      case 'pos-analytics':
+        return <PosAnalyticsScreen />;
+      case 'pos-transaction-detail':
+        return <PosTransactionDetailScreen />;
+      case 'pos-scanner':
+        return <PosScannerScreen />;
+      case 'pos-search':
+        return <PosSearchScreen />;
+      case 'pos-cart':
+        return <PosCartScreen />;
+      case 'pos-checkout':
+        return <PosCheckoutScreen />;
+      case 'pos-cash':
+        return <PosCashPaymentScreen />;
+      case 'pos-card-payment':
+        return <PosCardPaymentScreen />;
+      case 'pos-receipt':
+        return <PosReceiptScreen />;
+      case 'pos-nasiya-setup':
+        return <PosNasiyaSetupScreen />;
+      case 'pos-debtor-search':
+        return <PosDebtorSearchScreen />;
+      case 'pos-new-debtor':
+        return <PosNewDebtorScreen />;
+      case 'pos-nasiya-confirm':
+        return <PosNasiyaConfirmScreen />;
       default:
         return <DashboardScreen />;
     }
@@ -91,6 +248,7 @@ const AppRouter: React.FC = () => {
       {renderScreen()}
       <QuickStockModal />
       <ProductFilterModal />
+      <ExpenseFilterModal />
 
       {/* Global Toast Notification Pill */}
       {toast && (

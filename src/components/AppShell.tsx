@@ -1,8 +1,9 @@
 import React, { useState } from 'react';
 import { useApp } from '../context/AppContext';
-import { BRAND_LOGO_URL, MERCHANT_AVATAR_URL } from '../data/seedData';
 import { ScreenId } from '../types';
+import { BrandMark } from './BrandMark';
 import { SafeImage } from './SafeImage';
+import { ScreenSkeleton } from './Skeleton';
 
 interface AppShellProps {
   children: React.ReactNode;
@@ -13,6 +14,7 @@ interface AppShellProps {
   rightAction?: React.ReactNode;
   headerBadge?: React.ReactNode;
   useCloseIcon?: boolean;
+  loading?: boolean;
 }
 
 export const AppShell: React.FC<AppShellProps> = ({
@@ -24,23 +26,53 @@ export const AppShell: React.FC<AppShellProps> = ({
   rightAction,
   headerBadge,
   useCloseIcon = false,
+  loading = false,
 }) => {
   const {
     screen,
     navigate,
     goBack,
     orders,
+    ordersSummaryBadges,
     notifications,
+    unreadNotificationsCount,
     markNotificationsRead,
+    markNotificationRead,
     stores,
+    storesLoading,
     selectedStoreId,
     selectStore,
+    ownerProfile,
   } = useApp();
 
   const [notifOpen, setNotifOpen] = useState(false);
 
-  const pendingCount = orders.filter((o) => o.status === 'pending').length;
-  const unreadCount = notifications.filter((n) => n.unread).length;
+  const skeletonVariant: 'dashboard' | 'list' | 'form' =
+    screen === 'dashboard' ||
+    screen === 'payroll' ||
+    screen === 'store-financials' ||
+    screen === 'expense-analytics' ||
+    screen === 'pos-analytics'
+      ? 'dashboard'
+      : screen === 'custom-role-editor' ||
+        screen === 'salary-settings' ||
+        screen === 'salary-payment' ||
+        screen === 'add-product' ||
+        screen === 'edit-product' ||
+        screen === 'edit-store' ||
+        screen === 'staff-invite' ||
+        screen === 'add-expense' ||
+        screen === 'add-debt' ||
+        screen === 'repay-debt' ||
+        screen === 'pos-cart' ||
+        screen === 'pos-nasiya-setup' ||
+        screen === 'pos-new-debtor'
+      ? 'form'
+      : 'list';
+
+  const pendingCount =
+    ordersSummaryBadges?.new_count ?? orders.filter((o) => o.status === 'pending').length;
+  const unreadCount = unreadNotificationsCount;
   const currentStore = stores.find((s) => s.id === selectedStoreId) || stores[0];
 
   const navItems: {
@@ -68,7 +100,7 @@ export const AppShell: React.FC<AppShellProps> = ({
       ? 'dashboard'
       : screen === 'orders' || screen === 'order-detail'
       ? 'orders'
-      : screen === 'profile'
+      : screen === 'profile' || screen === 'owner-profile'
       ? 'profile'
       : 'stores');
 
@@ -77,12 +109,7 @@ export const AppShell: React.FC<AppShellProps> = ({
       {/* Desktop Left Sidebar (lg+) */}
       <aside className="hidden lg:flex lg:flex-col lg:w-72 lg:fixed lg:inset-y-0 lg:left-0 bg-surface-container-lowest dark:bg-slate-900 border-r border-surface-container dark:border-slate-800 z-40">
         <div className="h-16 px-5 flex items-center gap-3 border-b border-surface-container dark:border-slate-800">
-          <SafeImage
-            src={BRAND_LOGO_URL}
-            alt="OlibKel Seller Logo"
-            className="h-9 w-9 rounded-lg object-contain bg-surface-container-low p-1"
-            fallbackIcon="storefront"
-          />
+          <BrandMark className="h-9 w-9" />
           <div className="min-w-0">
             <div className="text-[11px] font-semibold uppercase tracking-wider text-outline dark:text-slate-400">
               OlibKel Seller
@@ -98,23 +125,31 @@ export const AppShell: React.FC<AppShellProps> = ({
           <div className="text-[11px] font-semibold uppercase tracking-wider text-outline dark:text-slate-400 mb-2">
             Joriy filial
           </div>
-          <div className="relative">
-            <select
-              aria-label="Joriy filialni tanlash"
-              value={currentStore.id}
-              onChange={(e) => selectStore(e.target.value)}
-              className="w-full h-10 pl-3 pr-8 rounded-xl bg-surface-container-low dark:bg-slate-800 text-on-surface dark:text-slate-100 text-xs font-semibold appearance-none cursor-pointer focus:outline-none focus:ring-2 focus:ring-primary"
-            >
-              {stores.map((s) => (
-                <option key={s.id} value={s.id}>
-                  {s.name}
-                </option>
-              ))}
-            </select>
-            <span className="material-symbols-outlined text-[18px] text-outline absolute right-2.5 top-1/2 -translate-y-1/2 pointer-events-none">
-              expand_more
-            </span>
-          </div>
+          {storesLoading && stores.length === 0 ? (
+            <div className="h-10 rounded-xl skeleton-shimmer" />
+          ) : stores.length === 0 ? (
+            <div className="h-10 px-3 rounded-xl bg-surface-container-low dark:bg-slate-800 text-xs text-outline flex items-center">
+              Filiallar topilmadi
+            </div>
+          ) : (
+            <div className="relative">
+              <select
+                aria-label="Joriy filialni tanlash"
+                value={currentStore?.id ?? ''}
+                onChange={(e) => selectStore(e.target.value)}
+                className="w-full h-10 pl-3 pr-8 rounded-xl bg-surface-container-low dark:bg-slate-800 text-on-surface dark:text-slate-100 text-xs font-semibold appearance-none cursor-pointer focus:outline-none focus:ring-2 focus:ring-primary"
+              >
+                {stores.map((s) => (
+                  <option key={s.id} value={s.id}>
+                    {s.name}
+                  </option>
+                ))}
+              </select>
+              <span className="material-symbols-outlined text-[18px] text-outline absolute right-2.5 top-1/2 -translate-y-1/2 pointer-events-none">
+                expand_more
+              </span>
+            </div>
+          )}
         </div>
 
         {/* Primary Desktop Navigation */}
@@ -145,9 +180,7 @@ export const AppShell: React.FC<AppShellProps> = ({
                 {item.badge !== undefined && item.badge > 0 && (
                   <span
                     className={`px-2 py-0.5 rounded-full text-[11px] font-bold tabular-nums ${
-                      isActive
-                        ? 'bg-white/20 text-white'
-                        : 'bg-error text-on-error'
+                      isActive ? 'bg-white/20 text-white' : 'bg-error text-on-error'
                     }`}
                   >
                     {item.badge}
@@ -165,9 +198,22 @@ export const AppShell: React.FC<AppShellProps> = ({
             {[
               { target: 'store-detail' as ScreenId, label: 'Do‘kon ko‘rinishi', icon: 'store' },
               { target: 'pos' as ScreenId, label: 'Kassa & POS Savdo', icon: 'point_of_sale' },
+              { target: 'pos-cart' as ScreenId, label: 'Kassa Savatcha', icon: 'shopping_bag' },
+              { target: 'pos-scanner' as ScreenId, label: 'Shtrix-kod Skaner', icon: 'barcode_scanner' },
+              { target: 'pos-history' as ScreenId, label: 'Kassa Tarixi & Cheklar', icon: 'receipt_long' },
+              { target: 'pos-shift' as ScreenId, label: 'Kassa Smena & Z-Hisobot', icon: 'assignment_turned_in' },
+              { target: 'pos-analytics' as ScreenId, label: 'Kassa Analitikasi', icon: 'analytics' },
               { target: 'nasiya' as ScreenId, label: 'Nasiya va Qarzlar', icon: 'credit_card' },
-              { target: 'products' as ScreenId, label: 'Mahsulotlar (Ombor)', icon: 'inventory_2' },
+              { target: 'debt-calendar' as ScreenId, label: 'Nasiya To‘lov Taqvimi', icon: 'calendar_month' },
+              { target: 'products' as ScreenId, label: 'Mahsulotlar (Katalog)', icon: 'inventory_2' },
+              { target: 'warehouse' as ScreenId, label: 'Ombor va Nakladnoylar', icon: 'warehouse' },
+              { target: 'suppliers' as ScreenId, label: 'Ta’minotchilar', icon: 'local_shipping' },
               { target: 'staff' as ScreenId, label: 'Filial Xodimlari', icon: 'group' },
+              { target: 'staff-invite' as ScreenId, label: 'Xodim taklif qilish', icon: 'person_add' },
+              { target: 'staff-roles' as ScreenId, label: 'Vakolatlar Matritsasi', icon: 'admin_panel_settings' },
+              { target: 'custom-role-editor' as ScreenId, label: 'Maxsus Rollar', icon: 'tune' },
+              { target: 'payroll' as ScreenId, label: 'Ish Haqi (Payroll)', icon: 'payments' },
+              { target: 'staff-audit' as ScreenId, label: 'Xodim Faoliyati Auditi', icon: 'history_edu' },
               { target: 'reviews' as ScreenId, label: 'Mijozlar Sharhlari', icon: 'reviews' },
               { target: 'working-hours' as ScreenId, label: 'Ish vaqtlari', icon: 'schedule' },
               { target: 'gallery' as ScreenId, label: 'Do‘kon galereyasi', icon: 'photo_library' },
@@ -197,10 +243,43 @@ export const AppShell: React.FC<AppShellProps> = ({
               Moliya va Tahlil
             </div>
             {[
+              { target: 'store-financials' as ScreenId, label: 'Do‘kon Umumiy Moliyasi', icon: 'account_balance_wallet' },
               { target: 'global-analytics' as ScreenId, label: 'Umumiy Biznes Tahlili', icon: 'query_stats' },
               { target: 'store-analytics' as ScreenId, label: 'Filial Analitikasi', icon: 'analytics' },
-              { target: 'expenses' as ScreenId, label: 'Do‘kon Xarajatlari', icon: 'payments' },
+              { target: 'expenses' as ScreenId, label: 'Do‘kon Xarajatlari', icon: 'receipt_long' },
+              { target: 'expense-analytics' as ScreenId, label: 'Xarajatlar Analitikasi', icon: 'monitoring' },
+              { target: 'recurring-expenses' as ScreenId, label: 'Doimiy Xarajatlar', icon: 'event_repeat' },
+              { target: 'expense-categories' as ScreenId, label: 'Xarajat Kategoriyalari', icon: 'category' },
               { target: 'settlements' as ScreenId, label: 'Platforma To‘lovlari', icon: 'account_balance' },
+              { target: 'unsettled-orders' as ScreenId, label: 'Kutilayotgan Buyurtmalar', icon: 'hourglass_top' },
+            ].map((sub) => {
+              const active = screen === sub.target;
+              return (
+                <button
+                  key={sub.target}
+                  type="button"
+                  onClick={() => navigate(sub.target)}
+                  className={`w-full flex items-center gap-3 px-3.5 py-2 rounded-xl text-[13px] font-medium transition-colors cursor-pointer ${
+                    active
+                      ? 'bg-secondary-container/70 text-on-secondary-container font-semibold'
+                      : 'text-on-surface-variant dark:text-slate-400 hover:bg-surface-container-low dark:hover:bg-slate-800'
+                  }`}
+                >
+                  <span className="material-symbols-outlined text-[19px]">{sub.icon}</span>
+                  <span className="truncate">{sub.label}</span>
+                </button>
+              );
+            })}
+          </div>
+
+          <div className="pt-4 mt-3 border-t border-surface-container dark:border-slate-800">
+            <div className="px-3 mb-2 text-[11px] font-semibold uppercase tracking-wider text-outline dark:text-slate-400">
+              Aloqa va Bildirishnomalar
+            </div>
+            {[
+              { target: 'store-notifications' as ScreenId, label: 'Bildirishnoma Qoidalari', icon: 'notifications_active' },
+              { target: 'sms-dashboard' as ScreenId, label: 'SMS Xabarnomalar Jurnali', icon: 'sms' },
+              { target: 'sms-history' as ScreenId, label: 'Aloqa Tarixi', icon: 'history' },
             ].map((sub) => {
               const active = screen === sub.target;
               return (
@@ -226,21 +305,21 @@ export const AppShell: React.FC<AppShellProps> = ({
         <div className="p-3 border-t border-surface-container dark:border-slate-800">
           <button
             type="button"
-            onClick={() => navigate('profile')}
+            onClick={() => navigate('owner-profile')}
             className="w-full flex items-center gap-3 p-2.5 rounded-xl bg-surface-container-low dark:bg-slate-800 hover:bg-surface-container transition-colors text-left cursor-pointer"
           >
             <SafeImage
-              src={MERCHANT_AVATAR_URL}
-              alt="Ruslan aka"
+              src={ownerProfile.avatarUrl}
+              alt={ownerProfile.shortName || 'Profil'}
               className="w-9 h-9 rounded-full object-cover shrink-0"
               fallbackIcon="person"
             />
             <div className="min-w-0 flex-1">
               <div className="text-xs font-bold text-on-surface dark:text-white truncate">
-                Ruslan aka
+                {ownerProfile.shortName || ownerProfile.fullName || 'Foydalanuvchi'}
               </div>
               <div className="text-[11px] text-outline dark:text-slate-400 truncate">
-                +998 90 123 45 67
+                {ownerProfile.primaryPhone || ownerProfile.roleTitle}
               </div>
             </div>
             <span className="material-symbols-outlined text-[18px] text-outline">chevron_right</span>
@@ -266,12 +345,7 @@ export const AppShell: React.FC<AppShellProps> = ({
                   </span>
                 </button>
               ) : (
-                <SafeImage
-                  src={BRAND_LOGO_URL}
-                  alt="OlibKel Seller Logo"
-                  className="h-8 w-8 rounded-lg object-contain lg:hidden"
-                  fallbackIcon="storefront"
-                />
+                <BrandMark className="h-8 w-8 lg:hidden" />
               )}
 
               <div className="flex flex-col min-w-0">
@@ -295,10 +369,7 @@ export const AppShell: React.FC<AppShellProps> = ({
                   <button
                     type="button"
                     aria-label="Xabarlar"
-                    onClick={() => {
-                      setNotifOpen((o) => !o);
-                      markNotificationsRead();
-                    }}
+                    onClick={() => setNotifOpen((o) => !o)}
                     className="w-11 h-11 flex items-center justify-center text-on-surface-variant dark:text-slate-300 hover:text-on-surface hover:bg-surface-container-high dark:hover:bg-slate-800 rounded-full transition-colors relative cursor-pointer"
                   >
                     <span className="material-symbols-outlined text-[24px]">notifications</span>
@@ -314,40 +385,62 @@ export const AppShell: React.FC<AppShellProps> = ({
                         onClick={() => setNotifOpen(false)}
                       />
                       <div className="absolute right-0 mt-2 w-80 max-w-[90vw] rounded-2xl bg-surface-container-lowest dark:bg-slate-900 shadow-2xl border border-surface-container dark:border-slate-800 z-50 overflow-hidden">
-                        <div className="px-4 py-3 border-b border-surface-container dark:border-slate-800 flex items-center justify-between">
+                        <div className="px-4 py-3 border-b border-surface-container dark:border-slate-800 flex items-center justify-between gap-2">
                           <span className="text-sm font-bold text-on-surface dark:text-white">
                             Bildirishnomalar
                           </span>
-                          <button
-                            type="button"
-                            onClick={() => setNotifOpen(false)}
-                            className="text-xs font-semibold text-primary cursor-pointer"
-                          >
-                            Yopish
-                          </button>
+                          <div className="flex items-center gap-3">
+                            {unreadCount > 0 && (
+                              <button
+                                type="button"
+                                onClick={() => void markNotificationsRead()}
+                                className="text-[11px] font-semibold text-primary hover:underline cursor-pointer"
+                              >
+                                Barchasini o‘qish
+                              </button>
+                            )}
+                            <button
+                              type="button"
+                              onClick={() => setNotifOpen(false)}
+                              className="text-xs font-semibold text-outline cursor-pointer"
+                            >
+                              Yopish
+                            </button>
+                          </div>
                         </div>
                         <div className="divide-y divide-surface-container dark:divide-slate-800 max-h-80 overflow-y-auto">
-                          {notifications.map((n) => (
-                            <button
-                              key={n.id}
-                              type="button"
-                              onClick={() => {
-                                setNotifOpen(false);
-                                if (n.targetScreen) navigate(n.targetScreen);
-                              }}
-                              className="w-full text-left p-3.5 hover:bg-surface-container-low dark:hover:bg-slate-800 transition-colors cursor-pointer"
-                            >
-                              <div className="flex items-center justify-between gap-2">
-                                <span className="text-xs font-bold text-on-surface dark:text-white">
-                                  {n.title}
-                                </span>
-                                <span className="text-[11px] text-outline">{n.time}</span>
-                              </div>
-                              <p className="text-xs text-on-surface-variant dark:text-slate-400 mt-1">
-                                {n.body}
-                              </p>
-                            </button>
-                          ))}
+                          {notifications.length === 0 ? (
+                            <div className="p-6 text-center text-xs text-outline">
+                              Bildirishnomalar hozircha yo‘q
+                            </div>
+                          ) : (
+                            notifications.map((n) => (
+                              <button
+                                key={n.id}
+                                type="button"
+                                onClick={() => {
+                                  setNotifOpen(false);
+                                  if (n.unread) {
+                                    void markNotificationRead(n.id);
+                                  }
+                                  if (n.targetScreen) navigate(n.targetScreen);
+                                }}
+                                className={`w-full text-left p-3.5 hover:bg-surface-container-low dark:hover:bg-slate-800 transition-colors cursor-pointer ${
+                                  n.unread ? 'bg-primary/5 dark:bg-primary/10' : ''
+                                }`}
+                              >
+                                <div className="flex items-center justify-between gap-2">
+                                  <span className="text-xs font-bold text-on-surface dark:text-white truncate">
+                                    {n.title}
+                                  </span>
+                                  <span className="text-[11px] text-outline shrink-0">{n.time}</span>
+                                </div>
+                                <p className="text-xs text-on-surface-variant dark:text-slate-400 mt-1 line-clamp-2">
+                                  {n.body}
+                                </p>
+                              </button>
+                            ))
+                          )}
                         </div>
                       </div>
                     </>
@@ -362,8 +455,8 @@ export const AppShell: React.FC<AppShellProps> = ({
                 className="w-10 h-10 flex items-center justify-center rounded-full hover:bg-surface-container-high dark:hover:bg-slate-800 transition-colors cursor-pointer"
               >
                 <SafeImage
-                  src={MERCHANT_AVATAR_URL}
-                  alt="Profile"
+                  src={ownerProfile.avatarUrl}
+                  alt={ownerProfile.shortName || 'Profil'}
                   className="w-8 h-8 rounded-full object-cover ring-2 ring-primary/20"
                   fallbackIcon="person"
                 />
@@ -378,7 +471,7 @@ export const AppShell: React.FC<AppShellProps> = ({
             mode === 'tab' ? 'pb-24 lg:pb-10' : 'pb-28'
           }`}
         >
-          {children}
+          {loading ? <ScreenSkeleton variant={skeletonVariant} /> : children}
         </main>
 
         {/* Mobile Bottom Tab Bar (hidden on lg+) */}

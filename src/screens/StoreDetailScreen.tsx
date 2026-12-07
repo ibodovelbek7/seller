@@ -9,6 +9,7 @@ export const StoreDetailScreen: React.FC = () => {
     stores,
     products,
     orders,
+    warehouseItems,
     posShiftOpen,
     selectedStoreId,
     navigate,
@@ -18,6 +19,8 @@ export const StoreDetailScreen: React.FC = () => {
 
   const store = stores.find((s) => s.id === selectedStoreId) || stores[0];
   const storeProducts = products.filter((p) => p.storeId === store.id);
+  const storeWarehouseItems = warehouseItems.filter((w) => w.storeId === store.id);
+  const warehouseLowCount = storeWarehouseItems.filter((w) => w.quantity <= w.minQuantity).length;
   const storeOrders = orders.filter((o) => o.storeId === store.id);
   const pendingCount = storeOrders.filter((o) => o.status === 'pending').length;
   const outOfStockCount = storeProducts.filter((p) => p.stock === 0).length;
@@ -253,6 +256,24 @@ export const StoreDetailScreen: React.FC = () => {
             </button>
             <button
               type="button"
+              onClick={() => navigate('store-financials', { storeId: store.id })}
+              className="py-2 px-3 rounded-lg bg-surface-container dark:bg-slate-800/60 text-on-surface dark:text-slate-200 text-xs font-medium shrink-0 flex items-center gap-1.5 hover:bg-surface-container-lowest transition-colors cursor-pointer"
+            >
+              <span className="material-symbols-outlined text-[16px] text-primary">
+                account_balance_wallet
+              </span>
+              <span>Umumiy Moliya</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => navigate('sms-dashboard', { storeId: store.id })}
+              className="py-2 px-3 rounded-lg bg-surface-container dark:bg-slate-800/60 text-on-surface dark:text-slate-200 text-xs font-medium shrink-0 flex items-center gap-1.5 hover:bg-surface-container-lowest transition-colors cursor-pointer"
+            >
+              <span className="material-symbols-outlined text-[16px] text-tertiary">sms</span>
+              <span>SMS &amp; Aloqa</span>
+            </button>
+            <button
+              type="button"
               onClick={() => navigate('store-analytics', { storeId: store.id })}
               className="py-2 px-3 rounded-lg bg-surface-container dark:bg-slate-800/60 text-on-surface-variant dark:text-slate-300 text-xs font-medium shrink-0 flex items-center gap-1.5 hover:bg-surface-container-lowest transition-colors cursor-pointer"
             >
@@ -270,6 +291,19 @@ export const StoreDetailScreen: React.FC = () => {
               <span>Mahsulotlar</span>
               <span className="px-1.5 py-0.5 rounded-full bg-surface-container-highest text-on-surface-variant text-[10px]">
                 {storeProducts.length || 64}
+              </span>
+            </button>
+            <button
+              type="button"
+              onClick={() => navigate('warehouse', { storeId: store.id })}
+              className="py-2 px-3 rounded-lg bg-surface-container dark:bg-slate-800/60 text-on-surface-variant dark:text-slate-300 text-xs font-medium shrink-0 flex items-center gap-1.5 hover:bg-surface-container-lowest transition-colors cursor-pointer"
+            >
+              <span className="material-symbols-outlined text-[16px] text-primary">
+                warehouse
+              </span>
+              <span>Ombor</span>
+              <span className="px-1.5 py-0.5 rounded-full bg-secondary-container text-on-secondary-container text-[10px] font-semibold">
+                {storeWarehouseItems.length}
               </span>
             </button>
             <button
@@ -555,14 +589,108 @@ export const StoreDetailScreen: React.FC = () => {
               <div className="mt-3">
                 <div className="flex items-center justify-between">
                   <h4 className="text-sm font-semibold text-on-surface dark:text-white">
-                    Do‘kon Ombori
+                    Mahsulotlar Katalogi
                   </h4>
                   <span className="material-symbols-outlined text-[16px] text-outline">
                     chevron_right
                   </span>
                 </div>
                 <p className="text-xs text-on-surface-variant dark:text-slate-400 mt-0.5 leading-snug">
-                  Tovar qoldiqlari, narxlar va yetishmayotgan tovarlar
+                  Sotuvdagi taomlar, narxlar va qoldiq nazorati
+                </p>
+              </div>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => navigate('warehouse', { storeId: store.id })}
+              className="text-left bg-surface-container-lowest dark:bg-slate-900 p-3.5 rounded-xl shadow-xs border border-surface-container dark:border-slate-800 flex flex-col justify-between active:scale-[0.98] transition-all cursor-pointer"
+            >
+              <div className="flex items-start justify-between gap-2">
+                <span className="w-9 h-9 rounded-lg bg-secondary-container flex items-center justify-center text-primary">
+                  <span className="material-symbols-outlined text-[20px]">warehouse</span>
+                </span>
+                <span
+                  className={`text-[11px] px-1.5 py-0.5 rounded-md font-semibold ${
+                    warehouseLowCount > 0
+                      ? 'bg-error-container text-on-error-container'
+                      : 'bg-secondary-container/60 text-primary'
+                  }`}
+                >
+                  {warehouseLowCount > 0
+                    ? `${warehouseLowCount} ta kam`
+                    : `${storeWarehouseItems.length} xil`}
+                </span>
+              </div>
+              <div className="mt-3">
+                <div className="flex items-center justify-between">
+                  <h4 className="text-sm font-semibold text-on-surface dark:text-white">
+                    Ombor va Nakladnoylar
+                  </h4>
+                  <span className="material-symbols-outlined text-[16px] text-outline">
+                    chevron_right
+                  </span>
+                </div>
+                <p className="text-xs text-on-surface-variant dark:text-slate-400 mt-0.5 leading-snug">
+                  Xomashyo kirimi, nakladnoylar va ta&apos;minotchilar qarzi
+                </p>
+              </div>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => navigate('store-financials', { storeId: store.id })}
+              className="text-left bg-surface-container-lowest dark:bg-slate-900 p-3.5 rounded-xl shadow-xs border border-surface-container dark:border-slate-800 flex flex-col justify-between active:scale-[0.98] transition-all cursor-pointer"
+            >
+              <div className="flex items-start justify-between gap-2">
+                <span className="w-9 h-9 rounded-lg bg-secondary-container flex items-center justify-center text-primary">
+                  <span className="material-symbols-outlined text-[20px]">
+                    account_balance_wallet
+                  </span>
+                </span>
+                <span className="text-[11px] px-1.5 py-0.5 rounded-md bg-secondary-container/60 text-primary font-semibold">
+                  P&amp;L
+                </span>
+              </div>
+              <div className="mt-3">
+                <div className="flex items-center justify-between">
+                  <h4 className="text-sm font-semibold text-on-surface dark:text-white">
+                    Umumiy Moliya
+                  </h4>
+                  <span className="material-symbols-outlined text-[16px] text-outline">
+                    chevron_right
+                  </span>
+                </div>
+                <p className="text-xs text-on-surface-variant dark:text-slate-400 mt-0.5 leading-snug">
+                  Sof foyda, kassa holati, POS va onlayn balans
+                </p>
+              </div>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => navigate('sms-dashboard', { storeId: store.id })}
+              className="text-left bg-surface-container-lowest dark:bg-slate-900 p-3.5 rounded-xl shadow-xs border border-surface-container dark:border-slate-800 flex flex-col justify-between active:scale-[0.98] transition-all cursor-pointer"
+            >
+              <div className="flex items-start justify-between gap-2">
+                <span className="w-9 h-9 rounded-lg bg-surface-container-high dark:bg-slate-800 flex items-center justify-center text-tertiary">
+                  <span className="material-symbols-outlined text-[20px]">sms</span>
+                </span>
+                <span className="text-[11px] px-1.5 py-0.5 rounded-md bg-tertiary-fixed/70 text-tertiary font-semibold">
+                  Eskiz.uz
+                </span>
+              </div>
+              <div className="mt-3">
+                <div className="flex items-center justify-between">
+                  <h4 className="text-sm font-semibold text-on-surface dark:text-white">
+                    SMS &amp; Aloqa Tizimi
+                  </h4>
+                  <span className="material-symbols-outlined text-[16px] text-outline">
+                    chevron_right
+                  </span>
+                </div>
+                <p className="text-xs text-on-surface-variant dark:text-slate-400 mt-0.5 leading-snug">
+                  SMS sarfi, shablonlar, aloqa tarixi va balans
                 </p>
               </div>
             </button>
@@ -570,29 +698,85 @@ export const StoreDetailScreen: React.FC = () => {
             <button
               type="button"
               onClick={() => navigate('staff', { storeId: store.id })}
-              className="col-span-2 lg:col-span-3 text-left bg-surface-container-lowest dark:bg-slate-900 p-3.5 rounded-xl shadow-xs border border-surface-container dark:border-slate-800 flex items-center justify-between active:scale-[0.98] transition-all cursor-pointer"
+              className="text-left bg-surface-container-lowest dark:bg-slate-900 p-3.5 rounded-xl shadow-xs border border-surface-container dark:border-slate-800 flex flex-col justify-between active:scale-[0.98] transition-all cursor-pointer"
             >
-              <div className="flex items-center gap-3">
-                <span className="w-9 h-9 rounded-lg bg-secondary-container flex items-center justify-center text-primary shrink-0">
+              <div className="flex items-start justify-between gap-2">
+                <span className="w-9 h-9 rounded-lg bg-secondary-container flex items-center justify-center text-primary">
                   <span className="material-symbols-outlined text-[20px]">group</span>
                 </span>
-                <div>
-                  <div className="flex items-center gap-2">
-                    <h4 className="text-sm font-semibold text-on-surface dark:text-white">
-                      Filial Xodimlari
-                    </h4>
-                    <span className="text-[11px] px-1.5 py-0.5 rounded-md bg-surface-container dark:bg-slate-800 text-on-surface-variant font-medium">
-                      {store.staffCount} nafar
-                    </span>
-                  </div>
-                  <p className="text-xs text-on-surface-variant dark:text-slate-400 mt-0.5 leading-snug">
-                    Ushbu do‘konga biriktirilgan kassir va xodimlar ro‘yxati
-                  </p>
-                </div>
+                <span className="text-[11px] px-1.5 py-0.5 rounded-md bg-surface-container dark:bg-slate-800 text-on-surface-variant font-medium">
+                  {store.staffCount} nafar
+                </span>
               </div>
-              <span className="material-symbols-outlined text-[16px] text-outline shrink-0">
-                chevron_right
-              </span>
+              <div className="mt-3">
+                <div className="flex items-center justify-between">
+                  <h4 className="text-sm font-semibold text-on-surface dark:text-white">
+                    Filial Xodimlari
+                  </h4>
+                  <span className="material-symbols-outlined text-[16px] text-outline">
+                    chevron_right
+                  </span>
+                </div>
+                <p className="text-xs text-on-surface-variant dark:text-slate-400 mt-0.5 leading-snug">
+                  Kassir va xodimlar ro‘yxati
+                </p>
+              </div>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => navigate('payroll', { storeId: store.id })}
+              className="text-left bg-surface-container-lowest dark:bg-slate-900 p-3.5 rounded-xl shadow-xs border border-surface-container dark:border-slate-800 flex flex-col justify-between active:scale-[0.98] transition-all cursor-pointer"
+            >
+              <div className="flex items-start justify-between gap-2">
+                <span className="w-9 h-9 rounded-lg bg-secondary-container flex items-center justify-center text-primary">
+                  <span className="material-symbols-outlined text-[20px]">payments</span>
+                </span>
+                <span className="text-[11px] px-1.5 py-0.5 rounded-md bg-secondary-container/70 text-primary font-semibold">
+                  Payroll
+                </span>
+              </div>
+              <div className="mt-3">
+                <div className="flex items-center justify-between">
+                  <h4 className="text-sm font-semibold text-on-surface dark:text-white">
+                    Ish Haqi &amp; Vakolatlar
+                  </h4>
+                  <span className="material-symbols-outlined text-[16px] text-outline">
+                    chevron_right
+                  </span>
+                </div>
+                <p className="text-xs text-on-surface-variant dark:text-slate-400 mt-0.5 leading-snug">
+                  Oylik maosh vedomosti, avans va xodimlar auditi
+                </p>
+              </div>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => navigate('store-notifications', { storeId: store.id })}
+              className="text-left bg-surface-container-lowest dark:bg-slate-900 p-3.5 rounded-xl shadow-xs border border-surface-container dark:border-slate-800 flex flex-col justify-between active:scale-[0.98] transition-all cursor-pointer"
+            >
+              <div className="flex items-start justify-between gap-2">
+                <span className="w-9 h-9 rounded-lg bg-sky-500/10 flex items-center justify-center text-sky-600 dark:text-sky-400">
+                  <span className="material-symbols-outlined text-[20px]">notifications_active</span>
+                </span>
+                <span className="text-[11px] px-1.5 py-0.5 rounded-md bg-sky-500/10 text-sky-700 dark:text-sky-300 font-semibold">
+                  Bot &amp; Push
+                </span>
+              </div>
+              <div className="mt-3">
+                <div className="flex items-center justify-between">
+                  <h4 className="text-sm font-semibold text-on-surface dark:text-white">
+                    Bildirishnomalar &amp; Bot
+                  </h4>
+                  <span className="material-symbols-outlined text-[16px] text-outline">
+                    chevron_right
+                  </span>
+                </div>
+                <p className="text-xs text-on-surface-variant dark:text-slate-400 mt-0.5 leading-snug">
+                  Kanallar, tinch soatlar va Telegram bot ulanishi
+                </p>
+              </div>
             </button>
           </div>
         </div>

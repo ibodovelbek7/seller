@@ -1,0 +1,330 @@
+import { apiEnvelope, generateIdempotencyKey } from './apiClient';
+
+export interface StaffListItemDto {
+  staff_id: number | null;
+  invitation_id?: number | null;
+  user_id: number | null;
+  full_name: string;
+  phone: string;
+  avatar_url: string | null;
+  role: { id: number | null; name: string };
+  status: 'active' | 'suspended' | 'invited' | string;
+  invitation_status?: string | null;
+  salary_type: 'fixed' | 'percent' | 'fixed_plus_percent' | null;
+  joined_at: string | null;
+  permissions: string[];
+}
+
+export interface StaffListResponseDto {
+  summary: {
+    total_staff: number;
+    registered_count: number;
+    active_count: number;
+    pending_invitations: number;
+  };
+  items: StaffListItemDto[];
+  pagination: {
+    page: number;
+    limit: number;
+    total: number;
+  };
+}
+
+export interface StaffInvitationDto {
+  invitation_id: number;
+  store_id: number;
+  store_name?: string;
+  user_id: number;
+  phone: string;
+  full_name: string;
+  role_id: number;
+  role_name?: string;
+  note: string | null;
+  status:
+    | 'pending_employee_acceptance'
+    | 'pending_owner_approval'
+    | 'approved'
+    | 'rejected'
+    | 'declined'
+    | 'cancelled'
+    | 'expired'
+    | string;
+  staff_id?: number | null;
+  expires_at: string;
+  created_at: string;
+}
+
+export interface StaffKpiDto {
+  total_sales_month: number;
+  eligible_sales_amount: number;
+  pos_sales_amount: number;
+  online_orders_amount: number;
+  orders_processed: number;
+  pos_sales_count: number;
+  avg_check: number;
+  unattributed_pos_count: number;
+  unattributed_online_orders_count: number;
+  attribution_complete: boolean;
+}
+
+export interface StaffDetailDto extends StaffListItemDto {
+  kpi: StaffKpiDto | null;
+  salary_summary: {
+    accrued_this_month: number;
+    paid_this_month: number;
+    remaining_balance: number;
+  } | null;
+}
+
+export interface RoleDto {
+  id: number;
+  name: string;
+  is_system: boolean;
+  staff_count: number;
+  permissions: string[];
+}
+
+export interface RolesListResponseDto {
+  roles: RoleDto[];
+  all_permissions: Array<{
+    group: string;
+    keys: string[];
+  }>;
+}
+
+export interface SalaryConfigDto {
+  salary_type: 'fixed' | 'percent' | 'fixed_plus_percent';
+  fixed_amount: number;
+  sales_percent: number;
+  payment_day: number;
+  include_online_orders: boolean;
+  effective_from: string;
+}
+
+export interface PayrollDashboardDto {
+  month: string;
+  total_accrued: number;
+  total_paid: number;
+  total_remaining: number;
+  currency: string;
+  staff_payroll: Array<{
+    staff_id: number;
+    full_name: string;
+    fixed_part: number;
+    bonus_part: number;
+    accrued_amount: number;
+    salary_configured: boolean;
+    salary_config_id: number | null;
+    paid_amount: number;
+    remaining_amount: number;
+    is_locked: boolean;
+    kpi: StaffKpiDto;
+  }>;
+}
+
+export interface StaffActivityLogsResponseDto {
+  items: Array<{
+    log_id: number;
+    action: string;
+    title: string;
+    amount: number | null;
+    ip_address: string | null;
+    created_at: string;
+  }>;
+  pagination: {
+    page: number;
+    limit: number;
+    total: number;
+  };
+}
+
+export const staffApi = {
+  getStaffList(
+    storeId: number | string,
+    params?: {
+      status?: 'all' | 'active' | 'invited' | 'suspended';
+      role_id?: number;
+      search?: string;
+      page?: number;
+      limit?: number;
+    }
+  ): Promise<StaffListResponseDto> {
+    return apiEnvelope<StaffListResponseDto>(`/api/v1/stores/${storeId}/staff`, {
+      query: params,
+    });
+  },
+
+  getStoreInvitations(storeId: number | string): Promise<{ items: StaffInvitationDto[] }> {
+    return apiEnvelope<{ items: StaffInvitationDto[] }>(
+      `/api/v1/stores/${storeId}/staff/invitations`
+    );
+  },
+
+  createInvitation(
+    storeId: number | string,
+    payload: {
+      phone: string;
+      full_name: string;
+      role_id: number;
+      note?: string | null;
+    }
+  ): Promise<StaffInvitationDto> {
+    return apiEnvelope<StaffInvitationDto>(`/api/v1/stores/${storeId}/staff/invitations`, {
+      method: 'POST',
+      body: payload,
+    });
+  },
+
+  getMyInvitations(): Promise<{ items: StaffInvitationDto[] }> {
+    return apiEnvelope<{ items: StaffInvitationDto[] }>('/api/v1/staff/invitations');
+  },
+
+  respondToInvitation(
+    invitationId: number,
+    action: 'accept' | 'decline'
+  ): Promise<StaffInvitationDto> {
+    return apiEnvelope<StaffInvitationDto>(`/api/v1/staff/invitations/${invitationId}/respond`, {
+      method: 'POST',
+      body: { action },
+    });
+  },
+
+  approveInvitation(
+    storeId: number | string,
+    invitationId: number,
+    approved: boolean
+  ): Promise<StaffInvitationDto> {
+    return apiEnvelope<StaffInvitationDto>(
+      `/api/v1/stores/${storeId}/staff/invitations/${invitationId}/approve`,
+      {
+        method: 'POST',
+        body: { approved },
+      }
+    );
+  },
+
+  cancelInvitation(
+    storeId: number | string,
+    invitationId: number
+  ): Promise<{ invitation_id: number; status: string }> {
+    return apiEnvelope(`/api/v1/stores/${storeId}/staff/invitations/${invitationId}`, {
+      method: 'DELETE',
+    });
+  },
+
+  getStaffDetail(storeId: number | string, staffId: number): Promise<StaffDetailDto> {
+    return apiEnvelope<StaffDetailDto>(`/api/v1/stores/${storeId}/staff/${staffId}`);
+  },
+
+  updateStaffMember(
+    storeId: number | string,
+    staffId: number,
+    payload: { role_id?: number; status?: 'active' | 'suspended' }
+  ): Promise<StaffListItemDto> {
+    return apiEnvelope<StaffListItemDto>(`/api/v1/stores/${storeId}/staff/${staffId}`, {
+      method: 'PATCH',
+      body: payload,
+    });
+  },
+
+  getRoles(storeId: number | string): Promise<RolesListResponseDto> {
+    return apiEnvelope<RolesListResponseDto>(`/api/v1/stores/${storeId}/roles`);
+  },
+
+  createRole(
+    storeId: number | string,
+    payload: { name: string; permissions: string[] }
+  ): Promise<RoleDto> {
+    return apiEnvelope<RoleDto>(`/api/v1/stores/${storeId}/roles`, {
+      method: 'POST',
+      body: payload,
+    });
+  },
+
+  updateRole(
+    storeId: number | string,
+    roleId: number,
+    payload: { name: string; permissions: string[] }
+  ): Promise<RoleDto> {
+    return apiEnvelope<RoleDto>(`/api/v1/stores/${storeId}/roles/${roleId}`, {
+      method: 'PUT',
+      body: payload,
+    });
+  },
+
+  deleteRole(storeId: number | string, roleId: number): Promise<{ deleted: boolean }> {
+    return apiEnvelope<{ deleted: boolean }>(`/api/v1/stores/${storeId}/roles/${roleId}`, {
+      method: 'DELETE',
+    });
+  },
+
+  getSalaryConfig(storeId: number | string, staffId: number): Promise<SalaryConfigDto | null> {
+    return apiEnvelope<SalaryConfigDto | null>(
+      `/api/v1/stores/${storeId}/staff/${staffId}/salary-config`
+    );
+  },
+
+  updateSalaryConfig(
+    storeId: number | string,
+    staffId: number,
+    payload: {
+      salary_type: 'fixed' | 'percent' | 'fixed_plus_percent';
+      fixed_amount: number;
+      sales_percent: number;
+      payment_day: number;
+      include_online_orders?: boolean;
+      effective_from?: string;
+    }
+  ): Promise<{ updated: boolean; effective_from: string }> {
+    return apiEnvelope(`/api/v1/stores/${storeId}/staff/${staffId}/salary-config`, {
+      method: 'PUT',
+      body: payload,
+    });
+  },
+
+  getPayroll(storeId: number | string, month: string): Promise<PayrollDashboardDto> {
+    return apiEnvelope<PayrollDashboardDto>(`/api/v1/stores/${storeId}/payroll`, {
+      query: { month },
+    });
+  },
+
+  payPayroll(
+    storeId: number | string,
+    payload: {
+      staff_id: number;
+      amount: number;
+      payment_method: 'cash' | 'card' | 'bank_transfer';
+      period: string;
+      note?: string | null;
+    },
+    idempotencyKey = generateIdempotencyKey()
+  ): Promise<{
+    payment_id: number;
+    remaining_balance: number;
+    paid_at: string;
+    expense_id: number;
+  }> {
+    return apiEnvelope(`/api/v1/stores/${storeId}/payroll/pay`, {
+      method: 'POST',
+      idempotencyKey,
+      body: payload,
+    });
+  },
+
+  getActivityLogs(
+    storeId: number | string,
+    staffId: number,
+    params?: {
+      action_type?: 'all' | 'pos' | 'warehouse' | 'order' | 'settings';
+      from_date?: string;
+      to_date?: string;
+      page?: number;
+      limit?: number;
+    }
+  ): Promise<StaffActivityLogsResponseDto> {
+    return apiEnvelope<StaffActivityLogsResponseDto>(
+      `/api/v1/stores/${storeId}/staff/${staffId}/activity-logs`,
+      { query: params }
+    );
+  },
+};

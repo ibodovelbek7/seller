@@ -2,7 +2,7 @@ import React from 'react';
 import { AppShell } from '../components/AppShell';
 import { SafeImage } from '../components/SafeImage';
 import { useApp } from '../context/AppContext';
-import { MERCHANT_AVATAR_URL, formatSum } from '../data/seedData';
+import { formatSum } from '../data/seedData';
 import { Language } from '../types';
 
 export const ProfileScreen: React.FC = () => {
@@ -10,6 +10,8 @@ export const ProfileScreen: React.FC = () => {
     stores,
     products,
     orders,
+    ownerProfile,
+    smsBillingSettings,
     language,
     setLanguage,
     darkMode,
@@ -29,36 +31,48 @@ export const ProfileScreen: React.FC = () => {
         <section className="bg-surface-container-lowest dark:bg-slate-900 rounded-2xl p-5 shadow-sm flex flex-col sm:flex-row sm:items-center justify-between gap-4 border border-surface-container/60 dark:border-slate-800">
           <div className="flex items-center gap-4">
             <SafeImage
-              src={MERCHANT_AVATAR_URL}
-              alt="Ruslan aka"
+              src={ownerProfile.avatarUrl}
+              alt={ownerProfile.shortName}
               className="w-16 h-16 rounded-2xl object-cover ring-2 ring-primary/20 shrink-0"
               fallbackIcon="person"
             />
             <div>
-              <div className="flex items-center gap-2">
-                <h2 className="text-lg font-bold text-on-surface dark:text-white">Ruslan aka</h2>
+              <div className="flex items-center gap-2 flex-wrap">
+                <h2 className="text-lg font-bold text-on-surface dark:text-white">
+                  {ownerProfile.shortName}
+                </h2>
                 <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-secondary-container text-on-secondary-container text-[11px] font-bold">
                   <span className="material-symbols-outlined text-[13px]">verified</span>
-                  Hamkor
+                  OneID Tasdiqlangan
                 </span>
               </div>
               <p className="text-sm text-on-surface-variant dark:text-slate-400 mt-0.5">
-                +998 90 123 45 67
+                {ownerProfile.primaryPhone}
               </p>
               <p className="text-xs text-outline mt-0.5">
-                ID: OK-PARTNER-1042 · Toshkent, O‘zbekiston
+                {ownerProfile.legalEntityName} · STIR: {ownerProfile.inn}
               </p>
             </div>
           </div>
 
-          <button
-            type="button"
-            onClick={() => navigate('stores')}
-            className="px-4 py-2.5 rounded-xl bg-surface-container-low dark:bg-slate-800 hover:bg-surface-container text-primary dark:text-emerald-400 text-xs font-bold flex items-center justify-center gap-1.5 cursor-pointer"
-          >
-            <span className="material-symbols-outlined text-[18px]">storefront</span>
-            <span>{stores.length} ta do‘konni ko‘rish</span>
-          </button>
+          <div className="flex flex-col sm:items-end gap-2">
+            <button
+              type="button"
+              onClick={() => navigate('owner-profile')}
+              className="px-4 py-2.5 rounded-xl bg-primary hover:bg-primary-container text-on-primary text-xs font-bold flex items-center justify-center gap-1.5 cursor-pointer"
+            >
+              <span className="material-symbols-outlined text-[18px]">badge</span>
+              <span>Shaxsiy va Yuridik Ma’lumotlar</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => navigate('stores')}
+              className="px-4 py-2 rounded-xl bg-surface-container-low dark:bg-slate-800 hover:bg-surface-container text-primary dark:text-emerald-400 text-xs font-bold flex items-center justify-center gap-1.5 cursor-pointer"
+            >
+              <span className="material-symbols-outlined text-[17px]">storefront</span>
+              <span>{stores.length} ta do‘konni ko‘rish</span>
+            </button>
+          </div>
         </section>
 
         {/* Cross-Store Summary Stats */}
@@ -83,7 +97,7 @@ export const ProfileScreen: React.FC = () => {
           </div>
         </section>
 
-        {/* Revenue Snapshot */}
+        {/* Revenue Snapshot & Business Modules */}
         <section className="bg-gradient-to-br from-primary to-primary-container text-on-primary rounded-2xl p-5 shadow-md flex items-center justify-between gap-4">
           <div>
             <div className="text-xs text-white/80 font-medium">Bugungi umumiy tushum</div>
@@ -93,10 +107,90 @@ export const ProfileScreen: React.FC = () => {
           </div>
           <button
             type="button"
-            onClick={() => navigate('dashboard')}
+            onClick={() => navigate('store-financials')}
             className="px-4 py-2 rounded-xl bg-white/20 hover:bg-white/30 text-white text-xs font-bold backdrop-blur-sm cursor-pointer"
           >
-            Hisobotlar
+            Umumiy moliya
+          </button>
+        </section>
+
+        <section className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+          <button
+            type="button"
+            onClick={() => navigate('settlements')}
+            className="text-left bg-surface-container-lowest dark:bg-slate-900 rounded-2xl p-4 border border-surface-container dark:border-slate-800 shadow-xs flex items-center justify-between gap-3 hover:shadow-md transition-shadow cursor-pointer"
+          >
+            <div className="flex items-center gap-3">
+              <span className="w-10 h-10 rounded-xl bg-primary/10 text-primary flex items-center justify-center shrink-0">
+                <span className="material-symbols-outlined text-[21px]">account_balance</span>
+              </span>
+              <div>
+                <div className="text-sm font-bold text-on-surface dark:text-white">
+                  Platforma Hisob-kitoblari
+                </div>
+                <div className="text-xs text-outline">To‘lovlar, bank rekvizitlari</div>
+              </div>
+            </div>
+            <span className="material-symbols-outlined text-outline text-[19px]">chevron_right</span>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => navigate('sms-dashboard')}
+            className="text-left bg-surface-container-lowest dark:bg-slate-900 rounded-2xl p-4 border border-surface-container dark:border-slate-800 shadow-xs flex items-center justify-between gap-3 hover:shadow-md transition-shadow cursor-pointer"
+          >
+            <div className="flex items-center gap-3">
+              <span className="w-10 h-10 rounded-xl bg-tertiary/10 text-tertiary flex items-center justify-center shrink-0">
+                <span className="material-symbols-outlined text-[21px]">sms</span>
+              </span>
+              <div>
+                <div className="text-sm font-bold text-on-surface dark:text-white">
+                  SMS &amp; Aloqa Tahlili
+                </div>
+                <div className="text-xs text-outline tabular-nums">
+                  Balans: {formatSum(smsBillingSettings.balance)} so‘m
+                </div>
+              </div>
+            </div>
+            <span className="material-symbols-outlined text-outline text-[19px]">chevron_right</span>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => navigate('store-notifications')}
+            className="text-left bg-surface-container-lowest dark:bg-slate-900 rounded-2xl p-4 border border-surface-container dark:border-slate-800 shadow-xs flex items-center justify-between gap-3 hover:shadow-md transition-shadow cursor-pointer"
+          >
+            <div className="flex items-center gap-3">
+              <span className="w-10 h-10 rounded-xl bg-primary/10 text-primary flex items-center justify-center shrink-0">
+                <span className="material-symbols-outlined text-[21px]">notifications_active</span>
+              </span>
+              <div>
+                <div className="text-sm font-bold text-on-surface dark:text-white">
+                  Bildirishnoma Qoidalari
+                </div>
+                <div className="text-xs text-outline">Push, SMS va tinch soatlar</div>
+              </div>
+            </div>
+            <span className="material-symbols-outlined text-outline text-[19px]">chevron_right</span>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => navigate('telegram-bot')}
+            className="text-left bg-surface-container-lowest dark:bg-slate-900 rounded-2xl p-4 border border-surface-container dark:border-slate-800 shadow-xs flex items-center justify-between gap-3 hover:shadow-md transition-shadow cursor-pointer"
+          >
+            <div className="flex items-center gap-3">
+              <span className="w-10 h-10 rounded-xl bg-sky-500/10 text-sky-600 dark:text-sky-400 flex items-center justify-center shrink-0">
+                <span className="material-symbols-outlined text-[21px]">smart_toy</span>
+              </span>
+              <div>
+                <div className="text-sm font-bold text-on-surface dark:text-white">
+                  Telegram Bot Ulanishi
+                </div>
+                <div className="text-xs text-outline">@OlibKelSellerBot</div>
+              </div>
+            </div>
+            <span className="material-symbols-outlined text-outline text-[19px]">chevron_right</span>
           </button>
         </section>
 

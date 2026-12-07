@@ -322,18 +322,29 @@ export const ProductsScreen: React.FC = () => {
             </div>
           </div>
 
-          <button
-            type="button"
-            onClick={handleToggleAudit}
-            className={`px-3 py-1.5 rounded-xl text-xs font-semibold shadow-sm active:scale-95 transition-all flex items-center gap-1 cursor-pointer ${
-              auditMode
-                ? 'bg-primary text-on-primary'
-                : 'bg-surface-container-lowest dark:bg-slate-800 text-primary dark:text-emerald-400 hover:bg-white'
-            }`}
-          >
-            <span className="material-symbols-outlined text-[16px]">sync_alt</span>
-            <span>{auditMode ? 'Taftish faol' : 'Taftish'}</span>
-          </button>
+          <div className="flex items-center gap-2">
+            <button
+              type="button"
+              onClick={() => navigate('warehouse', { storeId: currentStore.id })}
+              className="px-3 py-1.5 rounded-xl text-xs font-semibold shadow-sm active:scale-95 transition-all flex items-center gap-1 cursor-pointer bg-secondary-container/70 text-on-secondary-container hover:bg-secondary-container"
+            >
+              <span className="material-symbols-outlined text-[16px]">warehouse</span>
+              <span>Ombor</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={handleToggleAudit}
+              className={`px-3 py-1.5 rounded-xl text-xs font-semibold shadow-sm active:scale-95 transition-all flex items-center gap-1 cursor-pointer ${
+                auditMode
+                  ? 'bg-primary text-on-primary'
+                  : 'bg-surface-container-lowest dark:bg-slate-800 text-primary dark:text-emerald-400 hover:bg-white'
+              }`}
+            >
+              <span className="material-symbols-outlined text-[16px]">sync_alt</span>
+              <span>{auditMode ? 'Taftish faol' : 'Taftish'}</span>
+            </button>
+          </div>
         </div>
 
         {/* Audit Mode Helper Strip */}

@@ -1,0 +1,345 @@
+import React, { useEffect, useMemo, useState } from 'react';
+import { AppShell } from '../components/AppShell';
+import { useApp } from '../context/AppContext';
+import { formatSum } from '../data/seedData';
+
+type PaymentMethodType = 'Naqd' | 'Karta' | 'Hisob raqam';
+
+export const SalaryPaymentScreen: React.FC = () => {
+  const {
+    stores,
+    selectedStoreId,
+    payrollRecords,
+    selectedPayrollId,
+    recordSalaryPayment,
+    goBack,
+    navigate,
+    showToast,
+  } = useApp();
+
+  const store = stores.find((s) => s.id === selectedStoreId) || stores[0];
+
+  const candidateRecords = useMemo(
+    () =>
+      payrollRecords.filter(
+        (r) => r.storeId === store.id && r.status !== 'paid' && !r.isNewHire
+      ),
+    [payrollRecords, store.id]
+  );
+
+  const record =
+    payrollRecords.find((r) => r.id === selectedPayrollId) ||
+    candidateRecords[0] ||
+    payrollRecords.find((r) => r.storeId === store.id) ||
+    payrollRecords[0];
+
+  const remaining = record ? Math.max(0, record.baseSalary - record.paidAmount) : 0;
+
+  const [amountInput, setAmountInput] = useState<string>(remaining > 0 ? String(remaining) : '1000000');
+  const [method, setMethod] = useState<PaymentMethodType>('Naqd');
+  const [dateLabel, setDateLabel] = useState<string>('28 Fev, 2025');
+  const [voucherNumber, setVoucherNumber] = useState<string>(
+    `#PAY-2025-${String(Math.floor(85 + Math.random() * 900)).padStart(3, '0')}`
+  );
+  const [note, setNote] = useState<string>(
+    record ? `${record.periodLabel} yakuniy maosh qoldig‘i` : 'Oylik ish haqi to‘lovi'
+  );
+  const [attachedFile, setAttachedFile] = useState<string>('Chiqim_Order_PAY089_imzo.jpg');
+
+  useEffect(() => {
+    if (!record) return;
+    const rem = Math.max(0, record.baseSalary - record.paidAmount);
+    setAmountInput(rem > 0 ? String(rem) : String(record.baseSalary));
+    setNote(`${record.periodLabel} oylik ish haqi to‘lovi`);
+  }, [record?.id]);
+
+  if (!record) return null;
+
+  const numericAmount = Number(amountInput.replace(/\D/g, '')) || 0;
+  const initials = record.staffName
+    .split(' ')
+    .map((w) => w[0])
+    .join('')
+    .slice(0, 2);
+
+  const handleConfirm = (e: React.FormEvent) => {
+    e.preventDefault();
+    if (numericAmount <= 0) {
+      showToast('To‘lov summasini kiriting', 'error');
+      return;
+    }
+    const ok = recordSalaryPayment({
+      payrollId: record.id,
+      amount: numericAmount,
+      method,
+      dateLabel,
+      voucherNumber,
+      note,
+      receiptFileName: attachedFile || undefined,
+    });
+    if (ok) {
+      goBack();
+    }
+  };
+
+  return (
+    <AppShell
+      mode="stack"
+      title="Ish Haqini To‘lash"
+      headerBadge={
+        <span className="px-2.5 py-0.5 rounded-full bg-secondary-container text-on-secondary-container text-[11px] font-semibold">
+          {record.periodLabel}
+        </span>
+      }
+    >
+      <form onSubmit={handleConfirm} className="flex flex-col gap-4 pb-24 max-w-3xl mx-auto">
+        {/* Select Employee Switcher if multiple unpaid */}
+        {candidateRecords.length > 1 && (
+          <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar">
+            {candidateRecords.map((cand) => {
+              const active = cand.id === record.id;
+              return (
+                <button
+                  key={cand.id}
+                  type="button"
+                  onClick={() => navigate('salary-payment', { payrollId: cand.id })}
+                  className={`px-3 py-1.5 rounded-full text-xs font-semibold whitespace-nowrap cursor-pointer ${
+                    active
+                      ? 'bg-primary text-on-primary'
+                      : 'bg-surface-container-lowest dark:bg-slate-900 text-on-surface-variant dark:text-slate-300 border border-surface-container dark:border-slate-800'
+                  }`}
+                >
+                  {cand.staffName}
+                </button>
+              );
+            })}
+          </div>
+        )}
+
+        {/* Employee Payroll Summary Card */}
+        <section className="bg-surface-container-lowest dark:bg-slate-900 rounded-2xl p-4 sm:p-5 border border-surface-container/70 dark:border-slate-800 space-y-4">
+          <div className="flex items-center justify-between gap-3">
+            <div className="flex items-center gap-3 min-w-0">
+              <div className="w-12 h-12 rounded-2xl bg-secondary-container text-primary font-bold flex items-center justify-center shrink-0">
+                {initials}
+              </div>
+              <div className="min-w-0">
+                <h2 className="text-base font-bold text-on-surface dark:text-white truncate">
+                  {record.staffName}
+                </h2>
+                <p className="text-xs text-outline dark:text-slate-400">
+                  {record.staffRoleLabel} · {record.employeeCode}
+                </p>
+              </div>
+            </div>
+            <span className="px-2.5 py-1 rounded-full bg-surface-container-low dark:bg-slate-800 text-[11px] font-semibold text-outline">
+              {store.name}
+            </span>
+          </div>
+
+          <div className="grid grid-cols-3 gap-2.5 bg-surface-container-low/75 dark:bg-slate-800/60 rounded-xl p-3">
+            <div>
+              <div className="text-[11px] text-outline dark:text-slate-400">Oylik maosh</div>
+              <div className="text-xs sm:text-sm font-bold text-on-surface dark:text-white mt-0.5 tabular-nums">
+                {formatSum(record.baseSalary)}
+              </div>
+            </div>
+            <div>
+              <div className="text-[11px] text-outline dark:text-slate-400">To‘langan / Avans</div>
+              <div className="text-xs sm:text-sm font-bold text-emerald-700 dark:text-emerald-400 mt-0.5 tabular-nums">
+                {formatSum(record.paidAmount)}
+              </div>
+            </div>
+            <div>
+              <div className="text-[11px] text-outline dark:text-slate-400">Qolgan qoldiq</div>
+              <div className="text-xs sm:text-sm font-extrabold text-amber-700 dark:text-amber-400 mt-0.5 tabular-nums">
+                {formatSum(remaining)}
+              </div>
+            </div>
+          </div>
+        </section>
+
+        {/* Payment Amount Input Card */}
+        <section className="bg-surface-container-lowest dark:bg-slate-900 rounded-2xl p-4 sm:p-5 border border-surface-container/70 dark:border-slate-800 space-y-3">
+          <div className="flex items-center justify-between">
+            <label className="text-xs font-bold uppercase tracking-wider text-outline dark:text-slate-400">
+              To‘lanayotgan summa (so‘m)
+            </label>
+            {numericAmount > 0 && remaining > 0 && (
+              <span className="text-[11px] font-semibold text-primary">
+                {numericAmount >= remaining ? 'To‘liq yopiladi' : 'Qisman to‘lov (avans)'}
+              </span>
+            )}
+          </div>
+
+          <div className="relative">
+            <input
+              type="text"
+              inputMode="numeric"
+              value={numericAmount > 0 ? formatSum(numericAmount) : ''}
+              onChange={(e) => setAmountInput(e.target.value.replace(/\D/g, ''))}
+              placeholder="0"
+              className="w-full h-14 px-4 pr-16 rounded-2xl bg-surface-container-low dark:bg-slate-800 text-2xl font-extrabold text-on-surface dark:text-white tabular-nums focus:outline-none focus:ring-2 focus:ring-primary"
+            />
+            <span className="absolute right-4 top-1/2 -translate-y-1/2 text-xs font-bold text-outline">
+              so‘m
+            </span>
+          </div>
+
+          {/* Quick Amount Chips */}
+          <div className="flex flex-wrap gap-2">
+            {remaining > 0 && (
+              <button
+                type="button"
+                onClick={() => setAmountInput(String(remaining))}
+                className="px-3 py-1.5 rounded-full bg-secondary-container text-on-secondary-container text-xs font-bold cursor-pointer"
+              >
+                Qoldiqni to‘liq ({formatSum(remaining)})
+              </button>
+            )}
+            {[1000000, 500000].map((preset) => (
+              <button
+                key={preset}
+                type="button"
+                onClick={() => setAmountInput(String(preset))}
+                className="px-3 py-1.5 rounded-full bg-surface-container-low dark:bg-slate-800 text-on-surface-variant dark:text-slate-300 text-xs font-semibold hover:bg-surface-container cursor-pointer"
+              >
+                {formatSum(preset)} so‘m
+              </button>
+            ))}
+          </div>
+        </section>
+
+        {/* Payment Method & Voucher Details */}
+        <section className="bg-surface-container-lowest dark:bg-slate-900 rounded-2xl p-4 sm:p-5 border border-surface-container/70 dark:border-slate-800 space-y-4">
+          <div className="space-y-2">
+            <label className="text-xs font-bold uppercase tracking-wider text-outline dark:text-slate-400">
+              To‘lov usuli
+            </label>
+            <div className="grid grid-cols-3 gap-2">
+              {(
+                [
+                  { id: 'Naqd', icon: 'payments', label: 'Naqd pul' },
+                  { id: 'Karta', icon: 'credit_card', label: 'Karta (Humo/Uzcard)' },
+                  { id: 'Hisob raqam', icon: 'account_balance', label: 'Bank o‘tkazma' },
+                ] as { id: PaymentMethodType; icon: string; label: string }[]
+              ).map((m) => {
+                const active = method === m.id;
+                return (
+                  <button
+                    key={m.id}
+                    type="button"
+                    onClick={() => setMethod(m.id)}
+                    className={`p-3 rounded-xl border text-left flex flex-col gap-1.5 transition-all cursor-pointer ${
+                      active
+                        ? 'bg-secondary-container/70 border-primary text-primary'
+                        : 'bg-surface-container-low/60 dark:bg-slate-800/60 border-transparent text-on-surface-variant dark:text-slate-300'
+                    }`}
+                  >
+                    <span className="material-symbols-outlined text-[20px]">{m.icon}</span>
+                    <span className="text-xs font-bold leading-tight">{m.label}</span>
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            <div>
+              <label className="text-xs font-semibold text-outline block mb-1">To‘lov sanasi</label>
+              <input
+                type="text"
+                value={dateLabel}
+                onChange={(e) => setDateLabel(e.target.value)}
+                className="w-full h-11 px-3 rounded-xl bg-surface-container-low dark:bg-slate-800 text-sm text-on-surface dark:text-white focus:outline-none focus:ring-2 focus:ring-primary"
+              />
+            </div>
+            <div>
+              <label className="text-xs font-semibold text-outline block mb-1">
+                Kassa order / vaucher raqami
+              </label>
+              <input
+                type="text"
+                value={voucherNumber}
+                onChange={(e) => setVoucherNumber(e.target.value)}
+                className="w-full h-11 px-3 rounded-xl bg-surface-container-low dark:bg-slate-800 text-sm font-mono font-bold text-on-surface dark:text-white focus:outline-none focus:ring-2 focus:ring-primary"
+              />
+            </div>
+          </div>
+
+          <div>
+            <label className="text-xs font-semibold text-outline block mb-1">
+              Izoh / Vedomost qaydi
+            </label>
+            <textarea
+              rows={2}
+              value={note}
+              onChange={(e) => setNote(e.target.value)}
+              placeholder="Masalan: Fevral oyi asosiy qism to‘lovi..."
+              className="w-full p-3 rounded-xl bg-surface-container-low dark:bg-slate-800 text-sm text-on-surface dark:text-white focus:outline-none focus:ring-2 focus:ring-primary"
+            />
+          </div>
+
+          {/* Receipt Attachment Card */}
+          <div className="flex items-center justify-between gap-3 p-3 rounded-xl bg-surface-container-low dark:bg-slate-800/70">
+            <div className="flex items-center gap-2.5 min-w-0">
+              <span className="w-9 h-9 rounded-lg bg-primary/10 text-primary flex items-center justify-center shrink-0">
+                <span className="material-symbols-outlined text-[19px]">attach_file</span>
+              </span>
+              <div className="min-w-0">
+                <div className="text-xs font-semibold text-on-surface dark:text-white truncate">
+                  {attachedFile || 'Kvitansiya fayli biriktirilmagan'}
+                </div>
+                <div className="text-[11px] text-outline">Tasdiqlovchi imzo varaqasi</div>
+              </div>
+            </div>
+            <button
+              type="button"
+              onClick={() =>
+                setAttachedFile((prev) =>
+                  prev ? '' : `Chiqim_Order_${voucherNumber.replace(/\W/g, '')}.jpg`
+                )
+              }
+              className="text-xs font-bold text-primary hover:underline shrink-0 cursor-pointer"
+            >
+              {attachedFile ? 'Olib tashlash' : 'Biriktirish'}
+            </button>
+          </div>
+        </section>
+
+        {/* Anti-Duplicate Expense Sync Notice */}
+        <section className="rounded-2xl bg-secondary-container/40 dark:bg-emerald-950/25 border border-primary/20 p-3.5 flex items-start gap-2.5 text-xs text-on-surface-variant dark:text-slate-300">
+          <span className="material-symbols-outlined text-[18px] text-primary shrink-0 mt-0.5">
+            sync_lock
+          </span>
+          <p className="leading-relaxed">
+            Tasdiqlangach, summa avtomatik ravishda{' '}
+            <strong className="text-on-surface dark:text-white">“Xodimlar oyligi”</strong>{' '}
+            toifasida filial xarajatlariga qo‘shiladi va vaucher raqami dublikat nazoratidan
+            o‘tkaziladi.
+          </p>
+        </section>
+
+        {/* Sticky Bottom Submit */}
+        <div className="fixed bottom-0 inset-x-0 lg:left-72 z-40 bg-surface-container-lowest/95 dark:bg-slate-900/95 backdrop-blur-md border-t border-surface-container dark:border-slate-800 px-4 py-3 pb-safe">
+          <div className="max-w-3xl mx-auto flex items-center gap-3">
+            <button
+              type="button"
+              onClick={goBack}
+              className="w-1/3 h-11 rounded-xl bg-surface-container dark:bg-slate-800 text-on-surface dark:text-slate-200 text-xs font-semibold cursor-pointer"
+            >
+              Bekor qilish
+            </button>
+            <button
+              type="submit"
+              className="flex-1 h-11 rounded-xl bg-primary hover:bg-primary-container text-on-primary text-xs font-bold flex items-center justify-center gap-2 shadow-sm cursor-pointer"
+            >
+              <span className="material-symbols-outlined text-[18px]">check_circle</span>
+              <span>To‘lovni tasdiqlash ({formatSum(numericAmount)} so‘m)</span>
+            </button>
+          </div>
+        </div>
+      </form>
+    </AppShell>
+  );
+};

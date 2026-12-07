@@ -2,7 +2,7 @@ import React, { useState } from 'react';
 import { AppShell } from '../components/AppShell';
 import { SafeImage } from '../components/SafeImage';
 import { useApp } from '../context/AppContext';
-import { formatSum, MERCHANT_AVATAR_URL } from '../data/seedData';
+import { formatSum } from '../data/seedData';
 
 type PeriodKey = 'today' | '7d' | '30d';
 
@@ -11,6 +11,7 @@ export const DashboardScreen: React.FC = () => {
     stores,
     products,
     orders,
+    ownerProfile,
     selectedStoreId,
     selectStore,
     navigate,
@@ -74,19 +75,23 @@ export const DashboardScreen: React.FC = () => {
         {/* Merchant Identity & Store Filter Bar */}
         <div className="flex items-center justify-between gap-3 pt-1">
           <div className="flex items-center gap-3 min-w-0">
-            <div className="relative w-12 h-12 rounded-full overflow-hidden shadow-sm shrink-0">
+            <button
+              type="button"
+              onClick={() => navigate('owner-profile')}
+              className="relative w-12 h-12 rounded-full overflow-hidden shadow-sm shrink-0 cursor-pointer"
+            >
               <SafeImage
-                src={MERCHANT_AVATAR_URL}
-                alt="Ruslan aka profil surati"
+                src={ownerProfile.avatarUrl}
+                alt={ownerProfile.shortName}
                 className="w-full h-full object-cover"
                 fallbackIcon="person"
               />
               <span className="absolute bottom-0 right-0 w-3.5 h-3.5 bg-primary-container rounded-full border-2 border-white" />
-            </div>
+            </button>
             <div className="flex flex-col min-w-0">
               <div className="flex items-center gap-1.5">
                 <span className="text-lg font-bold text-on-surface dark:text-white truncate">
-                  Xayrli tong, Ruslan aka
+                  Xayrli tong, {ownerProfile.shortName}
                 </span>
                 <span className="text-[18px]">👋</span>
               </div>
@@ -363,7 +368,7 @@ export const DashboardScreen: React.FC = () => {
           <span className="text-sm font-bold text-on-surface dark:text-white">
             Tezkor harakatlar
           </span>
-          <div className="grid grid-cols-4 gap-2.5">
+          <div className="grid grid-cols-3 sm:grid-cols-6 gap-2.5">
             <button
               type="button"
               onClick={() => navigate('orders')}
@@ -392,14 +397,42 @@ export const DashboardScreen: React.FC = () => {
 
             <button
               type="button"
-              onClick={() => navigate('stores')}
+              onClick={() => navigate('warehouse')}
+              className="flex flex-col items-center gap-1.5 p-3 rounded-xl bg-surface-container-lowest dark:bg-slate-900 hover:bg-surface-container-high dark:hover:bg-slate-800 transition-colors active:scale-95 cursor-pointer shadow-xs"
+            >
+              <div className="w-12 h-12 rounded-full bg-secondary-container/70 dark:bg-slate-800 flex items-center justify-center text-primary">
+                <span className="material-symbols-outlined text-[24px]">warehouse</span>
+              </div>
+              <span className="text-xs font-medium text-on-surface dark:text-slate-200 text-center leading-tight">
+                Ombor
+              </span>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => navigate('store-financials')}
+              className="flex flex-col items-center gap-1.5 p-3 rounded-xl bg-surface-container-lowest dark:bg-slate-900 hover:bg-surface-container-high dark:hover:bg-slate-800 transition-colors active:scale-95 cursor-pointer shadow-xs"
+            >
+              <div className="w-12 h-12 rounded-full bg-surface-container-high dark:bg-slate-800 flex items-center justify-center text-primary">
+                <span className="material-symbols-outlined text-[24px]">
+                  account_balance_wallet
+                </span>
+              </div>
+              <span className="text-xs font-medium text-on-surface dark:text-slate-200 text-center leading-tight">
+                Moliya
+              </span>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => navigate('sms-dashboard')}
               className="flex flex-col items-center gap-1.5 p-3 rounded-xl bg-surface-container-lowest dark:bg-slate-900 hover:bg-surface-container-high dark:hover:bg-slate-800 transition-colors active:scale-95 cursor-pointer shadow-xs"
             >
               <div className="w-12 h-12 rounded-full bg-surface-container-high dark:bg-slate-800 flex items-center justify-center text-tertiary">
-                <span className="material-symbols-outlined text-[24px]">store</span>
+                <span className="material-symbols-outlined text-[24px]">sms</span>
               </div>
               <span className="text-xs font-medium text-on-surface dark:text-slate-200 text-center leading-tight">
-                Do‘konlar
+                SMS Markaz
               </span>
             </button>
 
@@ -415,7 +448,7 @@ export const DashboardScreen: React.FC = () => {
                 <span className="material-symbols-outlined text-[24px]">sync</span>
               </div>
               <span className="text-xs font-medium text-on-surface dark:text-slate-200 text-center leading-tight">
-                Qoldiq yangilash
+                Qoldiq
               </span>
             </button>
           </div>
