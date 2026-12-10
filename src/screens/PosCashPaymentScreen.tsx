@@ -38,12 +38,12 @@ export const PosCashPaymentScreen: React.FC = () => {
     });
   };
 
-  const handleConfirm = () => {
+  const handleConfirm = async () => {
     if (!isEnough) {
       showToast('Kiritilgan summa jami to‘lovdan kam', 'warning');
       return;
     }
-    const receipt = completePosCheckoutSale({ cashReceived: receivedAmount });
+    const receipt = await completePosCheckoutSale({ cashReceived: receivedAmount });
     if (receipt) {
       navigate('pos-receipt', { posTransactionId: receipt.id });
     }

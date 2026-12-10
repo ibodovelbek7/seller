@@ -61,11 +61,9 @@ export const StaffInvitationScreen: React.FC = () => {
     invitation.status === 'pending_acceptance' ||
     invitation.status === 'accepted_awaiting_owner';
 
-  const handleApprove = () => {
-    const created = approveStaffInvitation(invitation.id);
-    if (created) {
-      navigate('staff-profile', { staffId: created.id });
-    }
+  const handleApprove = async () => {
+    await approveStaffInvitation(invitation.id);
+    navigate('staff', { storeId: invStore.id });
   };
 
   const handleConfirmReject = () => {

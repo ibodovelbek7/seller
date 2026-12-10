@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { AppShell } from '../components/AppShell';
 import { useApp } from '../context/AppContext';
 import { DaySchedule } from '../types';
@@ -7,11 +7,29 @@ export const WorkingHoursScreen: React.FC = () => {
   const { stores, selectedStoreId, saveStoreWorkingHours, goBack, showToast } = useApp();
   const store = stores.find((s) => s.id === selectedStoreId) || stores[0];
 
-  const [is247, setIs247] = useState<boolean>(store.is247);
+  const [is247, setIs247] = useState<boolean>(store?.is247 ?? false);
   const [days, setDays] = useState<DaySchedule[]>(() =>
-    store.workingHours.map((d) => ({ ...d }))
+    store ? store.workingHours.map((d) => ({ ...d })) : []
   );
   const [isModified, setIsModified] = useState(false);
+  const [saving, setSaving] = useState(false);
+
+  useEffect(() => {
+    if (!store) return;
+    setIs247(store.is247);
+    setDays(store.workingHours.map((d) => ({ ...d })));
+    setIsModified(false);
+  }, [store?.id, store?.hoursLabel, store?.workingHours]);
+
+  if (!store) {
+    return (
+      <AppShell mode="stack" title="Ish Vaqtlari">
+        <div className="p-6 rounded-2xl bg-surface-container-lowest dark:bg-slate-900 text-center text-sm text-outline">
+          Do‘kon ma’lumotlari yuklanmoqda...
+        </div>
+      </AppShell>
+    );
+  }
 
   const openDaysCount = days.filter((d) => d.isOpen).length;
 
@@ -20,7 +38,7 @@ export const WorkingHoursScreen: React.FC = () => {
     setIsModified(true);
     if (checked) {
       setDays((prev) =>
-        prev.map((d) => ({ ...d, isOpen: true, openTime: '00:00', closeTime: '00:00' }))
+        prev.map((d) => ({ ...d, isOpen: true, openTime: '00:00', closeTime: '23:59' }))
       );
     }
   };
@@ -46,23 +64,17 @@ export const WorkingHoursScreen: React.FC = () => {
     setDays((prev) => prev.map((d) => (d.key === key ? { ...d, [field]: value } : d)));
   };
 
-  const toggleBreak = (key: string) => {
-    setIsModified(true);
-    setDays((prev) =>
-      prev.map((d) =>
-        d.key === key
-          ? {
-              ...d,
-              breakTime: d.breakTime ? null : 'Tushlik tanaffusi: 13:00 - 14:00',
-            }
-          : d
-      )
-    );
-  };
-
-  const handleSave = () => {
-    saveStoreWorkingHours(store.id, is247, days);
-    setIsModified(false);
+  const handleSave = async () => {
+    if (saving) return;
+    setSaving(true);
+    try {
+      await saveStoreWorkingHours(store.id, is247, days);
+      setIsModified(false);
+    } catch {
+      // toast already shown by AppContext
+    } finally {
+      setSaving(false);
+    }
   };
 
   return (
@@ -72,11 +84,14 @@ export const WorkingHoursScreen: React.FC = () => {
       rightAction={
         <button
           type="button"
+          disabled={saving}
           onClick={handleSave}
-          className="px-3 py-1.5 rounded-lg bg-primary-container text-on-primary-container text-xs font-semibold flex items-center gap-1 shadow-sm active:scale-95 transition-all cursor-pointer"
+          className="px-3 py-1.5 rounded-lg bg-primary-container disabled:opacity-60 text-on-primary-container text-xs font-semibold flex items-center gap-1 shadow-sm active:scale-95 transition-all cursor-pointer"
         >
-          <span className="material-symbols-outlined text-[17px]">done_all</span>
-          <span>Saqlash</span>
+          <span className={`material-symbols-outlined text-[17px] ${saving ? 'animate-spin' : ''}`}>
+            {saving ? 'progress_activity' : 'done_all'}
+          </span>
+          <span>{saving ? 'Saqlanmoqda...' : 'Saqlash'}</span>
         </button>
       }
     >
@@ -181,7 +196,7 @@ export const WorkingHoursScreen: React.FC = () => {
                 <div className="flex items-center gap-2.5">
                   <div
                     className={`w-8 h-8 rounded-full flex items-center justify-center text-xs font-bold ${
-                      day.key === 'juma'
+                      day.key === 'fri' || day.key === 'juma'
                         ? 'bg-primary-fixed text-on-primary-fixed-variant'
                         : 'bg-secondary-container text-on-secondary-container'
                     }`}
@@ -250,34 +265,6 @@ export const WorkingHoursScreen: React.FC = () => {
                     />
                   </label>
                 </div>
-
-                {day.breakTime ? (
-                  <div className="flex items-center justify-between bg-surface-container dark:bg-slate-800 p-2.5 rounded-lg text-on-surface dark:text-white">
-                    <div className="flex items-center gap-1.5">
-                      <span className="material-symbols-outlined text-primary text-[18px]">
-                        bedtime
-                      </span>
-                      <span className="text-xs font-medium">{day.breakTime}</span>
-                    </div>
-                    <button
-                      type="button"
-                      onClick={() => toggleBreak(day.key)}
-                      title="Tanaffusni o‘chirish"
-                      className="text-error hover:text-on-error-container w-6 h-6 flex items-center justify-center rounded-full cursor-pointer"
-                    >
-                      <span className="material-symbols-outlined text-[18px]">close</span>
-                    </button>
-                  </div>
-                ) : (
-                  <button
-                    type="button"
-                    onClick={() => toggleBreak(day.key)}
-                    className="flex items-center gap-1 text-primary hover:text-primary-container text-xs font-semibold self-start pt-0.5 cursor-pointer"
-                  >
-                    <span className="material-symbols-outlined text-[16px]">free_cancellation</span>
-                    <span>Tanaffus qo‘shish</span>
-                  </button>
-                )}
               </div>
             </div>
           ))}
@@ -303,11 +290,14 @@ export const WorkingHoursScreen: React.FC = () => {
             </button>
             <button
               type="button"
+              disabled={saving}
               onClick={handleSave}
-              className="flex-[2] h-12 rounded-xl bg-primary hover:bg-primary-container text-on-primary text-sm font-semibold shadow-md active:scale-95 transition-all flex items-center justify-center gap-2 cursor-pointer"
+              className="flex-[2] h-12 rounded-xl bg-primary hover:bg-primary-container disabled:opacity-60 text-on-primary text-sm font-semibold shadow-md active:scale-95 transition-all flex items-center justify-center gap-2 cursor-pointer"
             >
-              <span className="material-symbols-outlined text-[20px]">check_circle</span>
-              <span>O‘zgarishlarni saqlash</span>
+              <span className={`material-symbols-outlined text-[20px] ${saving ? 'animate-spin' : ''}`}>
+                {saving ? 'progress_activity' : 'check_circle'}
+              </span>
+              <span>{saving ? 'Saqlanmoqda...' : 'O‘zgarishlarni saqlash'}</span>
             </button>
           </div>
         </div>

@@ -266,6 +266,16 @@ export const StoreDetailScreen: React.FC = () => {
             </button>
             <button
               type="button"
+              onClick={() => navigate('profit-loss', { storeId: store.id })}
+              className="py-2 px-3 rounded-lg bg-surface-container dark:bg-slate-800/60 text-on-surface dark:text-slate-200 text-xs font-medium shrink-0 flex items-center gap-1.5 hover:bg-surface-container-lowest transition-colors cursor-pointer"
+            >
+              <span className="material-symbols-outlined text-[16px] text-emerald-600">
+                receipt_long
+              </span>
+              <span>P&amp;L Hisobot</span>
+            </button>
+            <button
+              type="button"
               onClick={() => navigate('sms-dashboard', { storeId: store.id })}
               className="py-2 px-3 rounded-lg bg-surface-container dark:bg-slate-800/60 text-on-surface dark:text-slate-200 text-xs font-medium shrink-0 flex items-center gap-1.5 hover:bg-surface-container-lowest transition-colors cursor-pointer"
             >

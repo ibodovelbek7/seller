@@ -43,9 +43,9 @@ export const PosNasiyaConfirmScreen: React.FC = () => {
     staffMembers.find((st) => st.storeId === selectedStoreId && st.onShift)?.fullName ||
     ownerProfile.shortName;
 
-  const handleConfirm = () => {
+  const handleConfirm = async () => {
     updatePosCheckoutDraft({ paymentChannel: 'nasiya' });
-    const receipt = completePosCheckoutSale();
+    const receipt = await completePosCheckoutSale();
     if (receipt) {
       navigate('pos-receipt', { posTransactionId: receipt.id });
     }

@@ -132,6 +132,25 @@ export interface StoreReviewsResponseDto {
   };
 }
 
+export interface WorkingHourDto {
+  id?: number;
+  day_of_week: number;
+  opening_time: string;
+  closing_time: string;
+  is_closed: boolean;
+}
+
+export interface StoreQrDto {
+  store_id: number;
+  store_name: string;
+  store_slug: string;
+  primary_link: string;
+  deep_link?: string | null;
+  telegram_link?: string | null;
+  web_link?: string | null;
+  qr_code_base64?: string | null;
+}
+
 export const storesApi = {
   getStoresList(params?: {
     search?: string;
@@ -200,5 +219,59 @@ export const storesApi = {
       method: 'POST',
       body: { text: text.trim() },
     });
+  },
+
+  getMyStores(): Promise<Array<{ id: number; slug?: string; name?: string; [key: string]: unknown }>> {
+    return apiDirect('/api/v1/commerce/stores/my');
+  },
+
+  getStoreDetailBySlug(slug: string): Promise<Record<string, unknown>> {
+    return apiDirect(`/api/v1/commerce/stores/detail/${encodeURIComponent(slug)}`);
+  },
+
+  getWorkingHours(storeId: number | string): Promise<WorkingHourDto[]> {
+    return apiDirect<WorkingHourDto[]>(`/api/v1/commerce/stores/${storeId}/working-hours`);
+  },
+
+  updateWorkingHours(
+    storeId: number | string,
+    hours: WorkingHourDto[]
+  ): Promise<WorkingHourDto[]> {
+    return apiDirect<WorkingHourDto[]>(`/api/v1/commerce/stores/${storeId}/working-hours`, {
+      method: 'PUT',
+      body: hours,
+    });
+  },
+
+  getStoreQr(storeId: number | string, format: 'json' | 'png' = 'json'): Promise<StoreQrDto> {
+    return apiDirect<StoreQrDto>(`/api/v1/commerce/stores/${storeId}/qr`, {
+      query: format === 'png' ? { format: 'png' } : undefined,
+    });
+  },
+
+  uploadStoreLogo(storeId: number | string, file: File): Promise<Record<string, unknown>> {
+    const fd = new FormData();
+    fd.append('file', file);
+    fd.append('logo', file);
+    return apiDirect(`/api/v1/commerce/stores/${storeId}/logo`, {
+      method: 'POST',
+      body: fd,
+      timeoutMs: 30000,
+    });
+  },
+
+  getVenueTypes(params?: { skip?: number; limit?: number }): Promise<VenueTypeDto[]> {
+    return apiDirect<VenueTypeDto[]>('/api/v1/commerce/venue-types', {
+      skipAuth: true,
+      query: params,
+    });
+  },
+
+  getModerationDetail(
+    storeId: number | string,
+    kind: string,
+    itemId: number | string
+  ): Promise<Record<string, unknown>> {
+    return apiEnvelope(`/api/v1/stores/${storeId}/moderation/${encodeURIComponent(kind)}/${itemId}`);
   },
 };

@@ -70,10 +70,10 @@ export const PosShiftScreen: React.FC = () => {
     setMovReason('');
   };
 
-  const handleCloseShift = () => {
-    closePosShiftWithZReport({
+  const handleCloseShift = async () => {
+    await closePosShiftWithZReport({
       storeId: store.id,
-      countedCash,
+      actualCash: countedCash,
     });
     setConfirmCloseOpen(false);
   };

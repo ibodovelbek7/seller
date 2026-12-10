@@ -113,13 +113,13 @@ export const CustomRoleEditorScreen: React.FC = () => {
     );
   };
 
-  const handleSave = (e: React.FormEvent) => {
+  const handleSave = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!name.trim()) {
       showToast('Iltimos, rol nomini kiriting', 'warning');
       return;
     }
-    const saved = saveCustomRole({
+    const saved = await saveCustomRole({
       id: editingId || undefined,
       name: name.trim(),
       description: description.trim(),
@@ -128,8 +128,10 @@ export const CustomRoleEditorScreen: React.FC = () => {
       baseTemplate: templateToCopy,
       permissionKeys: checkedKeys,
     });
-    setEditingId(saved.id);
-    goBack();
+    if (saved) {
+      setEditingId(saved.id);
+      goBack();
+    }
   };
 
   const colorPreviewCls =

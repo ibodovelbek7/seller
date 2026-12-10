@@ -304,4 +304,8 @@ export const warehouseApi = {
       query: { store_id: storeId },
     });
   },
+
+  getItemInsights(storeId: number | string, itemId: number | string): Promise<Record<string, unknown>> {
+    return apiEnvelope(`/api/v1/stores/${storeId}/warehouse/items/${itemId}/insights`);
+  },
 };

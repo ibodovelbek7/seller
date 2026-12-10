@@ -38,14 +38,14 @@ export const StaffOfferPreviewScreen: React.FC = () => {
   const permLabels = new Map<string, string>();
   PERMISSION_GROUPS.forEach((g) => g.items.forEach((it) => permLabels.set(it.key, it.title)));
 
-  const handleAccept = () => {
-    respondToStaffOffer(invitation.id, true);
+  const handleAccept = async () => {
+    await respondToStaffOffer(invitation.id, true);
     setAcceptOpen(false);
     navigate('staff-invitation', { invitationId: invitation.id });
   };
 
-  const handleDecline = () => {
-    respondToStaffOffer(invitation.id, false, declineReason);
+  const handleDecline = async () => {
+    await respondToStaffOffer(invitation.id, false);
     setDeclineOpen(false);
     setDeclineReason('');
     navigate('staff-invitation', { invitationId: invitation.id });

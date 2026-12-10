@@ -191,6 +191,42 @@ export interface SellerSmsLogsResponseDto {
   limit: number;
 }
 
+export interface TelegramStatusDto {
+  is_linked?: boolean;
+  linked?: boolean;
+  telegram_username?: string | null;
+  username?: string | null;
+  telegram_chat_id?: string | number | null;
+  linked_at?: string | null;
+  connected_at?: string | null;
+  bot_username?: string | null;
+  bot_url?: string | null;
+  [key: string]: unknown;
+}
+
+export interface TelegramLinkCodeDto {
+  code?: string;
+  link_code?: string;
+  verification_code?: string;
+  deep_link?: string | null;
+  bot_url?: string | null;
+  bot_username?: string | null;
+  expires_in?: number | null;
+  expires_in_seconds?: number | null;
+  [key: string]: unknown;
+}
+
+export interface SellerStatisticsDto {
+  total_revenue?: number;
+  today_revenue?: number;
+  total_orders?: number;
+  today_orders?: number;
+  active_products?: number;
+  total_products?: number;
+  average_rating?: number;
+  [key: string]: unknown;
+}
+
 export const profileNotificationsApi = {
   getDashboardSummary(storeId: number): Promise<DashboardSummaryDto> {
     return apiEnvelope<DashboardSummaryDto>('/api/v1/seller/dashboard/summary', {
@@ -305,5 +341,27 @@ export const profileNotificationsApi = {
 
   getPrintcheckDevices(storeId: number): Promise<unknown> {
     return apiDirect(`/api/v1/seller/stores/${storeId}/printcheck-devices`);
+  },
+
+  getTelegramStatus(): Promise<TelegramStatusDto> {
+    return apiEnvelope<TelegramStatusDto>('/api/v1/seller/telegram/status');
+  },
+
+  createTelegramLinkCode(): Promise<TelegramLinkCodeDto> {
+    return apiEnvelope<TelegramLinkCodeDto>('/api/v1/seller/telegram/link-code', {
+      method: 'POST',
+    });
+  },
+
+  disconnectTelegram(): Promise<Record<string, unknown>> {
+    return apiEnvelope<Record<string, unknown>>('/api/v1/seller/telegram', {
+      method: 'DELETE',
+    });
+  },
+
+  getSellerStatistics(storeId?: number): Promise<SellerStatisticsDto> {
+    return apiDirect<SellerStatisticsDto>('/api/v1/commerce/seller/statistics', {
+      query: storeId ? { store_id: storeId } : undefined,
+    });
   },
 };

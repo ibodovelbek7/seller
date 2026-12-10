@@ -8,13 +8,14 @@ export const TelegramBotScreen: React.FC = () => {
     verifyTelegramBot,
     disconnectTelegramBot,
     regenerateTelegramCode,
-    sendTelegramTestMessage,
     navigate,
     showToast,
   } = useApp();
 
-  const [secondsLeft, setSecondsLeft] = useState<number>(telegramBot.expiresInSeconds || 892);
+  const [secondsLeft, setSecondsLeft] = useState<number>(telegramBot.expiresInSeconds || 300);
   const [checking, setChecking] = useState(false);
+  const [regenerating, setRegenerating] = useState(false);
+  const [disconnecting, setDisconnecting] = useState(false);
 
   useEffect(() => {
     setSecondsLeft(telegramBot.expiresInSeconds);
@@ -31,17 +32,44 @@ export const TelegramBotScreen: React.FC = () => {
   const mm = String(Math.floor(secondsLeft / 60)).padStart(2, '0');
   const ss = String(secondsLeft % 60).padStart(2, '0');
 
+  const botHref =
+    telegramBot.deepLink ||
+    `https://t.me/${(telegramBot.botUsername || 'OlibKelBot').replace(/^@/, '')}`;
+
   const handleCopyCode = () => {
+    if (!telegramBot.verificationCode) return;
     navigator.clipboard?.writeText(telegramBot.verificationCode).catch(() => {});
     showToast(`Tasdiqlash kodi nusxalandi: ${telegramBot.verificationCode}`, 'content_copy');
   };
 
-  const handleVerify = () => {
+  const handleVerify = async () => {
+    if (checking) return;
     setChecking(true);
-    window.setTimeout(() => {
+    try {
+      await verifyTelegramBot();
+    } finally {
       setChecking(false);
-      verifyTelegramBot();
-    }, 550);
+    }
+  };
+
+  const handleRegenerate = async () => {
+    if (regenerating) return;
+    setRegenerating(true);
+    try {
+      await regenerateTelegramCode();
+    } finally {
+      setRegenerating(false);
+    }
+  };
+
+  const handleDisconnect = async () => {
+    if (disconnecting) return;
+    setDisconnecting(true);
+    try {
+      await disconnectTelegramBot();
+    } finally {
+      setDisconnecting(false);
+    }
   };
 
   return (
@@ -115,7 +143,7 @@ export const TelegramBotScreen: React.FC = () => {
                 </div>
                 <div>
                   <div className="text-sm font-bold text-on-surface dark:text-white">
-                    {telegramBot.connectedUsername}
+                    {telegramBot.connectedUsername || 'Ulangan Telegram hisob'}
                   </div>
                   <div className="text-xs text-outline dark:text-slate-400">
                     {telegramBot.connectedAtLabel || 'Tasdiqlangan Telegram hisob'}
@@ -123,26 +151,30 @@ export const TelegramBotScreen: React.FC = () => {
                 </div>
               </div>
               <span className="px-2.5 py-1 rounded-full bg-secondary-container text-on-secondary-container text-[11px] font-bold">
-                Shifrlangan kanal
+                Faol ulanish
               </span>
             </div>
 
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
               <button
                 type="button"
-                onClick={sendTelegramTestMessage}
-                className="h-11 rounded-xl bg-primary hover:bg-primary-container text-on-primary text-xs font-bold flex items-center justify-center gap-2 cursor-pointer"
+                disabled={checking}
+                onClick={handleVerify}
+                className="h-11 rounded-xl bg-primary hover:bg-primary-container disabled:opacity-60 text-on-primary text-xs font-bold flex items-center justify-center gap-2 cursor-pointer"
               >
-                <span className="material-symbols-outlined text-[18px]">send</span>
-                <span>Sinov xabari yuborish</span>
+                <span className={`material-symbols-outlined text-[18px] ${checking ? 'animate-spin' : ''}`}>
+                  {checking ? 'progress_activity' : 'refresh'}
+                </span>
+                <span>{checking ? 'Yangilanmoqda...' : 'Holatni yangilash'}</span>
               </button>
               <button
                 type="button"
-                onClick={disconnectTelegramBot}
-                className="h-11 rounded-xl bg-error-container/75 hover:bg-error-container text-error text-xs font-bold flex items-center justify-center gap-2 cursor-pointer"
+                disabled={disconnecting}
+                onClick={handleDisconnect}
+                className="h-11 rounded-xl bg-error-container/75 hover:bg-error-container disabled:opacity-60 text-error text-xs font-bold flex items-center justify-center gap-2 cursor-pointer"
               >
                 <span className="material-symbols-outlined text-[18px]">link_off</span>
-                <span>Ulanishni uzish</span>
+                <span>{disconnecting ? 'Uzilmoqda...' : 'Ulanishni uzish'}</span>
               </button>
             </div>
           </section>
@@ -164,7 +196,7 @@ export const TelegramBotScreen: React.FC = () => {
               </p>
               <div className="pl-9">
                 <a
-                  href="https://t.me/OlibKelSellerBot"
+                  href={botHref}
                   target="_blank"
                   rel="noreferrer"
                   onClick={() => showToast('Telegram bot havolasi ochildi', 'open_in_new')}
@@ -194,24 +226,28 @@ export const TelegramBotScreen: React.FC = () => {
 
               <div className="bg-surface-container-low dark:bg-slate-800/70 rounded-xl p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
                 <div className="font-mono text-2xl font-extrabold tracking-widest text-on-surface dark:text-white select-all">
-                  {telegramBot.verificationCode}
+                  {telegramBot.verificationCode || 'Kod yaratilmagan'}
                 </div>
                 <div className="flex items-center gap-2">
                   <button
                     type="button"
+                    disabled={!telegramBot.verificationCode}
                     onClick={handleCopyCode}
-                    className="px-3.5 h-9 rounded-lg bg-primary text-on-primary text-xs font-bold flex items-center gap-1.5 cursor-pointer"
+                    className="px-3.5 h-9 rounded-lg bg-primary disabled:opacity-50 text-on-primary text-xs font-bold flex items-center gap-1.5 cursor-pointer"
                   >
                     <span className="material-symbols-outlined text-[16px]">content_copy</span>
                     <span>Nusxalash</span>
                   </button>
                   <button
                     type="button"
+                    disabled={regenerating}
                     aria-label="Yangi kod yaratish"
-                    onClick={regenerateTelegramCode}
-                    className="w-9 h-9 rounded-lg bg-surface-container dark:bg-slate-700 flex items-center justify-center text-on-surface dark:text-slate-200 cursor-pointer"
+                    onClick={handleRegenerate}
+                    className="w-9 h-9 rounded-lg bg-surface-container dark:bg-slate-700 disabled:opacity-50 flex items-center justify-center text-on-surface dark:text-slate-200 cursor-pointer"
                   >
-                    <span className="material-symbols-outlined text-[18px]">refresh</span>
+                    <span className={`material-symbols-outlined text-[18px] ${regenerating ? 'animate-spin' : ''}`}>
+                      refresh
+                    </span>
                   </button>
                 </div>
               </div>

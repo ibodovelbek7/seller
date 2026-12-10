@@ -2,18 +2,33 @@ import React, { useState } from 'react';
 import { SafeImage } from '../components/SafeImage';
 import { useApp } from '../context/AppContext';
 import { BRAND_LOGO_URL } from '../data/seedData';
+import { getReadableErrorMessage } from '../services/apiClient';
+import { authApi } from '../services/authApi';
 import { Language } from '../types';
+
+type ForgotStep = 'phone' | 'verify' | 'reset';
 
 export const LoginScreen: React.FC = () => {
   const { language, setLanguage, login, showToast } = useApp();
-  const [phone, setPhone] = useState('90 123 45 67');
-  const [password, setPassword] = useState('olibkel2026');
+  const [loginMode, setLoginMode] = useState<'seller' | 'worker'>('seller');
+  const [phone, setPhone] = useState('');
+  const [password, setPassword] = useState('');
   const [showPwd, setShowPwd] = useState(false);
   const [agreed, setAgreed] = useState(true);
   const [langMenuOpen, setLangMenuOpen] = useState(false);
   const [errorMsg, setErrorMsg] = useState('');
+  const [submitting, setSubmitting] = useState(false);
+
+  // Real 3-step forgot password modal state
   const [forgotOpen, setForgotOpen] = useState(false);
+  const [forgotStep, setForgotStep] = useState<ForgotStep>('phone');
   const [resetPhone, setResetPhone] = useState('');
+  const [resetCode, setResetCode] = useState('');
+  const [resetToken, setResetToken] = useState('');
+  const [newPassword, setNewPassword] = useState('');
+  const [confirmNewPassword, setConfirmNewPassword] = useState('');
+  const [forgotError, setForgotError] = useState('');
+  const [forgotLoading, setForgotLoading] = useState(false);
 
   const langLabels: Record<Language, string> = {
     uz: 'O‘zbekcha',
@@ -21,27 +36,131 @@ export const LoginScreen: React.FC = () => {
     en: 'English',
   };
 
-  const handlePhoneChange = (e: React.ChangeEvent<HTMLInputElement>) => {
-    let digits = e.target.value.replace(/\D/g, '');
+  const formatUzPhone = (raw: string) => {
+    let digits = raw.replace(/\D/g, '');
+    if (digits.startsWith('998')) digits = digits.slice(3);
     if (digits.length > 9) digits = digits.slice(0, 9);
     let formatted = '';
     if (digits.length > 0) formatted += digits.slice(0, 2);
     if (digits.length > 2) formatted += ' ' + digits.slice(2, 5);
     if (digits.length > 5) formatted += ' ' + digits.slice(5, 7);
     if (digits.length > 7) formatted += ' ' + digits.slice(7, 9);
-    setPhone(formatted);
+    return formatted;
+  };
+
+  const handlePhoneChange = (e: React.ChangeEvent<HTMLInputElement>) => {
+    setPhone(formatUzPhone(e.target.value));
     setErrorMsg('');
   };
 
-  const handleSubmit = (e: React.FormEvent) => {
+  const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (submitting) return;
     if (!agreed) {
       setErrorMsg('Iltimos, foydalanish shartlariga rozilik bildiring');
       return;
     }
-    const ok = login(phone, password);
-    if (!ok) {
+    const digits = phone.replace(/\D/g, '');
+    if (digits.length < 9 || !password.trim()) {
       setErrorMsg('Telefon raqami (9 ta raqam) va parolni to‘g‘ri kiriting');
+      return;
+    }
+    setSubmitting(true);
+    setErrorMsg('');
+    try {
+      const res = await login(phone, password, loginMode);
+      if (!res.ok) {
+        setErrorMsg(res.error || 'Telefon raqami yoki parol noto‘g‘ri');
+      }
+    } finally {
+      setSubmitting(false);
+    }
+  };
+
+  const openForgotModal = () => {
+    setForgotStep('phone');
+    setResetPhone(phone);
+    setResetCode('');
+    setResetToken('');
+    setNewPassword('');
+    setConfirmNewPassword('');
+    setForgotError('');
+    setForgotOpen(true);
+  };
+
+  const handleForgotSendCode = async (e: React.FormEvent) => {
+    e.preventDefault();
+    const digits = resetPhone.replace(/\D/g, '');
+    if (digits.length < 9) {
+      setForgotError('Telefon raqamini to‘liq kiriting (9 ta raqam)');
+      return;
+    }
+    setForgotLoading(true);
+    setForgotError('');
+    try {
+      await authApi.forgotPassword(resetPhone);
+      setForgotStep('verify');
+      showToast('SMS tasdiqlash kodi yuborildi', 'sms');
+    } catch (err) {
+      setForgotError(getReadableErrorMessage(err, 'SMS kod yuborishda xatolik yuz berdi'));
+    } finally {
+      setForgotLoading(false);
+    }
+  };
+
+  const handleForgotVerifyCode = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (resetCode.trim().length < 4) {
+      setForgotError('Tasdiqlash kodini kiriting');
+      return;
+    }
+    setForgotLoading(true);
+    setForgotError('');
+    try {
+      const res = await authApi.verifyForgotPassword({
+        phone_number: resetPhone,
+        code: resetCode.trim(),
+      });
+      const token = res.reset_token || res.token || '';
+      if (!token) {
+        setForgotError('Reset token olinmadi. Qayta urinib ko‘ring.');
+        return;
+      }
+      setResetToken(token);
+      setForgotStep('reset');
+    } catch (err) {
+      setForgotError(getReadableErrorMessage(err, 'Tasdiqlash kodi noto‘g‘ri yoki muddati o‘tgan'));
+    } finally {
+      setForgotLoading(false);
+    }
+  };
+
+  const handleForgotResetPassword = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (newPassword.trim().length < 6) {
+      setForgotError('Yangi parol kamida 6 ta belgidan iborat bo‘lishi kerak');
+      return;
+    }
+    if (newPassword !== confirmNewPassword) {
+      setForgotError('Parollar bir-biriga mos kelmadi');
+      return;
+    }
+    setForgotLoading(true);
+    setForgotError('');
+    try {
+      await authApi.resetForgotPassword({
+        phone_number: resetPhone,
+        reset_token: resetToken,
+        new_password: newPassword,
+      });
+      setForgotOpen(false);
+      setPhone(formatUzPhone(resetPhone));
+      setPassword('');
+      showToast('Parol muvaffaqiyatli yangilandi! Endi tizimga kiring.', 'verified_user');
+    } catch (err) {
+      setForgotError(getReadableErrorMessage(err, 'Parolni yangilab bo‘lmadi'));
+    } finally {
+      setForgotLoading(false);
     }
   };
 
@@ -81,8 +200,8 @@ export const LoginScreen: React.FC = () => {
           </p>
           <div className="grid grid-cols-3 gap-3 pt-2">
             <div className="p-3.5 rounded-xl bg-white/10 backdrop-blur-sm">
-              <div className="text-2xl font-bold tabular-nums">3+</div>
-              <div className="text-xs text-on-primary/80 mt-0.5">Filiallar nazorati</div>
+              <div className="text-2xl font-bold tabular-nums">POS</div>
+              <div className="text-xs text-on-primary/80 mt-0.5">Kassa va smena</div>
             </div>
             <div className="p-3.5 rounded-xl bg-white/10 backdrop-blur-sm">
               <div className="text-2xl font-bold tabular-nums">24/7</div>
@@ -160,19 +279,53 @@ export const LoginScreen: React.FC = () => {
               </span>
             </div>
             <p className="text-xs text-on-surface-variant dark:text-slate-400 max-w-[270px]">
-              Tadbirkorlar va do‘kon egalari uchun boshqaruv tizimi
+              Tadbirkorlar va do‘kon xodimlari uchun boshqaruv tizimi
             </p>
           </div>
 
           {/* Main Login Surface Card */}
           <div className="w-full bg-surface-container-lowest dark:bg-slate-900 rounded-xl shadow-sm p-5 border border-surface-container/60 dark:border-slate-800 flex flex-col gap-4">
-            <div className="flex flex-col gap-1">
-              <h2 className="text-lg font-bold text-on-surface dark:text-white">
-                Xush kelibsiz! 👋
-              </h2>
-              <p className="text-xs text-on-surface-variant dark:text-slate-400">
-                Do‘konlaringizni boshqarish uchun hisobingizga kiring
-              </p>
+            <div className="flex items-start justify-between gap-2">
+              <div className="flex flex-col gap-1">
+                <h2 className="text-lg font-bold text-on-surface dark:text-white">
+                  Hisobga kirish
+                </h2>
+                <p className="text-xs text-on-surface-variant dark:text-slate-400">
+                  Do‘konlaringizni boshqarish uchun OlibKel hisobingizga kiring
+                </p>
+              </div>
+            </div>
+
+            {/* Role Toggle (Seller vs Worker) */}
+            <div className="grid grid-cols-2 gap-1.5 p-1 rounded-xl bg-surface-container-low dark:bg-slate-800">
+              <button
+                type="button"
+                onClick={() => {
+                  setLoginMode('seller');
+                  setErrorMsg('');
+                }}
+                className={`h-9 rounded-lg text-xs font-semibold transition-all cursor-pointer ${
+                  loginMode === 'seller'
+                    ? 'bg-surface-container-lowest dark:bg-slate-900 text-primary shadow-xs'
+                    : 'text-on-surface-variant dark:text-slate-400 hover:text-on-surface'
+                }`}
+              >
+                Do‘kon egasi (Seller)
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setLoginMode('worker');
+                  setErrorMsg('');
+                }}
+                className={`h-9 rounded-lg text-xs font-semibold transition-all cursor-pointer ${
+                  loginMode === 'worker'
+                    ? 'bg-surface-container-lowest dark:bg-slate-900 text-primary shadow-xs'
+                    : 'text-on-surface-variant dark:text-slate-400 hover:text-on-surface'
+                }`}
+              >
+                Do‘kon xodimi (Worker)
+              </button>
             </div>
 
             <form className="flex flex-col gap-4" onSubmit={handleSubmit}>
@@ -184,7 +337,7 @@ export const LoginScreen: React.FC = () => {
                 >
                   <span>Telefon raqami</span>
                   <span className="text-[11px] text-outline dark:text-slate-400 font-medium">
-                    SMS orqali tasdiqlanadi
+                    O‘zbekiston (+998)
                   </span>
                 </label>
                 <div className="relative flex items-center w-full h-12 rounded-lg bg-surface-container-low dark:bg-slate-800 transition-all focus-within:bg-surface-container-lowest dark:focus-within:bg-slate-800 focus-within:ring-2 focus-within:ring-primary/30">
@@ -224,6 +377,7 @@ export const LoginScreen: React.FC = () => {
                     id="phone-input"
                     type="tel"
                     inputMode="numeric"
+                    autoComplete="tel-national"
                     maxLength={12}
                     value={phone}
                     onChange={handlePhoneChange}
@@ -248,12 +402,13 @@ export const LoginScreen: React.FC = () => {
                   <input
                     id="password-input"
                     type={showPwd ? 'text' : 'password'}
+                    autoComplete="current-password"
                     value={password}
                     onChange={(e) => {
                       setPassword(e.target.value);
                       setErrorMsg('');
                     }}
-                    placeholder="••••••••"
+                    placeholder="Parolingizni kiriting"
                     className="w-full h-full px-2 bg-transparent text-on-surface dark:text-white text-base placeholder:text-outline focus:outline-none"
                   />
                   <button
@@ -273,7 +428,7 @@ export const LoginScreen: React.FC = () => {
               <div className="flex items-center justify-end -mt-1">
                 <button
                   type="button"
-                  onClick={() => setForgotOpen(true)}
+                  onClick={openForgotModal}
                   className="text-xs text-primary font-semibold hover:underline cursor-pointer"
                 >
                   Parolni unutdingizmi?
@@ -293,8 +448,16 @@ export const LoginScreen: React.FC = () => {
                     }}
                     className="peer sr-only"
                   />
-                  <div className="w-5 h-5 rounded bg-surface-container-high dark:bg-slate-700 peer-checked:bg-primary transition-all flex items-center justify-center">
-                    <span className="material-symbols-outlined text-white text-[16px] font-bold opacity-0 peer-checked:opacity-100 transition-opacity">
+                  <div
+                    className={`w-5 h-5 rounded transition-all flex items-center justify-center ${
+                      agreed ? 'bg-primary' : 'bg-surface-container-high dark:bg-slate-700'
+                    }`}
+                  >
+                    <span
+                      className={`material-symbols-outlined text-white text-[16px] font-bold transition-opacity ${
+                        agreed ? 'opacity-100' : 'opacity-0'
+                      }`}
+                    >
                       check
                     </span>
                   </div>
@@ -332,10 +495,13 @@ export const LoginScreen: React.FC = () => {
               {/* Primary CTA */}
               <button
                 type="submit"
-                className="w-full h-12 mt-1 rounded-xl bg-primary hover:bg-primary-container active:scale-[0.98] transition-all text-on-primary text-sm font-semibold flex items-center justify-center gap-2 shadow-sm cursor-pointer"
+                disabled={submitting}
+                className="w-full h-12 mt-1 rounded-xl bg-primary hover:bg-primary-container disabled:opacity-60 active:scale-[0.98] transition-all text-on-primary text-sm font-semibold flex items-center justify-center gap-2 shadow-sm cursor-pointer"
               >
-                <span>Kirish</span>
-                <span className="material-symbols-outlined text-[18px]">arrow_forward</span>
+                <span>{submitting ? 'Kirilmoqda...' : 'Kirish'}</span>
+                <span className={`material-symbols-outlined text-[18px] ${submitting ? 'animate-spin' : ''}`}>
+                  {submitting ? 'progress_activity' : 'arrow_forward'}
+                </span>
               </button>
             </form>
           </div>
@@ -374,51 +540,157 @@ export const LoginScreen: React.FC = () => {
         </div>
       </div>
 
-      {/* Forgot Password Modal */}
+      {/* Real 3-Step Forgot Password Modal */}
       {forgotOpen && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 backdrop-blur-xs p-4">
-          <div className="w-full max-w-sm bg-surface-container-lowest dark:bg-slate-900 rounded-2xl p-5 shadow-2xl space-y-4">
+          <div className="w-full max-w-sm bg-surface-container-lowest dark:bg-slate-900 rounded-2xl p-5 shadow-2xl space-y-4 border border-surface-container dark:border-slate-800">
             <div className="flex items-center justify-between">
-              <h3 className="text-base font-bold text-on-surface dark:text-white">
-                Parolni tiklash
-              </h3>
+              <div>
+                <h3 className="text-base font-bold text-on-surface dark:text-white">
+                  Parolni tiklash
+                </h3>
+                <p className="text-[11px] text-outline dark:text-slate-400 mt-0.5">
+                  Bosqich {forgotStep === 'phone' ? '1 / 3' : forgotStep === 'verify' ? '2 / 3' : '3 / 3'}
+                </p>
+              </div>
               <button
                 type="button"
+                aria-label="Yopish"
                 onClick={() => setForgotOpen(false)}
                 className="w-8 h-8 rounded-full bg-surface-container dark:bg-slate-800 flex items-center justify-center cursor-pointer"
               >
                 <span className="material-symbols-outlined text-[18px]">close</span>
               </button>
             </div>
-            <p className="text-xs text-on-surface-variant dark:text-slate-400">
-              Tasdiqlash kodini olish uchun ro‘yxatdan o‘tgan telefon raqamingizni kiriting.
-            </p>
-            <input
-              type="tel"
-              value={resetPhone}
-              onChange={(e) => setResetPhone(e.target.value)}
-              placeholder="+998 90 123 45 67"
-              className="w-full h-11 px-3 rounded-xl bg-surface-container-low dark:bg-slate-800 text-sm text-on-surface dark:text-white focus:outline-none focus:ring-2 focus:ring-primary"
-            />
-            <div className="flex gap-2">
-              <button
-                type="button"
-                onClick={() => setForgotOpen(false)}
-                className="flex-1 h-11 rounded-xl bg-surface-container dark:bg-slate-800 text-sm font-semibold cursor-pointer"
-              >
-                Bekor qilish
-              </button>
-              <button
-                type="button"
-                onClick={() => {
-                  setForgotOpen(false);
-                  showToast('SMS tasdiqlash kodi yuborildi!', 'sms');
-                }}
-                className="flex-1 h-11 rounded-xl bg-primary text-on-primary text-sm font-semibold cursor-pointer"
-              >
-                Kod yuborish
-              </button>
-            </div>
+
+            {forgotStep === 'phone' && (
+              <form onSubmit={handleForgotSendCode} className="space-y-3">
+                <p className="text-xs text-on-surface-variant dark:text-slate-400">
+                  SMS tasdiqlash kodini olish uchun ro‘yxatdan o‘tgan telefon raqamingizni kiriting.
+                </p>
+                <div className="flex items-center h-11 px-3 rounded-xl bg-surface-container-low dark:bg-slate-800 focus-within:ring-2 focus-within:ring-primary">
+                  <span className="text-sm font-semibold text-on-surface dark:text-white mr-2">+998</span>
+                  <input
+                    type="tel"
+                    inputMode="numeric"
+                    value={resetPhone}
+                    onChange={(e) => {
+                      setResetPhone(formatUzPhone(e.target.value));
+                      setForgotError('');
+                    }}
+                    placeholder="90 123 45 67"
+                    className="w-full bg-transparent text-sm text-on-surface dark:text-white focus:outline-none tabular-nums"
+                  />
+                </div>
+                {forgotError && (
+                  <p className="text-xs text-error font-medium">{forgotError}</p>
+                )}
+                <div className="flex gap-2 pt-1">
+                  <button
+                    type="button"
+                    onClick={() => setForgotOpen(false)}
+                    className="flex-1 h-11 rounded-xl bg-surface-container dark:bg-slate-800 text-sm font-semibold cursor-pointer"
+                  >
+                    Bekor qilish
+                  </button>
+                  <button
+                    type="submit"
+                    disabled={forgotLoading}
+                    className="flex-1 h-11 rounded-xl bg-primary disabled:opacity-60 text-on-primary text-sm font-semibold cursor-pointer"
+                  >
+                    {forgotLoading ? 'Yuborilmoqda...' : 'Kod yuborish'}
+                  </button>
+                </div>
+              </form>
+            )}
+
+            {forgotStep === 'verify' && (
+              <form onSubmit={handleForgotVerifyCode} className="space-y-3">
+                <p className="text-xs text-on-surface-variant dark:text-slate-400">
+                  +998 {resetPhone} raqamiga yuborilgan SMS kodni kiriting.
+                </p>
+                <input
+                  type="text"
+                  inputMode="numeric"
+                  value={resetCode}
+                  onChange={(e) => {
+                    setResetCode(e.target.value.replace(/\D/g, '').slice(0, 6));
+                    setForgotError('');
+                  }}
+                  placeholder="SMS kod (masalan: 123456)"
+                  className="w-full h-11 px-3 rounded-xl bg-surface-container-low dark:bg-slate-800 text-sm text-on-surface dark:text-white tracking-widest font-mono focus:outline-none focus:ring-2 focus:ring-primary"
+                />
+                {forgotError && (
+                  <p className="text-xs text-error font-medium">{forgotError}</p>
+                )}
+                <div className="flex gap-2 pt-1">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setForgotStep('phone');
+                      setForgotError('');
+                    }}
+                    className="flex-1 h-11 rounded-xl bg-surface-container dark:bg-slate-800 text-sm font-semibold cursor-pointer"
+                  >
+                    Orqaga
+                  </button>
+                  <button
+                    type="submit"
+                    disabled={forgotLoading}
+                    className="flex-1 h-11 rounded-xl bg-primary disabled:opacity-60 text-on-primary text-sm font-semibold cursor-pointer"
+                  >
+                    {forgotLoading ? 'Tekshirilmoqda...' : 'Tasdiqlash'}
+                  </button>
+                </div>
+              </form>
+            )}
+
+            {forgotStep === 'reset' && (
+              <form onSubmit={handleForgotResetPassword} className="space-y-3">
+                <p className="text-xs text-on-surface-variant dark:text-slate-400">
+                  Hisobingiz uchun yangi parol o‘rnating (kamida 6 ta belgi).
+                </p>
+                <input
+                  type="password"
+                  value={newPassword}
+                  onChange={(e) => {
+                    setNewPassword(e.target.value);
+                    setForgotError('');
+                  }}
+                  placeholder="Yangi parol"
+                  className="w-full h-11 px-3 rounded-xl bg-surface-container-low dark:bg-slate-800 text-sm text-on-surface dark:text-white focus:outline-none focus:ring-2 focus:ring-primary"
+                />
+                <input
+                  type="password"
+                  value={confirmNewPassword}
+                  onChange={(e) => {
+                    setConfirmNewPassword(e.target.value);
+                    setForgotError('');
+                  }}
+                  placeholder="Yangi parolni tasdiqlang"
+                  className="w-full h-11 px-3 rounded-xl bg-surface-container-low dark:bg-slate-800 text-sm text-on-surface dark:text-white focus:outline-none focus:ring-2 focus:ring-primary"
+                />
+                {forgotError && (
+                  <p className="text-xs text-error font-medium">{forgotError}</p>
+                )}
+                <div className="flex gap-2 pt-1">
+                  <button
+                    type="button"
+                    onClick={() => setForgotOpen(false)}
+                    className="flex-1 h-11 rounded-xl bg-surface-container dark:bg-slate-800 text-sm font-semibold cursor-pointer"
+                  >
+                    Bekor qilish
+                  </button>
+                  <button
+                    type="submit"
+                    disabled={forgotLoading}
+                    className="flex-1 h-11 rounded-xl bg-primary disabled:opacity-60 text-on-primary text-sm font-semibold cursor-pointer"
+                  >
+                    {forgotLoading ? 'Saqlanmoqda...' : 'Parolni saqlash'}
+                  </button>
+                </div>
+              </form>
+            )}
           </div>
         </div>
       )}

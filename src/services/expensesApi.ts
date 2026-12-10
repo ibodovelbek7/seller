@@ -232,4 +232,32 @@ export const expensesApi = {
       query: params,
     });
   },
+
+  getMonths(storeId: number | string): Promise<{ months?: string[]; items?: unknown[] }> {
+    return apiEnvelope(`/api/v1/stores/${storeId}/expenses/months`);
+  },
+
+  getObligations(
+    storeId: number | string,
+    params?: { status?: string; page?: number; limit?: number }
+  ): Promise<{ items?: unknown[]; summary?: Record<string, unknown>; [key: string]: unknown }> {
+    return apiEnvelope(`/api/v1/stores/${storeId}/expenses/obligations`, {
+      query: params,
+    });
+  },
+
+  payRecurring(
+    storeId: number | string,
+    recurringId: number,
+    payload?: {
+      amount?: number;
+      payment_method?: 'cash' | 'card' | 'bank_transfer' | 'click' | 'payme' | 'other';
+      note?: string | null;
+    }
+  ): Promise<Record<string, unknown>> {
+    return apiEnvelope(`/api/v1/stores/${storeId}/expenses/recurring/${recurringId}/pay`, {
+      method: 'POST',
+      body: payload ?? {},
+    });
+  },
 };

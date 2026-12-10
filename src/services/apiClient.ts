@@ -1,4 +1,5 @@
 import { Language } from '../types';
+import { resolveMediaUrlWithBase } from '../utils/apiMappers';
 
 export interface ApiRequestOptions extends Omit<RequestInit, 'body'> {
   body?: unknown;
@@ -51,6 +52,9 @@ const STORAGE_KEYS = {
 
 const RAW_BASE_URL =
   (import.meta.env.VITE_API_BASE_URL as string | undefined)?.trim() || '';
+const RAW_MEDIA_BASE_URL =
+  (import.meta.env.VITE_MEDIA_BASE_URL as string | undefined)?.trim() || 'https://taxi.olibkel.app';
+const APP_VERSION_HEADER = '2.4.0';
 
 let onAuthExpiredListener: (() => void) | null = null;
 let refreshInFlight: Promise<string | null> | null = null;
@@ -78,6 +82,9 @@ function writeStorage(key: string, value: string | null): void {
 export const apiConfig = {
   get baseUrl(): string {
     return RAW_BASE_URL.replace(/\/+$/, '');
+  },
+  get mediaBaseUrl(): string {
+    return RAW_MEDIA_BASE_URL.replace(/\/+$/, '');
   },
   getAccessToken(): string | null {
     return readStorage(STORAGE_KEYS.accessToken);
@@ -142,14 +149,7 @@ export const apiConfig = {
 };
 
 export function resolveMediaUrl(url: string | null | undefined): string {
-  if (!url) return '';
-  if (url.startsWith('http://') || url.startsWith('https://') || url.startsWith('blob:') || url.startsWith('data:')) {
-    return url;
-  }
-  if (url.startsWith('/')) {
-    return `${apiConfig.baseUrl}${url}`;
-  }
-  return `${apiConfig.baseUrl}/${url}`;
+  return resolveMediaUrlWithBase(url, apiConfig.mediaBaseUrl);
 }
 
 export function generateIdempotencyKey(): string {
@@ -242,6 +242,7 @@ async function performSingleFlightRefresh(): Promise<string | null> {
           'Content-Type': 'application/json',
           Accept: 'application/json',
           'Accept-Language': apiConfig.getLanguage(),
+          'X-App-Version': APP_VERSION_HEADER,
         },
         body: JSON.stringify({ refresh_token: refreshToken }),
       });
@@ -299,6 +300,7 @@ async function rawFetch(
   const mergedHeaders: Record<string, string> = {
     Accept: 'application/json',
     'Accept-Language': apiConfig.getLanguage(),
+    'X-App-Version': APP_VERSION_HEADER,
     ...(isFormData ? {} : { 'Content-Type': 'application/json' }),
     ...(token ? { Authorization: `Bearer ${token}` } : {}),
     ...(idempotencyKey ? { 'Idempotency-Key': idempotencyKey } : {}),
@@ -475,6 +477,7 @@ export async function connectSellerNotificationsSse(
     Authorization: `Bearer ${token}`,
     Accept: 'text/event-stream',
     'Accept-Language': apiConfig.getLanguage(),
+    'X-App-Version': APP_VERSION_HEADER,
   };
   if (handlers.lastEventId) {
     headers['Last-Event-ID'] = handlers.lastEventId;
@@ -566,12 +569,27 @@ export async function connectSellerNotificationsSse(
   }
 }
 
+const ERROR_CODE_LABELS: Record<string, string> = {
+  invalid_credentials: 'Telefon raqami yoki parol noto‘g‘ri',
+  INVALID_CREDENTIALS: 'Telefon raqami yoki parol noto‘g‘ri',
+  user_not_found: 'Bu telefon raqami bilan hisob topilmadi',
+  account_inactive: 'Hisobingiz vaqtincha bloklangan yoki faol emas',
+  invalid_otp: 'Tasdiqlash kodi noto‘g‘ri',
+  otp_expired: 'Tasdiqlash kodi muddati tugagan. Yangi kod so‘rang',
+  too_many_requests: 'Juda ko‘p urinish. Biroz kutib qayta urinib ko‘ring',
+  permission_denied: 'Bu amalni bajarish uchun ruxsatingiz yetarli emas',
+  forbidden: 'Bu amalni bajarish uchun ruxsatingiz yetarli emas',
+};
+
 export function getReadableErrorMessage(err: unknown, fallback = 'Xatolik yuz berdi'): string {
   if (err instanceof ApiClientError) {
+    const mapped = ERROR_CODE_LABELS[err.code] || ERROR_CODE_LABELS[err.message];
+    if (mapped) return mapped;
     return err.message || fallback;
   }
   if (err && typeof err === 'object' && 'message' in err && typeof (err as { message: unknown }).message === 'string') {
-    return (err as { message: string }).message;
+    const raw = (err as { message: string }).message;
+    return ERROR_CODE_LABELS[raw] || raw;
   }
   return fallback;
 }

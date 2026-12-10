@@ -199,4 +199,39 @@ export const productsApi = {
       { store_id: storeId }
     );
   },
+
+  getAttributeDefinitions(categoryId: number): Promise<unknown[]> {
+    return apiDirect<unknown[]>(`/api/v1/commerce/categories/${categoryId}/attributes`);
+  },
+
+  getSelectionGroups(productId: number): Promise<unknown[]> {
+    return apiDirect<unknown[]>(`/api/v1/commerce/products/${productId}/selection-groups`);
+  },
+
+  createSelectionGroup(
+    productId: number,
+    payload: Record<string, unknown>
+  ): Promise<Record<string, unknown>> {
+    return apiDirect(`/api/v1/commerce/products/${productId}/selection-groups`, {
+      method: 'POST',
+      body: payload,
+    });
+  },
+
+  updateSelectionGroup(
+    productId: number,
+    groupId: number,
+    payload: Record<string, unknown>
+  ): Promise<Record<string, unknown>> {
+    return apiDirect(`/api/v1/commerce/products/${productId}/selection-groups/${groupId}`, {
+      method: 'PUT',
+      body: payload,
+    });
+  },
+
+  deleteSelectionGroup(productId: number, groupId: number): Promise<void> {
+    return apiDirect<void>(`/api/v1/commerce/products/${productId}/selection-groups/${groupId}`, {
+      method: 'DELETE',
+    });
+  },
 };

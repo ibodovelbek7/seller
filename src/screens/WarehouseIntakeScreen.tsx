@@ -69,23 +69,25 @@ export const WarehouseIntakeScreen: React.FC = () => {
     }
   };
 
-  const handleQuickAddSupplier = (e: React.FormEvent) => {
+  const handleQuickAddSupplier = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!newSupName.trim() || !newSupPhone.trim()) return;
-    const created = addSupplier({
+    const created = await addSupplier({
       storeId: currentStore.id,
       name: newSupName.trim(),
       phone: newSupPhone.trim(),
       company: newSupCompany.trim() || undefined,
     });
-    setSupplierId(created.id);
+    if (created) {
+      setSupplierId(created.id);
+    }
     setQuickSupplierOpen(false);
     setNewSupName('');
     setNewSupPhone('');
     setNewSupCompany('');
   };
 
-  const handleSubmit = (e: React.FormEvent) => {
+  const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!supplierId || !warehouseItemId) {
       showToast("Ta'minotchi va mahsulotni tanlang", 'error');
@@ -95,15 +97,21 @@ export const WarehouseIntakeScreen: React.FC = () => {
       showToast('Miqdorni 0 dan katta kiriting', 'error');
       return;
     }
-    const created = createWarehouseIntake({
+    const created = await createWarehouseIntake({
       storeId: currentStore.id,
       supplierId,
-      warehouseItemId,
       invoiceNumber,
-      dateLabel,
-      quantity,
-      unitPrice,
+      receivedAtIso: new Date().toISOString(),
+      paymentMethod: 'cash',
       paidAmount: Math.max(0, paidAmount),
+      note: dateLabel || undefined,
+      items: [
+        {
+          product_id: Number(warehouseItemId) || 0,
+          quantity,
+          cost_price: unitPrice,
+        },
+      ],
     });
     if (created) {
       navigate('warehouse', { storeId: currentStore.id });

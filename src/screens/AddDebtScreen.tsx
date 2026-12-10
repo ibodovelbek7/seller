@@ -79,10 +79,10 @@ export const AddDebtScreen: React.FC = () => {
     addedAmount > 0 &&
     (mode === 'existing' ? Boolean(chosenDebtor) : newName.trim().length >= 2);
 
-  const handleSubmit = (e: React.FormEvent) => {
+  const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!canSubmit) return;
-    const res = createManualDebt({
+    const res = await createManualDebt({
       storeId: store.id,
       debtorId: chosenDebtor?.id,
       customerName: chosenDebtor ? chosenDebtor.customerName : newName.trim(),
@@ -96,7 +96,9 @@ export const AddDebtScreen: React.FC = () => {
       note: note.trim() || undefined,
       sendSms,
     });
-    navigate('debtor-profile', { debtorId: res.debtor.id });
+    if (res) {
+      navigate('debtor-profile', { debtorId: res.debtor.id });
+    }
   };
 
   return (

@@ -65,7 +65,7 @@ const ROLE_CARDS: {
 ];
 
 export const StaffInviteScreen: React.FC = () => {
-  const { stores, selectedStoreId, inviteStaffMember, navigate } = useApp();
+  const { stores, selectedStoreId, customRoles, inviteStaffMember, navigate } = useApp();
   const store = stores.find((s) => s.id === selectedStoreId) || stores[0];
 
   const [phoneDigits, setPhoneDigits] = useState('97 555 44 33');
@@ -109,26 +109,25 @@ export const StaffInviteScreen: React.FC = () => {
     setSalaryAmount(Number.isFinite(num) ? num : 0);
   };
 
-  const handleSubmit = (e: React.FormEvent) => {
+  const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!isPhoneValid || salaryAmount <= 0) return;
 
     const formattedPhone = `+998 ${cleanDigits.slice(0, 2)} ${cleanDigits.slice(2, 5)} ${cleanDigits.slice(5, 7)} ${cleanDigits.slice(7, 9)}`;
-    const permissionKeys = ROLE_TEMPLATE_PRESETS[roleConfig.templateKey].keys;
+    const matchedRole =
+      customRoles.find((r) => r.baseTemplate === roleConfig.templateKey) || customRoles[0];
+    const roleId = Number(matchedRole?.id) || 1;
 
-    const inv = inviteStaffMember({
+    const inv = await inviteStaffMember({
       storeId: store.id,
       fullName: resolvedFullName,
       phone: formattedPhone,
-      role: selectedRole,
-      customTitle: customTitle.trim() || roleConfig.title,
-      monthlySalary: salaryAmount,
-      paymentDay,
-      startDateLabel,
-      permissionKeys,
-      note,
+      roleId,
+      note: note.trim() || `${customTitle.trim() || roleConfig.title} · ${formatSum(salaryAmount)} so‘m`,
     });
-    navigate('staff-invitation', { invitationId: inv.id });
+    if (inv) {
+      navigate('staff-invitation', { invitationId: inv.id });
+    }
   };
 
   return (

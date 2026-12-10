@@ -266,6 +266,30 @@ export const ProfileScreen: React.FC = () => {
             </span>
           </label>
 
+          {/* Change Password */}
+          <button
+            type="button"
+            onClick={() => navigate('change-password')}
+            className="w-full flex items-center justify-between p-3 rounded-xl bg-surface-container-low dark:bg-slate-800 hover:bg-surface-container transition-colors text-left cursor-pointer"
+          >
+            <div className="flex items-center gap-3">
+              <span className="material-symbols-outlined text-primary text-[22px]">
+                lock_reset
+              </span>
+              <div>
+                <div className="text-sm font-semibold text-on-surface dark:text-white">
+                  Parolni o‘zgartirish
+                </div>
+                <div className="text-xs text-on-surface-variant dark:text-slate-400">
+                  Hisobingiz kirish parolini yangilash
+                </div>
+              </div>
+            </div>
+            <span className="material-symbols-outlined text-outline text-[20px]">
+              chevron_right
+            </span>
+          </button>
+
           {/* Support Link */}
           <a
             href="tel:+998712000000"

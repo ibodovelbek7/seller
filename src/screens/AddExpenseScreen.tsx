@@ -67,7 +67,7 @@ export const AddExpenseScreen: React.FC = () => {
     }
   };
 
-  const handleSubmit = (e: React.FormEvent) => {
+  const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!title.trim() || numericAmount <= 0 || !selectedCat) {
       showToast('Xarajat nomi va summasini kiriting', 'warning');
@@ -77,7 +77,7 @@ export const AddExpenseScreen: React.FC = () => {
     const paidAmount =
       status === 'paid' ? numericAmount : status === 'unpaid' ? 0 : numericPartial;
 
-    const created = addExpense({
+    const created = await addExpense({
       storeId: store.id,
       title: title.trim(),
       category: selectedCat.key,
@@ -103,7 +103,9 @@ export const AddExpenseScreen: React.FC = () => {
       note: note.trim() || undefined,
     });
 
-    navigate('expense-detail', { expenseId: created.id });
+    if (created) {
+      navigate('expense-detail', { expenseId: created.id });
+    }
   };
 
   return (

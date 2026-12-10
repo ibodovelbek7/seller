@@ -69,11 +69,10 @@ export const RepayDebtScreen: React.FC = () => {
     );
   };
 
-  const handleSubmit = (e: React.FormEvent) => {
+  const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (allocation.totalApplied <= 0) return;
-    const receipt = recordFifoRepayment({
-      storeId: debtor.storeId,
+    const receipt = await recordFifoRepayment({
       debtorId: debtor.id,
       amount: allocation.totalApplied,
       method,

@@ -1,5 +1,8 @@
 import { PermissionGroupDef, RoleTemplateKey } from '../types';
 
+export const BRAND_LOGO_URL =
+  "data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64' fill='none'%3E%3Cdefs%3E%3ClinearGradient id='g' x1='0' y1='0' x2='64' y2='64' gradientUnits='userSpaceOnUse'%3E%3Cstop stop-color='%23006948'/%3E%3Cstop offset='1' stop-color='%2300855d'/%3E%3C/linearGradient%3E%3C/defs%3E%3Crect width='64' height='64' rx='16' fill='url(%23g)'/%3E%3Cpath d='M16 25C16 20.5817 19.5817 17 24 17H40C44.4183 17 48 20.5817 48 25V27.5C48 30.8137 45.3137 33.5 42 33.5C39.786 33.5 37.8522 32.3007 36.8139 30.5159C35.7756 32.3007 33.8418 33.5 31.6278 33.5C29.3823 33.5 27.4272 32.2677 26.3997 30.4434C25.3537 32.2627 23.3901 33.5 21.1278 33.5C17.745 33.5 16 30.7549 16 27.3722V25Z' stroke='%23ffffff' stroke-width='3.2' stroke-linecap='round' stroke-linejoin='round'/%3E%3Cpath d='M19.5 33.5V43C19.5 45.4853 21.5147 47.5 24 47.5H40C42.4853 47.5 44.5 45.4853 44.5 43V33.5' stroke='%23ffffff' stroke-width='3.2' stroke-linecap='round' stroke-linejoin='round'/%3E%3Cpath d='M27.5 47.5V39.5C27.5 38.3954 28.3954 37.5 29.5 37.5H34.5C35.6046 37.5 36.5 38.3954 36.5 39.5V47.5' stroke='%2385f8c4' stroke-width='3' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E";
+
 export function formatSum(value: number | null | undefined): string {
   if (value === null || value === undefined || Number.isNaN(value)) {
     return '0';

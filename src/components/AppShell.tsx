@@ -66,7 +66,8 @@ export const AppShell: React.FC<AppShellProps> = ({
         screen === 'repay-debt' ||
         screen === 'pos-cart' ||
         screen === 'pos-nasiya-setup' ||
-        screen === 'pos-new-debtor'
+        screen === 'pos-new-debtor' ||
+        screen === 'change-password'
       ? 'form'
       : 'list';
 
@@ -100,7 +101,7 @@ export const AppShell: React.FC<AppShellProps> = ({
       ? 'dashboard'
       : screen === 'orders' || screen === 'order-detail'
       ? 'orders'
-      : screen === 'profile' || screen === 'owner-profile'
+      : screen === 'profile' || screen === 'owner-profile' || screen === 'change-password'
       ? 'profile'
       : 'stores');
 

@@ -286,4 +286,22 @@ export const financeAnalyticsApi = {
       query: params,
     });
   },
+
+  getProfitLoss(
+    storeId: number | string,
+    params?: { year?: number; month?: number | 'all'; from?: string; to?: string }
+  ): Promise<Record<string, unknown>> {
+    return apiEnvelope(`/api/v1/stores/${storeId}/finance/profit-loss`, {
+      query: params,
+    });
+  },
+
+  getProfitLossLines(
+    storeId: number | string,
+    params?: { year?: number; month?: number | 'all'; from?: string; to?: string; page?: number; limit?: number }
+  ): Promise<Record<string, unknown>> {
+    return apiEnvelope(`/api/v1/stores/${storeId}/finance/profit-loss/lines`, {
+      query: params,
+    });
+  },
 };

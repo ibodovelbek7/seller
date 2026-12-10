@@ -35,8 +35,8 @@ export const ProductsScreen: React.FC = () => {
   const [scannerModalOpen, setScannerModalOpen] = useState(false);
 
   const storeProducts = useMemo(
-    () => products.filter((p) => p.storeId === currentStore.id),
-    [products, currentStore.id]
+    () => (currentStore ? products.filter((p) => p.storeId === currentStore.id) : []),
+    [products, currentStore]
   );
 
   const counts = useMemo(() => {
@@ -322,10 +322,19 @@ export const ProductsScreen: React.FC = () => {
             </div>
           </div>
 
-          <div className="flex items-center gap-2">
+          <div className="flex items-center gap-2 flex-wrap">
             <button
               type="button"
-              onClick={() => navigate('warehouse', { storeId: currentStore.id })}
+              onClick={() => navigate('master-catalog', { storeId: currentStore?.id })}
+              className="px-3 py-1.5 rounded-xl text-xs font-semibold shadow-sm active:scale-95 transition-all flex items-center gap-1 cursor-pointer bg-primary/10 text-primary hover:bg-primary/15"
+            >
+              <span className="material-symbols-outlined text-[16px]">library_books</span>
+              <span>Master katalog</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => navigate('warehouse', { storeId: currentStore?.id })}
               className="px-3 py-1.5 rounded-xl text-xs font-semibold shadow-sm active:scale-95 transition-all flex items-center gap-1 cursor-pointer bg-secondary-container/70 text-on-secondary-container hover:bg-secondary-container"
             >
               <span className="material-symbols-outlined text-[16px]">warehouse</span>

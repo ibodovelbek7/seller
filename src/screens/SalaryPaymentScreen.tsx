@@ -62,20 +62,20 @@ export const SalaryPaymentScreen: React.FC = () => {
     .join('')
     .slice(0, 2);
 
-  const handleConfirm = (e: React.FormEvent) => {
+  const handleConfirm = async (e: React.FormEvent) => {
     e.preventDefault();
     if (numericAmount <= 0) {
       showToast('To‘lov summasini kiriting', 'error');
       return;
     }
-    const ok = recordSalaryPayment({
-      payrollId: record.id,
+    const serverMethod: 'cash' | 'card' | 'bank_transfer' =
+      method === 'Karta' ? 'card' : method === 'Hisob raqam' ? 'bank_transfer' : 'cash';
+    const ok = await recordSalaryPayment({
+      staffId: Number(record.staffId),
       amount: numericAmount,
-      method,
-      dateLabel,
-      voucherNumber,
+      method: serverMethod,
+      period: record.periodLabel,
       note,
-      receiptFileName: attachedFile || undefined,
     });
     if (ok) {
       goBack();

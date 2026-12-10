@@ -1,17 +1,53 @@
-import React, { useRef } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { AppShell } from '../components/AppShell';
 import { useApp } from '../context/AppContext';
+import { StoreQrDto, storesApi } from '../services/storesApi';
 
 export const QrCodeScreen: React.FC = () => {
   const { stores, selectedStoreId, showToast } = useApp();
   const store = stores.find((s) => s.id === selectedStoreId) || stores[0];
   const svgRef = useRef<SVGSVGElement | null>(null);
+  const [qrData, setQrData] = useState<StoreQrDto | null>(null);
+  const [loadingQr, setLoadingQr] = useState(false);
 
-  const storeUrl = `https://olibkel.uz/store/${store.slug}`;
+  useEffect(() => {
+    if (!store?.id) return;
+    let cancelled = false;
+    setLoadingQr(true);
+    storesApi
+      .getStoreQr(store.id)
+      .then((res) => {
+        if (!cancelled) setQrData(res);
+      })
+      .catch(() => {
+        if (!cancelled) setQrData(null);
+      })
+      .finally(() => {
+        if (!cancelled) setLoadingQr(false);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [store?.id]);
 
-  const copyLink = async () => {
+  if (!store) {
+    return (
+      <AppShell mode="stack" title="Do‘kon QR Kodi">
+        <div className="p-6 rounded-2xl bg-surface-container-lowest dark:bg-slate-900 text-center text-sm text-outline">
+          Do‘kon ma’lumotlari yuklanmoqda...
+        </div>
+      </AppShell>
+    );
+  }
+
+  const storeUrl =
+    qrData?.primary_link ||
+    qrData?.web_link ||
+    `https://olibkel.app/store/${qrData?.store_slug || store.slug}`;
+
+  const copyLink = async (link = storeUrl) => {
     try {
-      await navigator.clipboard.writeText(storeUrl);
+      await navigator.clipboard.writeText(link);
     } catch {
       // Fallback ignored
     }
@@ -19,6 +55,17 @@ export const QrCodeScreen: React.FC = () => {
   };
 
   const downloadPng = () => {
+    if (qrData?.qr_code_base64) {
+      const link = document.createElement('a');
+      link.href = qrData.qr_code_base64;
+      link.download = `${qrData.store_slug || store.slug}-qr.png`;
+      document.body.appendChild(link);
+      link.click();
+      document.body.removeChild(link);
+      showToast('QR Kod muvaffaqiyatli saqlandi!', 'download');
+      return;
+    }
+
     const svg = svgRef.current;
     if (!svg) return;
     const serializer = new XMLSerializer();
@@ -81,7 +128,7 @@ export const QrCodeScreen: React.FC = () => {
               </div>
               <div className="flex flex-col min-w-0">
                 <h2 className="text-sm font-bold text-on-surface dark:text-white truncate">
-                  {store.name}
+                  {qrData?.store_name || store.name}
                 </h2>
                 <span className="text-[11px] font-mono text-outline dark:text-slate-400">
                   ID: {store.code}
@@ -94,68 +141,35 @@ export const QrCodeScreen: React.FC = () => {
             </div>
           </div>
 
-          {/* High-Density SVG QR Frame */}
+          {/* Real Backend QR Image (with clean loading/fallback) */}
           <div className="relative p-4 bg-white rounded-2xl shadow-sm mt-1 flex flex-col items-center justify-center">
-            <svg ref={svgRef} className="w-64 h-64" fill="currentColor" viewBox="0 0 200 200">
-              {/* Top-Left */}
-              <rect fill="#006948" height="50" rx="8" width="50" x="10" y="10" />
-              <rect fill="#ffffff" height="34" rx="4" width="34" x="18" y="18" />
-              <rect fill="#006948" height="20" rx="3" width="20" x="25" y="25" />
-              {/* Top-Right */}
-              <rect fill="#006948" height="50" rx="8" width="50" x="140" y="10" />
-              <rect fill="#ffffff" height="34" rx="4" width="34" x="148" y="18" />
-              <rect fill="#006948" height="20" rx="3" width="20" x="155" y="25" />
-              {/* Bottom-Left */}
-              <rect fill="#006948" height="50" rx="8" width="50" x="10" y="140" />
-              <rect fill="#ffffff" height="34" rx="4" width="34" x="18" y="148" />
-              <rect fill="#006948" height="20" rx="3" width="20" x="25" y="155" />
-              {/* Timing Patterns */}
-              {[68, 78, 88, 98, 108, 118, 128].map((cx) => (
-                <circle key={`tx-${cx}`} cx={cx} cy="20" fill="#151c27" r="3" />
-              ))}
-              {[68, 78, 88, 98, 108, 118, 128].map((cy) => (
-                <circle key={`ty-${cy}`} cx="20" cy={cy} fill="#151c27" r="3" />
-              ))}
-              {/* Dense QR Matrices */}
-              <rect fill="#151c27" height="15" rx="2" width="7" x="68" y="32" />
-              <rect fill="#151c27" height="7" rx="2" width="16" x="80" y="32" />
-              <rect fill="#151c27" height="8" rx="2" width="8" x="102" y="32" />
-              <rect fill="#151c27" height="7" rx="2" width="15" x="115" y="32" />
-              <rect fill="#151c27" height="7" rx="2" width="14" x="68" y="52" />
-              <rect fill="#151c27" height="14" rx="2" width="8" x="88" y="45" />
-              <rect fill="#151c27" height="7" rx="2" width="22" x="100" y="45" />
-              <rect fill="#151c27" height="14" rx="2" width="7" x="126" y="45" />
-              <rect fill="#151c27" height="7" rx="2" width="14" x="32" y="68" />
-              <rect fill="#151c27" height="14" rx="2" width="7" x="52" y="68" />
-              <rect fill="#151c27" height="8" rx="2" width="8" x="65" y="68" />
-              <rect fill="#151c27" height="7" rx="2" width="15" x="140" y="68" />
-              <rect fill="#151c27" height="15" rx="2" width="8" x="160" y="68" />
-              <rect fill="#151c27" height="7" rx="2" width="14" x="175" y="68" />
-              {/* Center Emblem Housing */}
-              <rect fill="#ffffff" height="52" rx="14" width="52" x="74" y="74" />
-              <rect fill="#006948" height="44" rx="10" width="44" x="78" y="78" />
-              <path
-                d="M93 88h14v2h-14zm-2 4h18v14a2 2 0 01-2 2H93a2 2 0 01-2-2V92zm7 4a3 3 0 00-3 3h2a1 1 0 012 0 1 1 0 012 0h2a3 3 0 00-3-3z"
-                fill="#ffffff"
+            {loadingQr ? (
+              <div className="w-64 h-64 rounded-xl bg-slate-100 animate-pulse flex items-center justify-center">
+                <span className="material-symbols-outlined text-primary text-[32px] animate-spin">
+                  progress_activity
+                </span>
+              </div>
+            ) : qrData?.qr_code_base64 ? (
+              <img
+                src={qrData.qr_code_base64}
+                alt={`${store.name} QR kodi`}
+                className="w-64 h-64 object-contain"
               />
-              {/* Bottom Matrices */}
-              <rect fill="#151c27" height="14" rx="2" width="7" x="68" y="140" />
-              <rect fill="#151c27" height="7" rx="2" width="14" x="80" y="140" />
-              <rect fill="#151c27" height="7" rx="2" width="22" x="100" y="132" />
-              <rect fill="#151c27" height="15" rx="2" width="8" x="126" y="132" />
-              <rect fill="#151c27" height="7" rx="2" width="14" x="68" y="160" />
-              <rect fill="#151c27" height="15" rx="2" width="8" x="86" y="152" />
-              <rect fill="#151c27" height="8" rx="2" width="15" x="98" y="148" />
-              <rect fill="#151c27" height="7" rx="2" width="14" x="118" y="148" />
-              <rect fill="#151c27" height="7" rx="2" width="15" x="140" y="140" />
-              <rect fill="#151c27" height="14" rx="2" width="7" x="160" y="140" />
-              <rect fill="#151c27" height="7" rx="2" width="16" x="172" y="140" />
-              <rect fill="#151c27" height="20" rx="2" width="7" x="140" y="160" />
-              <rect fill="#151c27" height="7" rx="2" width="14" x="152" y="160" />
-              <rect fill="#151c27" height="8" rx="2" width="18" x="170" y="152" />
-              <rect fill="#151c27" height="14" rx="2" width="8" x="170" y="168" />
-              <rect fill="#151c27" height="8" rx="2" width="8" x="182" y="168" />
-            </svg>
+            ) : (
+              <svg ref={svgRef} className="w-64 h-64" fill="currentColor" viewBox="0 0 200 200">
+                <rect fill="#006948" height="50" rx="8" width="50" x="10" y="10" />
+                <rect fill="#ffffff" height="34" rx="4" width="34" x="18" y="18" />
+                <rect fill="#006948" height="20" rx="3" width="20" x="25" y="25" />
+                <rect fill="#006948" height="50" rx="8" width="50" x="140" y="10" />
+                <rect fill="#ffffff" height="34" rx="4" width="34" x="148" y="18" />
+                <rect fill="#006948" height="20" rx="3" width="20" x="155" y="25" />
+                <rect fill="#006948" height="50" rx="8" width="50" x="10" y="140" />
+                <rect fill="#ffffff" height="34" rx="4" width="34" x="18" y="148" />
+                <rect fill="#006948" height="20" rx="3" width="20" x="25" y="155" />
+                <rect fill="#ffffff" height="52" rx="14" width="52" x="74" y="74" />
+                <rect fill="#006948" height="44" rx="10" width="44" x="78" y="78" />
+              </svg>
+            )}
             <span className="absolute top-2 left-2 w-3 h-3 border-t-2 border-l-2 border-primary/40 rounded-tl" />
             <span className="absolute top-2 right-2 w-3 h-3 border-t-2 border-r-2 border-primary/40 rounded-tr" />
             <span className="absolute bottom-2 left-2 w-3 h-3 border-b-2 border-l-2 border-primary/40 rounded-bl" />
@@ -172,7 +186,7 @@ export const QrCodeScreen: React.FC = () => {
         {/* Right Column: Link, Tips & Actions */}
         <div className="lg:col-span-6 flex flex-col gap-4">
           {/* Store Direct Public Link */}
-          <div className="bg-surface-container-lowest dark:bg-slate-900 rounded-xl p-4 shadow-sm border border-surface-container/60 dark:border-slate-800 flex flex-col gap-2">
+          <div className="bg-surface-container-lowest dark:bg-slate-900 rounded-xl p-4 shadow-sm border border-surface-container/60 dark:border-slate-800 flex flex-col gap-2.5">
             <div className="flex items-center gap-1.5">
               <span className="material-symbols-outlined material-symbols-filled text-[18px] text-primary">
                 link
@@ -190,13 +204,33 @@ export const QrCodeScreen: React.FC = () => {
               />
               <button
                 type="button"
-                onClick={copyLink}
+                onClick={() => copyLink(storeUrl)}
                 className="h-9 px-3.5 bg-primary-container text-on-primary-container hover:bg-primary transition-all rounded-md text-xs font-semibold flex items-center gap-1 active:scale-95 shadow-sm cursor-pointer"
               >
                 <span className="material-symbols-outlined text-[16px]">content_copy</span>
                 <span>Nusxalash</span>
               </button>
             </div>
+
+            {qrData?.telegram_link && qrData.telegram_link !== storeUrl && (
+              <div className="flex items-center justify-between gap-2 bg-surface-container-low dark:bg-slate-800 rounded-lg px-3 py-2">
+                <div className="min-w-0">
+                  <div className="text-[10px] font-semibold uppercase tracking-wider text-outline">
+                    Telegram Mini App havolasi
+                  </div>
+                  <div className="text-xs font-mono text-on-surface dark:text-slate-200 truncate">
+                    {qrData.telegram_link}
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => copyLink(qrData.telegram_link!)}
+                  className="px-2.5 py-1.5 rounded-md bg-surface-container-high dark:bg-slate-700 text-xs font-semibold cursor-pointer shrink-0"
+                >
+                  Nusxalash
+                </button>
+              </div>
+            )}
           </div>
 
           {/* Merchandising Tips */}
@@ -210,22 +244,22 @@ export const QrCodeScreen: React.FC = () => {
 
             <div className="flex flex-col gap-2">
               <div className="flex items-start gap-3 p-3 rounded-lg bg-surface-container-low dark:bg-slate-800">
-                <div className="w-8 h-8 rounded-full bg-secondary-container text-on-secondary-container flex items-center justify-center shrink-0 text-[16px]">
-                  🪧
+                <div className="w-8 h-8 rounded-full bg-secondary-container text-on-secondary-container flex items-center justify-center shrink-0">
+                  <span className="material-symbols-outlined text-[18px]">table_restaurant</span>
                 </div>
                 <div>
                   <h4 className="text-xs font-bold text-on-surface dark:text-white">
                     Stollar ustiga joylashtiring
                   </h4>
                   <p className="text-xs text-on-surface-variant dark:text-slate-400 mt-0.5">
-                    Stol ustiga teyp (stiker) qilib yopishtiring — ofitsiantni kutmasdan menyu ochiladi.
+                    Stol ustiga stiker qilib yopishtiring — ofitsiantni kutmasdan menyu ochiladi.
                   </p>
                 </div>
               </div>
 
               <div className="flex items-start gap-3 p-3 rounded-lg bg-surface-container-low dark:bg-slate-800">
-                <div className="w-8 h-8 rounded-full bg-primary-fixed text-on-primary-fixed flex items-center justify-center shrink-0 text-[16px]">
-                  🚪
+                <div className="w-8 h-8 rounded-full bg-primary-fixed text-on-primary-fixed flex items-center justify-center shrink-0">
+                  <span className="material-symbols-outlined text-[18px]">point_of_sale</span>
                 </div>
                 <div>
                   <h4 className="text-xs font-bold text-on-surface dark:text-white">
@@ -238,8 +272,8 @@ export const QrCodeScreen: React.FC = () => {
               </div>
 
               <div className="flex items-start gap-3 p-3 rounded-lg bg-surface-container-low dark:bg-slate-800">
-                <div className="w-8 h-8 rounded-full bg-tertiary-fixed text-on-tertiary-fixed flex items-center justify-center shrink-0 text-[16px]">
-                  📱
+                <div className="w-8 h-8 rounded-full bg-tertiary-fixed text-on-tertiary-fixed flex items-center justify-center shrink-0">
+                  <span className="material-symbols-outlined text-[18px]">share</span>
                 </div>
                 <div>
                   <h4 className="text-xs font-bold text-on-surface dark:text-white">

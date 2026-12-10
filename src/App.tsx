@@ -11,6 +11,7 @@ import { AppProvider, useApp } from './context/AppContext';
 import { AddDebtScreen } from './screens/AddDebtScreen';
 import { AddExpenseScreen } from './screens/AddExpenseScreen';
 import { AddProductScreen } from './screens/AddProductScreen';
+import { ChangePasswordScreen } from './screens/ChangePasswordScreen';
 import { CommunicationHistoryScreen } from './screens/CommunicationHistoryScreen';
 import { CustomRoleEditorScreen } from './screens/CustomRoleEditorScreen';
 import { DashboardScreen } from './screens/DashboardScreen';
@@ -23,10 +24,12 @@ import { EditStoreScreen } from './screens/EditStoreScreen';
 import { ExpenseAnalyticsScreen } from './screens/ExpenseAnalyticsScreen';
 import { ExpenseCategoriesScreen } from './screens/ExpenseCategoriesScreen';
 import { ExpenseDetailScreen } from './screens/ExpenseDetailScreen';
+import { ExpenseObligationsScreen } from './screens/ExpenseObligationsScreen';
 import { ExpensesScreen } from './screens/ExpensesScreen';
 import { GalleryScreen } from './screens/GalleryScreen';
 import { GlobalAnalyticsScreen } from './screens/GlobalAnalyticsScreen';
 import { LoginScreen } from './screens/LoginScreen';
+import { MasterCatalogScreen } from './screens/MasterCatalogScreen';
 import { NasiyaScreen } from './screens/NasiyaScreen';
 import { OrderDetailScreen } from './screens/OrderDetailScreen';
 import { OrdersScreen } from './screens/OrdersScreen';
@@ -50,6 +53,7 @@ import { PosShiftScreen } from './screens/PosShiftScreen';
 import { PosTransactionDetailScreen } from './screens/PosTransactionDetailScreen';
 import { ProductsScreen } from './screens/ProductsScreen';
 import { ProfileScreen } from './screens/ProfileScreen';
+import { ProfitLossScreen } from './screens/ProfitLossScreen';
 import { QrCodeScreen } from './screens/QrCodeScreen';
 import { RecurringExpensesScreen } from './screens/RecurringExpensesScreen';
 import { RepayDebtScreen } from './screens/RepayDebtScreen';
@@ -78,6 +82,7 @@ import { StoresScreen } from './screens/StoresScreen';
 import { SuppliersScreen } from './screens/SuppliersScreen';
 import { TelegramBotScreen } from './screens/TelegramBotScreen';
 import { UnsettledOrdersScreen } from './screens/UnsettledOrdersScreen';
+import { WarehouseInsightsScreen } from './screens/WarehouseInsightsScreen';
 import { WarehouseIntakeScreen } from './screens/WarehouseIntakeScreen';
 import { WarehouseProductScreen } from './screens/WarehouseProductScreen';
 import { WarehouseScreen } from './screens/WarehouseScreen';
@@ -238,6 +243,16 @@ const AppRouter: React.FC = () => {
         return <PosNewDebtorScreen />;
       case 'pos-nasiya-confirm':
         return <PosNasiyaConfirmScreen />;
+      case 'profit-loss':
+        return <ProfitLossScreen />;
+      case 'change-password':
+        return <ChangePasswordScreen />;
+      case 'master-catalog':
+        return <MasterCatalogScreen />;
+      case 'expense-obligations':
+        return <ExpenseObligationsScreen />;
+      case 'warehouse-insights':
+        return <WarehouseInsightsScreen />;
       default:
         return <DashboardScreen />;
     }

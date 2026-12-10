@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { resolveMediaUrl } from '../services/apiClient';
 
 interface SafeImageProps {
@@ -17,12 +17,18 @@ export const SafeImage: React.FC<SafeImageProps> = ({
   fallbackLabel,
 }) => {
   const resolvedSrc = resolveMediaUrl(src);
-  const [failed, setFailed] = useState(false);
-  const [loaded, setLoaded] = useState(false);
+  const imgRef = useRef<HTMLImageElement | null>(null);
+  const [failedSrc, setFailedSrc] = useState<string | null>(null);
+  const [loadedSrc, setLoadedSrc] = useState<string | null>(null);
+
+  const failed = failedSrc === resolvedSrc;
+  const loaded = loadedSrc === resolvedSrc;
 
   useEffect(() => {
-    setFailed(false);
-    setLoaded(false);
+    const img = imgRef.current;
+    if (img && img.complete && img.naturalWidth > 0) {
+      setLoadedSrc(resolvedSrc);
+    }
   }, [resolvedSrc]);
 
   if (!resolvedSrc || failed) {
@@ -51,11 +57,12 @@ export const SafeImage: React.FC<SafeImageProps> = ({
         />
       )}
       <img
+        ref={imgRef}
         src={resolvedSrc}
         alt={alt}
         referrerPolicy="no-referrer"
-        onLoad={() => setLoaded(true)}
-        onError={() => setFailed(true)}
+        onLoad={() => setLoadedSrc(resolvedSrc)}
+        onError={() => setFailedSrc(resolvedSrc)}
         className={`w-full h-full object-cover transition-opacity duration-300 ${
           loaded ? 'opacity-100' : 'opacity-0'
         }`}

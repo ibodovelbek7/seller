@@ -36,11 +36,11 @@ export const PosCardPaymentScreen: React.FC = () => {
   const minutes = String(Math.floor(secondsLeft / 60)).padStart(2, '0');
   const secs = String(secondsLeft % 60).padStart(2, '0');
 
-  const handleConfirm = () => {
+  const handleConfirm = async () => {
     updatePosCheckoutDraft({
       paymentChannel: tab === 'pos' ? 'card' : 'online',
     });
-    const receipt = completePosCheckoutSale({
+    const receipt = await completePosCheckoutSale({
       terminalCardMask: tab === 'pos' ? cardType : 'Click / Payme QR',
       terminalRrn: rrn,
     });

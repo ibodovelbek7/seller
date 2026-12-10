@@ -65,13 +65,19 @@ export const PosTransactionDetailScreen: React.FC = () => {
     }
   };
 
-  const handleConfirmRefund = () => {
+  const handleConfirmRefund = async () => {
     if (selectedIds.length === 0) return;
-    refundPosTransaction({
-      storeId: tx.storeId,
+    const refundItems = tx.items
+      .filter((it) => selectedIds.includes(it.productId) && !alreadyRefundedIds.has(it.productId))
+      .map((it) => ({
+        product_id: Number(it.productId) || 0,
+        quantity: it.qty,
+      }));
+    await refundPosTransaction({
       transactionId: tx.id,
-      itemIds: selectedIds,
       reason,
+      refundMethod: tx.paymentMethod === 'Naqd' ? 'cash' : 'card',
+      items: refundItems,
     });
     setSelectedIds([]);
     setConfirmOpen(false);

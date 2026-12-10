@@ -103,15 +103,30 @@ export const WarehouseProductScreen: React.FC = () => {
       mode="stack"
       title={isEditing ? 'Ombor mahsuloti' : 'Yangi ombor mahsuloti'}
       rightAction={
-        isEditing ? (
-          <button
-            type="button"
-            aria-label="O'chirish"
-            onClick={() => setDeleteConfirmOpen(true)}
-            className="w-11 h-11 rounded-full flex items-center justify-center text-error hover:bg-error-container/40 active:scale-95 transition-transform cursor-pointer"
-          >
-            <span className="material-symbols-outlined text-[22px]">delete</span>
-          </button>
+        isEditing && existingItem ? (
+          <div className="flex items-center gap-1.5">
+            <button
+              type="button"
+              onClick={() =>
+                navigate('warehouse-insights', {
+                  storeId: selectedStoreId,
+                  warehouseItemId: existingItem.id,
+                })
+              }
+              className="h-9 px-3 rounded-xl bg-primary/10 text-primary text-xs font-bold hover:bg-primary/15 transition-colors cursor-pointer inline-flex items-center gap-1"
+            >
+              <span className="material-symbols-outlined text-[17px]">insights</span>
+              <span>Tahlil</span>
+            </button>
+            <button
+              type="button"
+              aria-label="O'chirish"
+              onClick={() => setDeleteConfirmOpen(true)}
+              className="w-11 h-11 rounded-full flex items-center justify-center text-error hover:bg-error-container/40 active:scale-95 transition-transform cursor-pointer"
+            >
+              <span className="material-symbols-outlined text-[22px]">delete</span>
+            </button>
+          </div>
         ) : undefined
       }
     >

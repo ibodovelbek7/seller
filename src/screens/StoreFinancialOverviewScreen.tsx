@@ -1,642 +1,608 @@
-import React, { useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useState } from 'react';
+import { EmptyStateCard, ErrorRetryBanner } from '../components/ApiStateNotice';
 import { AppShell } from '../components/AppShell';
+import { KpiRowSkeleton, ListRowSkeleton } from '../components/Skeleton';
 import { useApp } from '../context/AppContext';
 import { formatSum } from '../data/seedData';
+import { getReadableErrorMessage } from '../services/apiClient';
+import {
+  financeAnalyticsApi,
+  FinanceOverviewDto,
+  StoreAnalyticsDto,
+} from '../services/financeAnalyticsApi';
 
-type FinancePeriod = 'today' | '7days' | 'current-month' | 'year';
+const UZ_MONTHS = [
+  'Yanvar',
+  'Fevral',
+  'Mart',
+  'Aprel',
+  'May',
+  'Iyun',
+  'Iyul',
+  'Avgust',
+  'Sentabr',
+  'Oktabr',
+  'Noyabr',
+  'Dekabr',
+];
 
 export const StoreFinancialOverviewScreen: React.FC = () => {
-  const {
-    stores,
-    selectedStoreId,
-    expenses,
-    settlements,
-    nasiyaRecords,
-    posTransactions,
-    smsBillingSettings,
-    navigate,
-    showToast,
-  } = useApp();
-
+  const { stores, selectedStoreId, navigate, showToast } = useApp();
   const store = stores.find((s) => s.id === selectedStoreId) || stores[0];
-  const [period, setPeriod] = useState<FinancePeriod>('current-month');
 
-  const multiplier: Record<FinancePeriod, number> = {
-    today: 0.05,
-    '7days': 0.25,
-    'current-month': 1,
-    year: 11.4,
+  const now = new Date();
+  const [year, setYear] = useState<number>(now.getFullYear());
+  const [month, setMonth] = useState<number | 'all'>(now.getMonth() + 1);
+  const [overview, setOverview] = useState<FinanceOverviewDto | null>(null);
+  const [analytics, setAnalytics] = useState<StoreAnalyticsDto | null>(null);
+  const [loading, setLoading] = useState<boolean>(true);
+  const [error, setError] = useState<string | null>(null);
+
+  const loadFinanceData = useCallback(async () => {
+    if (!store) return;
+    setLoading(true);
+    setError(null);
+    try {
+      const [ov, an] = await Promise.all([
+        financeAnalyticsApi.getFinanceOverview(store.id, year, month),
+        financeAnalyticsApi
+          .getStoreAnalytics(store.id, { period: month === 'all' ? 'year' : 'month' })
+          .catch(() => null),
+      ]);
+      setOverview(ov);
+      setAnalytics(an);
+    } catch (err) {
+      setError(getReadableErrorMessage(err, 'Moliyaviy ma’lumotlarni yuklab bo‘lmadi'));
+    } finally {
+      setLoading(false);
+    }
+  }, [store, year, month]);
+
+  useEffect(() => {
+    void loadFinanceData();
+  }, [loadFinanceData]);
+
+  if (!store) {
+    return (
+      <AppShell mode="stack" title="Moliya va daromad" subtitle="Do‘kon tanlanmagan">
+        <EmptyStateCard
+          icon="storefront"
+          title="Do‘kon topilmadi"
+          description="Moliyaviy ko‘rsatkichlarni ko‘rish uchun avval do‘kon tanlang."
+          actionLabel="Do‘konlar ro‘yxati"
+          onAction={() => navigate('stores')}
+        />
+      </AppShell>
+    );
+  }
+
+  const periodLabel = month === 'all' ? `${year}-yil (Barchasi)` : `${UZ_MONTHS[month - 1]} ${year}`;
+
+  const handlePrevPeriod = () => {
+    if (month === 'all') {
+      setYear((y) => y - 1);
+      return;
+    }
+    if (month === 1) {
+      setMonth(12);
+      setYear((y) => y - 1);
+    } else {
+      setMonth(month - 1);
+    }
   };
 
-  const storePosTotal = useMemo(
-    () =>
-      posTransactions
-        .filter((t) => t.storeId === store.id)
-        .reduce((acc, t) => acc + t.totalAmount, 0),
-    [posTransactions, store.id]
-  );
+  const handleNextPeriod = () => {
+    if (month === 'all') {
+      setYear((y) => Math.min(now.getFullYear(), y + 1));
+      return;
+    }
+    if (year > now.getFullYear() || (year === now.getFullYear() && month >= now.getMonth() + 1)) {
+      return;
+    }
+    if (month === 12) {
+      setMonth(1);
+      setYear((y) => y + 1);
+    } else {
+      setMonth(month + 1);
+    }
+  };
 
-  const storeExpensesTotal = useMemo(
-    () =>
-      expenses
-        .filter((e) => e.storeId === store.id)
-        .reduce((acc, e) => acc + e.amount, 0),
-    [expenses, store.id]
-  );
-
-  const storeNasiyaCount = useMemo(
-    () =>
-      nasiyaRecords.filter((n) => n.storeId === store.id && n.status !== 'closed').length,
-    [nasiyaRecords, store.id]
-  );
-
-  const storePaidPayout = useMemo(
-    () =>
-      settlements
-        .filter((s) => s.storeId === store.id && s.status === 'paid')
-        .reduce((acc, s) => acc + s.netAmount, 0),
-    [settlements, store.id]
-  );
-
-  const m = multiplier[period];
-  const onlineRevenue = Math.round((21700000 + store.todayRevenue * 3) * m);
-  const posRevenue = Math.round((34800000 + storePosTotal) * m);
-  const totalRevenue = onlineRevenue + posRevenue;
-  const totalExpenses = Math.round((store.monthlyExpenses + storeExpensesTotal) * m);
-  const netProfit = Math.max(0, totalRevenue - totalExpenses - Math.round(onlineRevenue * 0.1));
-  const marginPct = totalRevenue > 0 ? ((netProfit / totalRevenue) * 100).toFixed(1) : '0.0';
-  const posSharePct = totalRevenue > 0 ? Math.round((posRevenue / totalRevenue) * 1000) / 10 : 61.6;
-  const onlineSharePct = Math.round((100 - posSharePct) * 10) / 10;
-
-  const cashSafe = 1840000 + storePosTotal;
-  const bankBalance = 15420000;
-  const pendingSettlement = store.pendingSettlement;
-  const totalLiquid = cashSafe + bankBalance + pendingSettlement;
-
-  const chartMonths = [
-    { label: 'Sen', revH: 60, expH: 38, active: false },
-    { label: 'Okt', revH: 68, expH: 42, active: false },
-    { label: 'Noy', revH: 74, expH: 44, active: false },
-    { label: 'Dek', revH: 85, expH: 52, active: false },
-    { label: 'Yan', revH: 78, expH: 40, active: false },
-    { label: 'Fev', revH: 98, expH: 32, active: true },
-  ];
-
-  const handleExport = (format: 'Excel (.csv)' | 'PDF Auditi') => {
-    const content = [
-      `DO'KON UMUMIY MOLIYASI: ${store.name}`,
-      `Jami tushum: ${formatSum(totalRevenue)} so'm`,
-      `POS chakana savdo: ${formatSum(posRevenue)} so'm (${posSharePct}%)`,
-      `OlibKel onlayn: ${formatSum(onlineRevenue)} so'm (${onlineSharePct}%)`,
-      `Jami xarajatlar: ${formatSum(totalExpenses)} so'm`,
-      `Sof foyda (Net Profit): ${formatSum(netProfit)} so'm (${marginPct}% marja)`,
-      `Jami likvid mablag': ${formatSum(totalLiquid)} so'm`,
-    ].join('\n');
-    const blob = new Blob([content], { type: 'text/plain;charset=utf-8' });
+  const handleExportCsv = () => {
+    if (!overview) return;
+    const rows = [
+      ['Ko‘rsatkich', 'Qiymat (UZS)'],
+      ['Davr', periodLabel],
+      ['Jami daromad (tannarxgacha)', String(overview.revenue_before_cost)],
+      ['POS kassa sof savdo', String(overview.pos.net_sales_amount)],
+      ['Online buyurtmalar jami', String(overview.platform.total_orders_amount)],
+      ['Platformadan olingan to‘lovlar', String(overview.platform.payouts_received_amount)],
+      ['Kutilayotgan platforma to‘lovlari', String(overview.platform.total_pending_amount)],
+      ['Operatsion xarajatlar', String(overview.expenses_amount)],
+      ['Tannarx (COGS)', overview.cost_of_goods_sold !== null ? String(overview.cost_of_goods_sold) : 'To‘liq emas'],
+      ['Sof foyda', overview.net_profit !== null ? String(overview.net_profit) : 'To‘liq emas'],
+    ];
+    const csv = rows.map((r) => r.map((c) => `"${c.replace(/"/g, '""')}"`).join(',')).join('\n');
+    const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });
     const url = URL.createObjectURL(blob);
     const a = document.createElement('a');
     a.href = url;
-    a.download = `moliya-hisobot-${store.slug}.${format.includes('Excel') ? 'csv' : 'txt'}`;
+    a.download = `moliya-${store.slug || store.id}-${year}-${month}.csv`;
     a.click();
     URL.revokeObjectURL(url);
-    showToast(`${format} muvaffaqiyatli tayyorlandi`, 'download');
+    showToast('Moliyaviy hisobot CSV yuklab olindi', 'success');
   };
+
+  const posShare =
+    overview && overview.revenue_before_cost > 0
+      ? Math.round((overview.pos.net_sales_amount / overview.revenue_before_cost) * 100)
+      : 0;
+  const platformShare =
+    overview && overview.revenue_before_cost > 0
+      ? Math.max(0, 100 - posShare)
+      : 0;
+
+  const dailyChart = analytics?.daily_chart ?? [];
+  const maxDailyTotal = Math.max(
+    1,
+    ...dailyChart.map((d) => Math.max(d.pos_revenue + d.online_revenue, d.expenses))
+  );
 
   return (
     <AppShell
       mode="stack"
-      title="Do‘kon Umumiy Moliyasi"
-      headerBadge={
-        <div className="flex items-center gap-1.5 bg-surface-container-high dark:bg-slate-800 px-2.5 py-1 rounded-full">
-          <span className="w-2 h-2 rounded-full bg-primary animate-pulse" />
-          <span className="text-[11px] font-semibold text-on-surface-variant dark:text-slate-300">
-            Jonli rejim
-          </span>
+      title="Moliya va daromad"
+      subtitle={`${store.name} • ${periodLabel}`}
+      rightAction={
+        <div className="flex items-center gap-2">
+          <button
+            type="button"
+            onClick={() => navigate('profit-loss', { storeId: store.id })}
+            className="h-9 px-3 rounded-xl bg-primary/10 text-primary text-xs font-bold hover:bg-primary/15 transition-colors cursor-pointer inline-flex items-center gap-1.5"
+          >
+            <span className="material-symbols-outlined text-[16px]">receipt_long</span>
+            <span>P&amp;L</span>
+          </button>
+          <button
+            type="button"
+            onClick={handleExportCsv}
+            disabled={!overview}
+            className="h-9 px-3 rounded-xl bg-surface-container-low dark:bg-slate-800 border border-surface-container dark:border-slate-700 text-on-surface dark:text-white text-xs font-semibold hover:bg-surface-container transition-colors cursor-pointer disabled:opacity-50 inline-flex items-center gap-1.5"
+          >
+            <span className="material-symbols-outlined text-[16px]">download</span>
+            <span className="hidden sm:inline">CSV</span>
+          </button>
         </div>
       }
     >
-      <div className="flex flex-col gap-5 pb-10 max-w-4xl mx-auto">
-        {/* Header Executive Summary & Period Selector */}
-        <section className="flex flex-col gap-3">
-          <div>
-            <span className="text-[11px] text-secondary uppercase font-bold tracking-wider">
-              Moliyaviy Nazorat Markazi · {store.name}
+      <div className="space-y-5">
+        {/* Period Controls */}
+        <div className="flex flex-wrap items-center justify-between gap-3 bg-surface-container-lowest dark:bg-slate-900 rounded-2xl p-3 border border-surface-container/80 dark:border-slate-800">
+          <div className="flex items-center gap-1.5">
+            <button
+              type="button"
+              onClick={handlePrevPeriod}
+              className="w-9 h-9 rounded-xl hover:bg-surface-container dark:hover:bg-slate-800 flex items-center justify-center text-on-surface dark:text-white cursor-pointer"
+              aria-label="Oldingi davr"
+            >
+              <span className="material-symbols-outlined text-[20px]">chevron_left</span>
+            </button>
+            <span className="px-3 text-sm font-bold text-on-surface dark:text-white tabular-nums min-w-[148px] text-center">
+              {periodLabel}
             </span>
-            <h2 className="text-lg font-bold text-on-surface dark:text-white">
-              Kassa va foyda tahlili
-            </h2>
+            <button
+              type="button"
+              onClick={handleNextPeriod}
+              className="w-9 h-9 rounded-xl hover:bg-surface-container dark:hover:bg-slate-800 flex items-center justify-center text-on-surface dark:text-white cursor-pointer"
+              aria-label="Keyingi davr"
+            >
+              <span className="material-symbols-outlined text-[20px]">chevron_right</span>
+            </button>
           </div>
 
-          <div className="flex items-center gap-2 overflow-x-auto no-scrollbar py-0.5">
-            {(
-              [
-                { key: 'today', label: 'Bugun' },
-                { key: '7days', label: '7 kun' },
-                { key: 'current-month', label: 'Fevral (Shu oy)' },
-                { key: 'year', label: 'Yillik' },
-              ] as { key: FinancePeriod; label: string }[]
-            ).map((btn) => (
-              <button
-                key={btn.key}
-                type="button"
-                onClick={() => setPeriod(btn.key)}
-                className={`px-3.5 py-1.5 rounded-full text-xs font-semibold transition-all whitespace-nowrap cursor-pointer ${
-                  period === btn.key
-                    ? 'bg-primary text-on-primary shadow-sm'
-                    : 'bg-surface-container-high dark:bg-slate-800 text-on-surface-variant dark:text-slate-300'
-                }`}
-              >
-                {btn.label}
-              </button>
-            ))}
+          <div className="flex items-center gap-1.5">
+            <button
+              type="button"
+              onClick={() => setMonth(now.getMonth() + 1)}
+              className={`h-8 px-3 rounded-lg text-xs font-semibold cursor-pointer transition-colors ${
+                month !== 'all'
+                  ? 'bg-primary text-on-primary'
+                  : 'bg-surface-container-low dark:bg-slate-800 text-on-surface-variant dark:text-slate-300'
+              }`}
+            >
+              Oylik
+            </button>
+            <button
+              type="button"
+              onClick={() => setMonth('all')}
+              className={`h-8 px-3 rounded-lg text-xs font-semibold cursor-pointer transition-colors ${
+                month === 'all'
+                  ? 'bg-primary text-on-primary'
+                  : 'bg-surface-container-low dark:bg-slate-800 text-on-surface-variant dark:text-slate-300'
+              }`}
+            >
+              Yillik ({year})
+            </button>
+            <button
+              type="button"
+              onClick={() => void loadFinanceData()}
+              className="w-8 h-8 rounded-lg bg-surface-container-low dark:bg-slate-800 text-on-surface-variant dark:text-slate-300 hover:text-primary flex items-center justify-center cursor-pointer"
+              title="Yangilash"
+            >
+              <span className="material-symbols-outlined text-[18px]">refresh</span>
+            </button>
           </div>
-        </section>
+        </div>
 
-        {/* High-Level P&L Hero Card */}
-        <section className="relative overflow-hidden rounded-2xl bg-gradient-to-br from-primary via-primary to-primary-container p-5 text-on-primary shadow-md">
-          <div className="absolute -right-12 -top-12 w-40 h-40 bg-primary-fixed-dim/20 rounded-full blur-2xl pointer-events-none" />
-          <div className="relative z-10 flex flex-col gap-2">
-            <div className="flex items-center justify-between">
-              <div className="flex items-center gap-1.5">
-                <span className="material-symbols-outlined text-[18px] text-primary-fixed">
-                  query_stats
-                </span>
-                <span className="text-[11px] text-primary-fixed uppercase tracking-wider font-bold">
-                  Sof Foyda (Net Profit)
-                </span>
-              </div>
-              <span className="flex items-center gap-1 text-[11px] font-bold bg-secondary-container/40 text-on-primary px-2.5 py-0.5 rounded-full">
-                <span className="material-symbols-outlined text-[14px]">trending_up</span> +12.4%
-              </span>
-            </div>
+        {error && <ErrorRetryBanner message={error} onRetry={loadFinanceData} />}
 
-            <div className="flex items-baseline gap-2 mt-1">
-              <span className="text-3xl sm:text-4xl font-bold tracking-tight tabular-nums">
-                +{formatSum(netProfit)}
-              </span>
-              <span className="text-sm text-primary-fixed-dim font-medium">so‘m</span>
-            </div>
-
-            <div className="mt-2 flex items-center justify-between bg-black/15 rounded-xl px-3.5 py-2">
-              <span className="text-xs text-primary-fixed-dim">Operatsion rentabellik (Marja):</span>
-              <span className="text-sm font-bold">{marginPct}%</span>
-            </div>
+        {loading && !overview ? (
+          <div className="space-y-4">
+            <KpiRowSkeleton count={4} />
+            <ListRowSkeleton rows={3} />
           </div>
-        </section>
-
-        {/* 2x2 Financial Pillars Grid */}
-        <section className="grid grid-cols-2 lg:grid-cols-4 gap-3">
-          <div className="bg-surface-container-lowest dark:bg-slate-900 p-4 rounded-2xl shadow-sm border border-surface-container/60 dark:border-slate-800 flex flex-col justify-between">
-            <div className="flex items-center justify-between mb-2">
-              <span className="w-8 h-8 rounded-lg bg-secondary-container flex items-center justify-center text-on-secondary-container">
-                <span className="material-symbols-outlined text-[18px]">payments</span>
-              </span>
-              <span className="text-[11px] text-primary font-bold">POS + Onlayn</span>
-            </div>
-            <div>
-              <span className="text-xs text-on-surface-variant dark:text-slate-400">
-                Jami Tushum (Savdo)
-              </span>
-              <div className="text-lg font-bold text-on-surface dark:text-white mt-0.5 tabular-nums">
-                {formatSum(totalRevenue)}
-              </div>
-              <span className="text-[11px] text-outline">so‘m (100%)</span>
-            </div>
-          </div>
-
-          <button
-            type="button"
-            onClick={() => navigate('expenses', { storeId: store.id })}
-            className="text-left bg-surface-container-lowest dark:bg-slate-900 p-4 rounded-2xl shadow-sm border border-surface-container/60 dark:border-slate-800 flex flex-col justify-between hover:shadow-md transition-shadow cursor-pointer"
-          >
-            <div className="flex items-center justify-between mb-2">
-              <span className="w-8 h-8 rounded-lg bg-error-container flex items-center justify-center text-on-error-container">
-                <span className="material-symbols-outlined text-[18px]">trending_down</span>
-              </span>
-              <span className="text-[11px] text-error font-semibold">Chiqimlar</span>
-            </div>
-            <div>
-              <span className="text-xs text-on-surface-variant dark:text-slate-400">
-                Jami Xarajatlar
-              </span>
-              <div className="text-lg font-bold text-error mt-0.5 tabular-nums">
-                {formatSum(totalExpenses)}
-              </div>
-              <span className="text-[11px] text-outline">
-                so‘m ({totalRevenue > 0 ? ((totalExpenses / totalRevenue) * 100).toFixed(1) : 0}%)
-              </span>
-            </div>
-          </button>
-
-          <button
-            type="button"
-            onClick={() => navigate('settlements', { storeId: store.id })}
-            className="text-left bg-surface-container-lowest dark:bg-slate-900 p-4 rounded-2xl shadow-sm border border-surface-container/60 dark:border-slate-800 flex flex-col justify-between hover:shadow-md transition-shadow cursor-pointer"
-          >
-            <div className="flex items-center justify-between mb-2">
-              <span className="w-8 h-8 rounded-lg bg-tertiary-fixed flex items-center justify-center text-on-tertiary-fixed-variant">
-                <span className="material-symbols-outlined text-[18px]">sync_alt</span>
-              </span>
-              <span className="text-[11px] text-tertiary font-semibold">Reestr</span>
-            </div>
-            <div>
-              <span className="text-xs text-on-surface-variant dark:text-slate-400">
-                OlibKel Payout
-              </span>
-              <div className="text-lg font-bold text-on-surface dark:text-white mt-0.5 tabular-nums">
-                {formatSum(storePaidPayout || 19250000)}
-              </div>
-              <span className="text-[11px] text-secondary font-medium">Yechib olingan</span>
-            </div>
-          </button>
-
-          <button
-            type="button"
-            onClick={() => navigate('nasiya', { storeId: store.id })}
-            className="text-left bg-surface-container-lowest dark:bg-slate-900 p-4 rounded-2xl shadow-sm border border-surface-container/60 dark:border-slate-800 flex flex-col justify-between hover:shadow-md transition-shadow cursor-pointer"
-          >
-            <div className="flex items-center justify-between mb-2">
-              <span className="w-8 h-8 rounded-lg bg-surface-container-high dark:bg-slate-800 flex items-center justify-center text-on-surface-variant">
-                <span className="material-symbols-outlined text-[18px]">history_edu</span>
-              </span>
-              <span className="text-[11px] text-on-secondary-container font-semibold">Qarzlar</span>
-            </div>
-            <div>
-              <span className="text-xs text-on-surface-variant dark:text-slate-400">
-                Faol Nasiyalar
-              </span>
-              <div className="text-lg font-bold text-on-surface dark:text-white mt-0.5 tabular-nums">
-                {formatSum(store.nasiyaTotal)}
-              </div>
-              <span className="text-[11px] text-outline">{storeNasiyaCount} ta mijozda</span>
-            </div>
-          </button>
-        </section>
-
-        {/* Cash Flow Channels Composition */}
-        <section className="bg-surface-container-lowest dark:bg-slate-900 rounded-2xl p-5 shadow-sm border border-surface-container/60 dark:border-slate-800">
-          <div className="flex items-center justify-between mb-3">
-            <div className="flex items-center gap-2">
-              <span className="material-symbols-outlined text-primary text-[20px]">pie_chart</span>
-              <h3 className="text-base font-bold text-on-surface dark:text-white">
-                Tushumlar Manbalar Balansi
-              </h3>
-            </div>
-            <span className="text-xs text-on-surface-variant dark:text-slate-400">Ulushlar</span>
-          </div>
-
-          <div className="w-full h-3 bg-surface-container dark:bg-slate-800 rounded-full overflow-hidden flex my-3">
-            <div
-              className="h-full bg-primary transition-all duration-500 rounded-l-full"
-              style={{ width: `${posSharePct}%` }}
-            />
-            <div
-              className="h-full bg-tertiary-container transition-all duration-500 rounded-r-full"
-              style={{ width: `${onlineSharePct}%` }}
-            />
-          </div>
-
-          <div className="flex flex-col gap-3 mt-3">
-            <div className="flex items-center justify-between p-2 rounded-xl hover:bg-surface-container-low dark:hover:bg-slate-800 transition-colors">
-              <div className="flex items-center gap-2.5">
-                <div className="w-3 h-3 rounded-full bg-primary shrink-0" />
+        ) : overview ? (
+          <>
+            {/* Hero Revenue & Profit Banner */}
+            <section className="rounded-3xl p-6 bg-gradient-to-br from-emerald-950 via-emerald-900 to-teal-900 text-white shadow-sm">
+              <div className="flex flex-col lg:flex-row lg:items-end justify-between gap-5">
                 <div>
-                  <div className="text-sm font-semibold text-on-surface dark:text-white">
-                    POS Chakana Kassa Savdosi
+                  <div className="text-xs font-semibold uppercase tracking-wider text-emerald-200/90">
+                    Jami daromad • {periodLabel}
                   </div>
-                  <div className="text-xs text-on-surface-variant dark:text-slate-400">
-                    Naqd pul &amp; Humo / Uzcard terminallari
+                  <div className="mt-1.5 text-3xl sm:text-4xl font-extrabold tracking-tight tabular-nums">
+                    {formatSum(overview.revenue_before_cost)}{' '}
+                    <span className="text-base font-semibold text-emerald-200">{overview.currency}</span>
                   </div>
-                </div>
-              </div>
-              <div className="text-right">
-                <div className="text-sm font-bold text-on-surface dark:text-white tabular-nums">
-                  {formatSum(posRevenue)} so‘m
-                </div>
-                <div className="text-xs text-primary font-semibold">{posSharePct}% ulush</div>
-              </div>
-            </div>
-
-            <div className="flex items-center justify-between p-2 rounded-xl hover:bg-surface-container-low dark:hover:bg-slate-800 transition-colors">
-              <div className="flex items-center gap-2.5">
-                <div className="w-3 h-3 rounded-full bg-tertiary-container shrink-0" />
-                <div>
-                  <div className="text-sm font-semibold text-on-surface dark:text-white">
-                    OlibKel Platformasi (Onlayn)
-                  </div>
-                  <div className="text-xs text-on-surface-variant dark:text-slate-400">
-                    Ilova orqali yetkazilgan buyurtmalar
-                  </div>
-                </div>
-              </div>
-              <div className="text-right">
-                <div className="text-sm font-bold text-on-surface dark:text-white tabular-nums">
-                  {formatSum(onlineRevenue)} so‘m
-                </div>
-                <div className="text-xs text-tertiary font-semibold">{onlineSharePct}% ulush</div>
-              </div>
-            </div>
-          </div>
-        </section>
-
-        {/* Expense vs Revenue Monthly Dynamics */}
-        <section className="bg-surface-container-lowest dark:bg-slate-900 rounded-2xl p-5 shadow-sm border border-surface-container/60 dark:border-slate-800">
-          <div className="flex items-center justify-between mb-2">
-            <div className="flex items-center gap-2">
-              <span className="material-symbols-outlined text-secondary text-[20px]">bar_chart</span>
-              <h3 className="text-base font-bold text-on-surface dark:text-white">
-                Moliyaviy Oqim Grafigi
-              </h3>
-            </div>
-            <div className="flex items-center gap-3 text-xs">
-              <div className="flex items-center gap-1.5">
-                <span className="w-2.5 h-2.5 rounded-sm bg-primary" />
-                <span className="text-on-surface-variant dark:text-slate-400">Tushum</span>
-              </div>
-              <div className="flex items-center gap-1.5">
-                <span className="w-2.5 h-2.5 rounded-sm bg-error" />
-                <span className="text-on-surface-variant dark:text-slate-400">Xarajat</span>
-              </div>
-            </div>
-          </div>
-
-          <div className="bg-secondary-container/50 dark:bg-emerald-950/50 px-3 py-1.5 rounded-xl my-3 flex items-center justify-between text-xs">
-            <div className="flex items-center gap-1.5">
-              <span className="material-symbols-outlined text-on-secondary-container dark:text-emerald-300 text-[16px]">
-                verified
-              </span>
-              <span className="font-semibold text-on-secondary-container dark:text-emerald-300">
-                Fevral rekordi:
-              </span>
-            </div>
-            <span className="font-bold text-on-secondary-container dark:text-emerald-300">
-              +{(netProfit / 1000000).toFixed(1)} mln so‘m sof marja
-            </span>
-          </div>
-
-          <div className="pt-4 pb-1 h-44 w-full flex items-end justify-between gap-2 px-1">
-            {chartMonths.map((item) => (
-              <div
-                key={item.label}
-                className={`flex-1 flex flex-col items-center gap-1 h-full justify-end ${
-                  item.active ? 'bg-surface-container/60 dark:bg-slate-800 rounded-xl p-1' : ''
-                }`}
-              >
-                <div className="w-full flex items-end justify-center gap-1 h-32 relative">
-                  {item.active && (
-                    <span className="absolute -top-4 text-[9px] text-primary font-bold tracking-tight">
-                      TOP
+                  <div className="mt-2.5 flex flex-wrap items-center gap-3 text-xs text-emerald-100/90">
+                    <span className="inline-flex items-center gap-1">
+                      <span className="material-symbols-outlined text-[15px]">point_of_sale</span>
+                      POS: <strong className="tabular-nums">{formatSum(overview.pos.net_sales_amount)}</strong> ({overview.pos.sales_count} ta)
                     </span>
+                    <span className="text-emerald-300/60">•</span>
+                    <span className="inline-flex items-center gap-1">
+                      <span className="material-symbols-outlined text-[15px]">shopping_bag</span>
+                      Online: <strong className="tabular-nums">{formatSum(overview.platform.total_orders_amount)}</strong>
+                    </span>
+                  </div>
+                </div>
+
+                <div className="grid grid-cols-2 sm:grid-cols-3 gap-3 lg:min-w-[380px]">
+                  <div className="rounded-2xl bg-white/10 backdrop-blur-sm p-3.5 border border-white/10">
+                    <div className="text-[11px] text-emerald-100/80 font-medium">Operatsion foyda</div>
+                    <div className="mt-1 text-base font-bold tabular-nums">
+                      {formatSum(overview.operating_surplus_before_cogs)}
+                    </div>
+                    <div className="text-[10px] text-emerald-200/75 mt-0.5">Tannarxgacha</div>
+                  </div>
+                  <div className="rounded-2xl bg-white/10 backdrop-blur-sm p-3.5 border border-white/10">
+                    <div className="text-[11px] text-emerald-100/80 font-medium">Xarajatlar</div>
+                    <div className="mt-1 text-base font-bold tabular-nums text-amber-200">
+                      {formatSum(overview.expenses_amount)}
+                    </div>
+                    <div className="text-[10px] text-emerald-200/75 mt-0.5">Do‘kon sarflari</div>
+                  </div>
+                  <div className="col-span-2 sm:col-span-1 rounded-2xl bg-white/15 backdrop-blur-sm p-3.5 border border-white/15">
+                    <div className="text-[11px] text-emerald-100/85 font-medium">Sof foyda</div>
+                    <div className="mt-1 text-base font-extrabold tabular-nums">
+                      {overview.net_profit !== null ? formatSum(overview.net_profit) : 'To‘liq emas'}
+                    </div>
+                    <div className="text-[10px] text-emerald-200/80 mt-0.5">
+                      {overview.profit_data_complete ? 'COGS hisoblangan' : 'Tannarx yetishmaydi'}
+                    </div>
+                  </div>
+                </div>
+              </div>
+            </section>
+
+            {/* Accounting Notes Notice */}
+            {(!overview.profit_data_complete || overview.accounting_notes.length > 0) && (
+              <div className="p-4 rounded-2xl bg-amber-50 dark:bg-amber-950/30 border border-amber-200/80 dark:border-amber-900/60 flex items-start gap-3">
+                <span className="material-symbols-outlined text-[20px] text-amber-600 dark:text-amber-400 shrink-0 mt-0.5">
+                  info
+                </span>
+                <div className="text-xs text-amber-900 dark:text-amber-200 space-y-1 leading-relaxed">
+                  {!overview.profit_data_complete && (
+                    <div className="font-semibold">
+                      Ayrim mahsulotlar tannarxi kiritilmagan — sof foyda to‘liq hisoblanishi uchun ombor kirim narxlarini to‘ldiring.
+                    </div>
                   )}
-                  <div
-                    className={`w-3 rounded-t-sm transition-all duration-300 ${
-                      item.active ? 'bg-primary shadow-sm' : 'bg-primary/70'
-                    }`}
-                    style={{ height: `${item.revH}%` }}
-                  />
-                  <div
-                    className={`w-3 rounded-t-sm transition-all duration-300 ${
-                      item.active ? 'bg-error shadow-sm' : 'bg-error/60'
-                    }`}
-                    style={{ height: `${item.expH}%` }}
-                  />
-                </div>
-                <span
-                  className={`text-[11px] mt-1 ${
-                    item.active ? 'text-primary font-bold' : 'text-outline font-medium'
-                  }`}
-                >
-                  {item.label}
-                </span>
-              </div>
-            ))}
-          </div>
-        </section>
-
-        {/* Real Cash Position / Treasury Status */}
-        <section className="bg-surface-container-lowest dark:bg-slate-900 rounded-2xl p-5 shadow-sm border border-surface-container/60 dark:border-slate-800">
-          <div className="flex items-center justify-between mb-3">
-            <div>
-              <h3 className="text-base font-bold text-on-surface dark:text-white">
-                Mavjud Pul Mablag‘lari
-              </h3>
-              <span className="text-xs text-on-surface-variant dark:text-slate-400">
-                Kassa va bankdagi jonli qoldiq
-              </span>
-            </div>
-            <div className="w-9 h-9 rounded-full bg-secondary-container flex items-center justify-center text-on-secondary-container">
-              <span className="material-symbols-outlined text-[20px]">account_balance</span>
-            </div>
-          </div>
-
-          <div className="bg-surface-container-low dark:bg-slate-800 p-4 rounded-xl flex items-center justify-between mb-4">
-            <div>
-              <span className="text-xs font-medium text-on-surface-variant dark:text-slate-400">
-                Jami Likvid Mablag‘:
-              </span>
-              <h4 className="text-2xl font-bold text-primary dark:text-emerald-400 tabular-nums mt-0.5">
-                {formatSum(totalLiquid)} <span className="text-sm text-secondary">so‘m</span>
-              </h4>
-            </div>
-            <button
-              type="button"
-              aria-label="Hisoblarni yangilash"
-              onClick={() => showToast('Jonli qoldiqlar bank bilan yangilandi', 'refresh')}
-              className="w-10 h-10 rounded-full bg-surface-container-highest dark:bg-slate-700 flex items-center justify-center text-on-surface dark:text-white active:scale-95 transition-all cursor-pointer"
-            >
-              <span className="material-symbols-outlined text-[20px]">refresh</span>
-            </button>
-          </div>
-
-          <div className="flex flex-col gap-3">
-            <div className="flex items-center justify-between py-1">
-              <div className="flex items-center gap-2.5">
-                <span className="w-8 h-8 rounded-lg bg-surface-container dark:bg-slate-800 flex items-center justify-center">
-                  <span className="material-symbols-outlined text-[18px]">point_of_sale</span>
-                </span>
-                <div>
-                  <div className="text-sm font-semibold text-on-surface dark:text-white">
-                    Asosiy Kassa (POS)
-                  </div>
-                  <div className="text-xs text-on-surface-variant dark:text-slate-400">
-                    Do‘kondagi naqd seyf
-                  </div>
+                  {overview.accounting_notes.map((note, idx) => (
+                    <div key={idx}>{note}</div>
+                  ))}
                 </div>
               </div>
-              <span className="text-sm font-bold text-on-surface dark:text-white tabular-nums">
-                {formatSum(cashSafe)} so‘m
-              </span>
-            </div>
+            )}
 
-            <div className="flex items-center justify-between py-1">
-              <div className="flex items-center gap-2.5">
-                <span className="w-8 h-8 rounded-lg bg-surface-container dark:bg-slate-800 flex items-center justify-center">
-                  <span className="material-symbols-outlined text-[18px]">credit_card</span>
-                </span>
-                <div>
-                  <div className="text-sm font-semibold text-on-surface dark:text-white">
-                    Korporativ Bank Hisobi
-                  </div>
-                  <div className="text-xs text-on-surface-variant dark:text-slate-400">
-                    Ipak Yo‘li Banki (Asosiy h/r)
-                  </div>
-                </div>
-              </div>
-              <span className="text-sm font-bold text-on-surface dark:text-white tabular-nums">
-                {formatSum(bankBalance)} so‘m
-              </span>
-            </div>
-
-            <div className="flex items-center justify-between py-1">
-              <div className="flex items-center gap-2.5">
-                <span className="w-8 h-8 rounded-lg bg-surface-container dark:bg-slate-800 flex items-center justify-center">
-                  <span className="material-symbols-outlined text-[18px]">schedule</span>
-                </span>
-                <div>
-                  <div className="text-sm font-semibold text-on-surface dark:text-white">
-                    OlibKel&apos;da Kutilmoqda
-                  </div>
-                  <div className="text-xs text-on-surface-variant dark:text-slate-400">
-                    Bugungi savdolar yechimi
-                  </div>
-                </div>
-              </div>
-              <span className="text-sm font-bold text-secondary dark:text-emerald-400 tabular-nums">
-                {formatSum(pendingSettlement)} so‘m
-              </span>
-            </div>
-          </div>
-        </section>
-
-        {/* Quick Ecosystem Navigation Links */}
-        <section className="space-y-2.5">
-          <div className="flex items-center justify-between">
-            <h3 className="text-base font-bold text-on-surface dark:text-white">
-              Boshqaruv Modullari
-            </h3>
-            <span className="text-xs text-outline">Tezkor o‘tish</span>
-          </div>
-
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
-            <button
-              type="button"
-              onClick={() => navigate('settlements', { storeId: store.id })}
-              className="text-left flex items-center justify-between p-4 bg-surface-container-lowest dark:bg-slate-900 rounded-2xl hover:bg-surface-container-low dark:hover:bg-slate-800 transition-all shadow-sm border border-surface-container/60 dark:border-slate-800 cursor-pointer"
-            >
-              <div className="flex items-center gap-3">
-                <span className="w-9 h-9 rounded-lg bg-secondary-container flex items-center justify-center text-on-secondary-container shrink-0">
-                  <span className="material-symbols-outlined text-[20px]">hub</span>
-                </span>
-                <div>
-                  <div className="text-sm font-bold text-on-surface dark:text-white">
-                    Platforma hisob-kitoblari
-                  </div>
-                  <div className="text-xs text-on-surface-variant dark:text-slate-400">
-                    Komissiyalar va reestrlar arxivi
-                  </div>
-                </div>
-              </div>
-              <span className="material-symbols-outlined text-outline text-[20px]">arrow_forward</span>
-            </button>
-
-            <button
-              type="button"
-              onClick={() => navigate('expenses', { storeId: store.id })}
-              className="text-left flex items-center justify-between p-4 bg-surface-container-lowest dark:bg-slate-900 rounded-2xl hover:bg-surface-container-low dark:hover:bg-slate-800 transition-all shadow-sm border border-surface-container/60 dark:border-slate-800 cursor-pointer"
-            >
-              <div className="flex items-center gap-3">
-                <span className="w-9 h-9 rounded-lg bg-error-container flex items-center justify-center text-on-error-container shrink-0">
-                  <span className="material-symbols-outlined text-[20px]">
-                    shopping_cart_checkout
+            {/* 4 Primary KPI Cards */}
+            <section className="grid grid-cols-2 lg:grid-cols-4 gap-3.5">
+              <div className="bg-surface-container-lowest dark:bg-slate-900 rounded-2xl p-4 border border-surface-container/80 dark:border-slate-800">
+                <div className="flex items-center justify-between">
+                  <span className="w-9 h-9 rounded-xl bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 flex items-center justify-center">
+                    <span className="material-symbols-outlined text-[20px]">point_of_sale</span>
                   </span>
-                </span>
-                <div>
-                  <div className="text-sm font-bold text-on-surface dark:text-white">
-                    Xarajatlar boshqaruv paneli
+                  <span className="text-[11px] font-bold text-emerald-600 dark:text-emerald-400 tabular-nums">
+                    {overview.pos.sales_count} chek
+                  </span>
+                </div>
+                <div className="mt-3 text-xs text-on-surface-variant dark:text-slate-400 font-medium">
+                  POS kassa tushumi
+                </div>
+                <div className="mt-0.5 text-lg font-extrabold text-on-surface dark:text-white tabular-nums">
+                  {formatSum(overview.pos.net_sales_amount)}
+                </div>
+                {overview.pos.refund_amount > 0 && (
+                  <div className="mt-1 text-[11px] text-rose-600 dark:text-rose-400 tabular-nums">
+                    Qaytarish: -{formatSum(overview.pos.refund_amount)}
                   </div>
-                  <div className="text-xs text-on-surface-variant dark:text-slate-400">
-                    Ijara, ta&apos;minot va xodimlar maoshi
+                )}
+              </div>
+
+              <div className="bg-surface-container-lowest dark:bg-slate-900 rounded-2xl p-4 border border-surface-container/80 dark:border-slate-800">
+                <div className="flex items-center justify-between">
+                  <span className="w-9 h-9 rounded-xl bg-blue-500/10 text-blue-600 dark:text-blue-400 flex items-center justify-center">
+                    <span className="material-symbols-outlined text-[20px]">account_balance</span>
+                  </span>
+                  <span className="text-[11px] font-bold text-blue-600 dark:text-blue-400 tabular-nums">
+                    {overview.platform.paid_orders_count} to‘langan
+                  </span>
+                </div>
+                <div className="mt-3 text-xs text-on-surface-variant dark:text-slate-400 font-medium">
+                  Platformadan o‘tkazilgan
+                </div>
+                <div className="mt-0.5 text-lg font-extrabold text-on-surface dark:text-white tabular-nums">
+                  {formatSum(overview.platform.payouts_received_amount)}
+                </div>
+                <div className="mt-1 text-[11px] text-on-surface-variant dark:text-slate-400 tabular-nums">
+                  Kutilmoqda: {formatSum(overview.platform.total_pending_amount)}
+                </div>
+              </div>
+
+              <div className="bg-surface-container-lowest dark:bg-slate-900 rounded-2xl p-4 border border-surface-container/80 dark:border-slate-800">
+                <div className="flex items-center justify-between">
+                  <span className="w-9 h-9 rounded-xl bg-rose-500/10 text-rose-600 dark:text-rose-400 flex items-center justify-center">
+                    <span className="material-symbols-outlined text-[20px]">payments</span>
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => navigate('expenses', { storeId: store.id })}
+                    className="text-[11px] font-bold text-primary hover:underline cursor-pointer"
+                  >
+                    Batafsil
+                  </button>
+                </div>
+                <div className="mt-3 text-xs text-on-surface-variant dark:text-slate-400 font-medium">
+                  Operatsion xarajatlar
+                </div>
+                <div className="mt-0.5 text-lg font-extrabold text-on-surface dark:text-white tabular-nums">
+                  {formatSum(overview.expenses_amount)}
+                </div>
+                <div className="mt-1 text-[11px] text-on-surface-variant dark:text-slate-400">
+                  Joriy davr xarajatlari
+                </div>
+              </div>
+
+              <div className="bg-surface-container-lowest dark:bg-slate-900 rounded-2xl p-4 border border-surface-container/80 dark:border-slate-800">
+                <div className="flex items-center justify-between">
+                  <span className="w-9 h-9 rounded-xl bg-amber-500/10 text-amber-600 dark:text-amber-400 flex items-center justify-center">
+                    <span className="material-symbols-outlined text-[20px]">inventory_2</span>
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => navigate('profit-loss', { storeId: store.id })}
+                    className="text-[11px] font-bold text-primary hover:underline cursor-pointer"
+                  >
+                    P&amp;L jadval
+                  </button>
+                </div>
+                <div className="mt-3 text-xs text-on-surface-variant dark:text-slate-400 font-medium">
+                  Tannarx (COGS)
+                </div>
+                <div className="mt-0.5 text-lg font-extrabold text-on-surface dark:text-white tabular-nums">
+                  {overview.cost_of_goods_sold !== null
+                    ? formatSum(overview.cost_of_goods_sold)
+                    : '—'}
+                </div>
+                <div className="mt-1 text-[11px] text-on-surface-variant dark:text-slate-400">
+                  {overview.cost_of_goods_sold !== null ? 'Sotilgan tovar tannarxi' : 'Kirim narxi kiritilmagan'}
+                </div>
+              </div>
+            </section>
+
+            {/* Revenue Split + Real Daily Trend */}
+            <div className="grid grid-cols-1 lg:grid-cols-12 gap-4">
+              <div className="lg:col-span-5 bg-surface-container-lowest dark:bg-slate-900 rounded-2xl p-5 border border-surface-container/80 dark:border-slate-800 space-y-4">
+                <div className="flex items-center justify-between">
+                  <h3 className="text-sm font-bold text-on-surface dark:text-white">
+                    Daromad kanallari ulushi
+                  </h3>
+                  <span className="text-xs font-semibold text-on-surface-variant dark:text-slate-400">
+                    {overview.currency}
+                  </span>
+                </div>
+
+                <div className="h-3 rounded-full bg-surface-container dark:bg-slate-800 overflow-hidden flex">
+                  <div
+                    className="bg-emerald-500 transition-all"
+                    style={{ width: `${posShare}%` }}
+                  />
+                  <div
+                    className="bg-blue-500 transition-all"
+                    style={{ width: `${platformShare}%` }}
+                  />
+                </div>
+
+                <div className="space-y-2.5 text-xs">
+                  <div className="flex items-center justify-between p-3 rounded-xl bg-surface-container-low dark:bg-slate-800/70">
+                    <div className="flex items-center gap-2">
+                      <span className="w-2.5 h-2.5 rounded-full bg-emerald-500" />
+                      <span className="font-semibold text-on-surface dark:text-white">POS Kassa (Do‘kon)</span>
+                    </div>
+                    <div className="text-right tabular-nums">
+                      <div className="font-bold text-on-surface dark:text-white">
+                        {formatSum(overview.pos.net_sales_amount)}
+                      </div>
+                      <div className="text-[11px] text-on-surface-variant dark:text-slate-400">{posShare}%</div>
+                    </div>
+                  </div>
+
+                  <div className="flex items-center justify-between p-3 rounded-xl bg-surface-container-low dark:bg-slate-800/70">
+                    <div className="flex items-center gap-2">
+                      <span className="w-2.5 h-2.5 rounded-full bg-blue-500" />
+                      <span className="font-semibold text-on-surface dark:text-white">OlibKel Online</span>
+                    </div>
+                    <div className="text-right tabular-nums">
+                      <div className="font-bold text-on-surface dark:text-white">
+                        {formatSum(overview.platform.total_orders_amount)}
+                      </div>
+                      <div className="text-[11px] text-on-surface-variant dark:text-slate-400">{platformShare}%</div>
+                    </div>
+                  </div>
+
+                  <div className="flex items-center justify-between p-3 rounded-xl bg-surface-container-low dark:bg-slate-800/70">
+                    <div className="flex items-center gap-2">
+                      <span className="w-2.5 h-2.5 rounded-full bg-amber-500" />
+                      <span className="font-semibold text-on-surface dark:text-white">Kassada yig‘ilgan</span>
+                    </div>
+                    <div className="font-bold text-on-surface dark:text-white tabular-nums">
+                      {formatSum(overview.pos.collected_at_checkout)}
+                    </div>
                   </div>
                 </div>
               </div>
-              <span className="material-symbols-outlined text-outline text-[20px]">arrow_forward</span>
-            </button>
 
-            <button
-              type="button"
-              onClick={() => navigate('nasiya', { storeId: store.id })}
-              className="text-left flex items-center justify-between p-4 bg-surface-container-lowest dark:bg-slate-900 rounded-2xl hover:bg-surface-container-low dark:hover:bg-slate-800 transition-all shadow-sm border border-surface-container/60 dark:border-slate-800 cursor-pointer"
-            >
-              <div className="flex items-center gap-3">
-                <span className="w-9 h-9 rounded-lg bg-surface-container-high dark:bg-slate-800 flex items-center justify-center text-on-surface shrink-0">
-                  <span className="material-symbols-outlined text-[20px]">menu_book</span>
-                </span>
-                <div>
-                  <div className="text-sm font-bold text-on-surface dark:text-white">
-                    Qarzdorlar tahlili
+              <div className="lg:col-span-7 bg-surface-container-lowest dark:bg-slate-900 rounded-2xl p-5 border border-surface-container/80 dark:border-slate-800 space-y-4">
+                <div className="flex items-center justify-between gap-2">
+                  <div>
+                    <h3 className="text-sm font-bold text-on-surface dark:text-white">
+                      Kunlik tushum va xarajat dinamikasi
+                    </h3>
+                    <p className="text-xs text-on-surface-variant dark:text-slate-400">
+                      Real server ma’lumotlari asosida
+                    </p>
                   </div>
-                  <div className="text-xs text-on-surface-variant dark:text-slate-400">
-                    Nasiya daftari va to‘lov muddati
+                  <div className="flex items-center gap-3 text-[11px] font-semibold">
+                    <span className="inline-flex items-center gap-1 text-emerald-600 dark:text-emerald-400">
+                      <span className="w-2 h-2 rounded-full bg-emerald-500" />
+                      Daromad
+                    </span>
+                    <span className="inline-flex items-center gap-1 text-rose-600 dark:text-rose-400">
+                      <span className="w-2 h-2 rounded-full bg-rose-400" />
+                      Xarajat
+                    </span>
                   </div>
                 </div>
-              </div>
-              <span className="material-symbols-outlined text-outline text-[20px]">arrow_forward</span>
-            </button>
 
-            <button
-              type="button"
-              onClick={() => navigate('sms-dashboard', { storeId: store.id })}
-              className="text-left flex items-center justify-between p-4 bg-surface-container-lowest dark:bg-slate-900 rounded-2xl hover:bg-surface-container-low dark:hover:bg-slate-800 transition-all shadow-sm border border-surface-container/60 dark:border-slate-800 cursor-pointer"
-            >
-              <div className="flex items-center gap-3">
-                <span className="w-9 h-9 rounded-lg bg-tertiary-fixed flex items-center justify-center text-on-tertiary-fixed-variant shrink-0">
-                  <span className="material-symbols-outlined text-[20px]">sms</span>
-                </span>
-                <div>
-                  <div className="text-sm font-bold text-on-surface dark:text-white">
-                    SMS xarajatlari va aloqa
+                {dailyChart.length === 0 ? (
+                  <div className="py-10 text-center text-xs text-on-surface-variant dark:text-slate-400">
+                    Tanlangan davr uchun kunlik grafik ma’lumoti mavjud emas.
                   </div>
-                  <div className="text-xs text-on-surface-variant dark:text-slate-400">
-                    Balans: {formatSum(smsBillingSettings.balance)} so‘m
+                ) : (
+                  <div className="grid grid-flow-col auto-cols-fr items-end gap-1.5 h-44 pt-2 overflow-x-auto">
+                    {dailyChart.slice(-14).map((d) => {
+                      const totalRev = d.pos_revenue + d.online_revenue;
+                      const revPct = Math.max(4, Math.round((totalRev / maxDailyTotal) * 100));
+                      const expPct = d.expenses > 0 ? Math.max(4, Math.round((d.expenses / maxDailyTotal) * 100)) : 0;
+                      const shortDate = d.date.slice(5);
+                      return (
+                        <div key={d.date} className="flex flex-col items-center gap-1.5 min-w-[26px]">
+                          <div className="w-full h-32 flex items-end justify-center gap-0.5">
+                            <div
+                              title={`${d.date} daromad: ${formatSum(totalRev)}`}
+                              className="w-2.5 rounded-t-md bg-emerald-500/85 hover:bg-emerald-500 transition-all"
+                              style={{ height: `${revPct}%` }}
+                            />
+                            {expPct > 0 && (
+                              <div
+                                title={`${d.date} xarajat: ${formatSum(d.expenses)}`}
+                                className="w-2 rounded-t-md bg-rose-400/85 hover:bg-rose-500 transition-all"
+                                style={{ height: `${expPct}%` }}
+                              />
+                            )}
+                          </div>
+                          <span className="text-[10px] text-on-surface-variant dark:text-slate-400 tabular-nums">
+                            {shortDate}
+                          </span>
+                        </div>
+                      );
+                    })}
+                  </div>
+                )}
+              </div>
+            </div>
+
+            {/* Quick Finance Navigation */}
+            <section className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+              <button
+                type="button"
+                onClick={() => navigate('profit-loss', { storeId: store.id })}
+                className="p-4 rounded-2xl bg-surface-container-lowest dark:bg-slate-900 border border-surface-container/80 dark:border-slate-800 hover:border-primary/40 transition-colors text-left flex items-center justify-between gap-3 cursor-pointer"
+              >
+                <div className="flex items-center gap-3">
+                  <span className="w-10 h-10 rounded-xl bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 flex items-center justify-center">
+                    <span className="material-symbols-outlined text-[20px]">receipt_long</span>
+                  </span>
+                  <div>
+                    <div className="text-sm font-bold text-on-surface dark:text-white">
+                      Foyda va Zarar (P&amp;L)
+                    </div>
+                    <div className="text-xs text-on-surface-variant dark:text-slate-400">
+                      Batafsil daromad va tannarx qatorlari
+                    </div>
                   </div>
                 </div>
-              </div>
-              <span className="material-symbols-outlined text-outline text-[20px]">arrow_forward</span>
-            </button>
-          </div>
-        </section>
+                <span className="material-symbols-outlined text-outline">chevron_right</span>
+              </button>
 
-        {/* Export & Accountant Handoff Actions */}
-        <section className="bg-surface-container-lowest dark:bg-slate-900 rounded-2xl p-5 shadow-sm border border-surface-container/60 dark:border-slate-800">
-          <div className="flex items-center gap-2 mb-1">
-            <span className="material-symbols-outlined text-secondary text-[20px]">receipt_long</span>
-            <h3 className="text-base font-bold text-on-surface dark:text-white">
-              Eksport va Buxgalteriya
-            </h3>
-          </div>
-          <p className="text-xs text-on-surface-variant dark:text-slate-400 mb-4">
-            1C va soliq deklaratsiyalari uchun rasmiy formatda tasdiqlangan hujjatlarni yuklab
-            oling.
-          </p>
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
-            <button
-              type="button"
-              onClick={() => handleExport('Excel (.csv)')}
-              className="w-full h-12 bg-secondary-container text-on-secondary-container hover:bg-secondary-fixed transition-all rounded-xl text-xs font-bold flex items-center justify-center gap-2 cursor-pointer"
-            >
-              <span className="material-symbols-outlined text-[20px]">table_view</span>
-              <span>[Excel] P&amp;L Moliyaviy hisobot (.csv)</span>
-            </button>
-            <button
-              type="button"
-              onClick={() => handleExport('PDF Auditi')}
-              className="w-full h-12 bg-surface-container dark:bg-slate-800 text-on-surface dark:text-white hover:bg-surface-container-high transition-all rounded-xl text-xs font-bold flex items-center justify-center gap-2 cursor-pointer"
-            >
-              <span className="material-symbols-outlined text-[20px]">picture_as_pdf</span>
-              <span>[PDF] Buxgalteriya auditi xulosasi</span>
-            </button>
-          </div>
-        </section>
+              <button
+                type="button"
+                onClick={() => navigate('settlements', { storeId: store.id })}
+                className="p-4 rounded-2xl bg-surface-container-lowest dark:bg-slate-900 border border-surface-container/80 dark:border-slate-800 hover:border-primary/40 transition-colors text-left flex items-center justify-between gap-3 cursor-pointer"
+              >
+                <div className="flex items-center gap-3">
+                  <span className="w-10 h-10 rounded-xl bg-blue-500/10 text-blue-600 dark:text-blue-400 flex items-center justify-center">
+                    <span className="material-symbols-outlined text-[20px]">account_balance_wallet</span>
+                  </span>
+                  <div>
+                    <div className="text-sm font-bold text-on-surface dark:text-white">
+                      Hisob-kitoblar
+                    </div>
+                    <div className="text-xs text-on-surface-variant dark:text-slate-400 tabular-nums">
+                      {overview.platform.unsettled_orders_count} ta kutilayotgan buyurtma
+                    </div>
+                  </div>
+                </div>
+                <span className="material-symbols-outlined text-outline">chevron_right</span>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => navigate('store-analytics', { storeId: store.id })}
+                className="p-4 rounded-2xl bg-surface-container-lowest dark:bg-slate-900 border border-surface-container/80 dark:border-slate-800 hover:border-primary/40 transition-colors text-left flex items-center justify-between gap-3 cursor-pointer"
+              >
+                <div className="flex items-center gap-3">
+                  <span className="w-10 h-10 rounded-xl bg-purple-500/10 text-purple-600 dark:text-purple-400 flex items-center justify-center">
+                    <span className="material-symbols-outlined text-[20px]">bar_chart</span>
+                  </span>
+                  <div>
+                    <div className="text-sm font-bold text-on-surface dark:text-white">
+                      Do‘kon tahlili
+                    </div>
+                    <div className="text-xs text-on-surface-variant dark:text-slate-400">
+                      Top mahsulotlar va tig‘iz soatlar
+                    </div>
+                  </div>
+                </div>
+                <span className="material-symbols-outlined text-outline">chevron_right</span>
+              </button>
+            </section>
+          </>
+        ) : (
+          <EmptyStateCard
+            icon="account_balance"
+            title="Moliyaviy ma’lumot topilmadi"
+            description="Tanlangan davr uchun hisob-kitoblar hali shakllanmagan."
+          />
+        )}
       </div>
     </AppShell>
   );

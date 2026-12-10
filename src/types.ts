@@ -72,7 +72,12 @@ export type ScreenId =
   | 'pos-nasiya-setup'
   | 'pos-debtor-search'
   | 'pos-new-debtor'
-  | 'pos-nasiya-confirm';
+  | 'pos-nasiya-confirm'
+  | 'profit-loss'
+  | 'change-password'
+  | 'master-catalog'
+  | 'expense-obligations'
+  | 'warehouse-insights';
 
 export type Language = 'uz' | 'ru' | 'en';
 
@@ -893,6 +898,7 @@ export interface TelegramBotState {
   verificationCode: string;
   connectedUsername: string;
   connectedAtLabel?: string;
+  deepLink?: string;
   expiresInSeconds: number;
 }
 

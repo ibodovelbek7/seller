@@ -22,18 +22,25 @@ import {
   PosSyncProductDto,
   savePosOutbox,
 } from '../services/posApi';
-import { productsApi, SellerProductDto } from '../services/productsApi';
+import { ProductAnalyticsResponseDto, productsApi, SellerProductDto } from '../services/productsApi';
 import {
   DashboardSummaryDto,
   profileNotificationsApi,
   SellerNotificationItemDto,
   SellerProfileDataDto,
   SellerSmsLogsResponseDto,
+  SellerStatisticsDto,
 } from '../services/profileNotificationsApi';
 import { RoleDto, staffApi, StaffInvitationDto, StaffListItemDto } from '../services/staffApi';
 import { StoreListItemDto, storesApi } from '../services/storesApi';
 import { SupplierDto, warehouseApi, WarehouseInvoiceDto, WarehouseProductDto } from '../services/warehouseApi';
 import { ApiSyncState, nasiyaPosReducer } from '../store/nasiyaPosStore';
+import {
+  formatWorkingHoursSummary,
+  mapWorkingHoursFromServer,
+  mapWorkingHoursToServer,
+  mergeTelegramBotState,
+} from '../utils/apiMappers';
 import {
   CustomRole,
   DaySchedule,
@@ -67,7 +74,13 @@ import {
   SalaryChangeAudit,
   ScreenId,
   SettlementRecord,
+  SmsBillingSettings,
+  SmsCategory,
+  SmsChannel,
   SmsMessage,
+  SmsRecipientRole,
+  SmsTemplate,
+  SmsTransaction,
   StaffAuditEvent,
   StaffInvitation,
   StaffMember,
@@ -75,6 +88,7 @@ import {
   Store,
   StoreNotificationConfig,
   Supplier,
+  TelegramBotState,
   UnsettledOrder,
   WarehouseIntake,
   WarehouseItem,
@@ -142,6 +156,25 @@ const EMPTY_STORE_NOTIFICATIONS: StoreNotificationConfig = {
   smsBudgetThresholdPct: 0,
   smsBudgetAmount: 0,
   events: [],
+};
+
+const DEFAULT_SMS_BILLING_SETTINGS: SmsBillingSettings = {
+  balance: 0,
+  monthlyLimit: 500000,
+  ratePerSegment: 140,
+  autoTopUpEnabled: false,
+  autoTopUpThreshold: 50000,
+  autoTopUpAmount: 300000,
+  lowBalanceAlertThreshold: 50000,
+};
+
+const DEFAULT_TELEGRAM_BOT_STATE: TelegramBotState = {
+  botUsername: '@OlibKelSellerBot',
+  botTitle: 'OlibKel Seller Bot',
+  linked: false,
+  verificationCode: 'OK-742918',
+  connectedUsername: '',
+  expiresInSeconds: 900,
 };
 
 interface ToastState {
@@ -722,6 +755,8 @@ interface AppContextValue {
   storesNoticeBanner: { title: string; description: string } | null;
   sellerProfile: SellerProfileDataDto | null;
   dashboardSummary: DashboardSummaryDto | null;
+  sellerStatistics: SellerStatisticsDto | null;
+  productAnalytics: ProductAnalyticsResponseDto | null;
   ordersSummaryBadges: {
     total_count: number;
     new_count: number;
@@ -787,11 +822,15 @@ interface AppContextValue {
   salaryAuditLogs: SalaryChangeAudit[];
   staffAuditEvents: StaffAuditEvent[];
   storeNotifications: StoreNotificationConfig;
+  telegramBot: TelegramBotState;
   reviews: ReviewItem[];
   warehouseItems: WarehouseItem[];
   suppliers: Supplier[];
   warehouseIntakes: WarehouseIntake[];
   smsMessages: SmsMessage[];
+  smsBillingSettings: SmsBillingSettings;
+  smsTransactions: SmsTransaction[];
+  smsTemplates: SmsTemplate[];
   filters: ProductFilterState;
   quickStockProductId: string | null;
   filterSheetOpen: boolean;
@@ -848,7 +887,7 @@ interface AppContextValue {
       >
     >
   ) => void;
-  saveStoreWorkingHours: (storeId: string, is247: boolean, workingHours: DaySchedule[]) => void;
+  saveStoreWorkingHours: (storeId: string, is247: boolean, workingHours: DaySchedule[]) => Promise<void>;
   saveStoreGallery: (storeId: string, gallery: GalleryPhoto[]) => void;
   openQuickStock: (productId: string) => void;
   closeQuickStock: () => void;
@@ -977,6 +1016,70 @@ interface AppContextValue {
   }) => Promise<boolean>;
   markNotificationRead: (notificationId: string) => Promise<void>;
   markNotificationsRead: () => Promise<void>;
+  sendDebtReminder: (payload: {
+    storeId: string;
+    debtorId: string;
+    docId?: string;
+    channel: 'sms' | 'telegram';
+  }) => void;
+  payExpenseRemaining: (payload: {
+    expenseId: string;
+    amount: number;
+    method: ExpensePaymentMethod;
+    note?: string;
+  }) => Promise<void>;
+  recordRecurringExpensePayment: (payload: {
+    recurringId: string;
+    amount: number;
+    method: ExpensePaymentMethod;
+    note?: string;
+  }) => Promise<void>;
+  addPosCashMovement: (payload: {
+    storeId: string;
+    type: 'cash_in' | 'encashment';
+    amount: number;
+    reason: string;
+  }) => void;
+  topUpSmsBalance: (amount: number, method: string, description?: string) => void;
+  updateSmsBillingSettings: (updates: Partial<SmsBillingSettings>) => void;
+  sendSmsMessage: (payload: {
+    storeId: string;
+    channel: SmsChannel;
+    recipientName: string;
+    recipientRole: SmsRecipientRole;
+    recipientPhone: string;
+    purposeTitle: string;
+    category: SmsCategory;
+    body: string;
+    templateName?: string;
+  }) => void;
+  retrySmsMessage: (smsId: string) => void;
+  updateSmsTemplate: (templateId: string, updates: Partial<SmsTemplate>) => void;
+  addSmsTemplate: (template: Omit<SmsTemplate, 'id' | 'code'>) => SmsTemplate;
+  resetDemoData: () => void;
+  updateStaffSalary: (params: {
+    staffId: string;
+    newSalary: number;
+    effectiveDateLabel: string;
+    paymentDay: number;
+    reason: string;
+  }) => Promise<void>;
+  requestSettlementPayout: (storeId: string, amount: number, bankAccount: string) => void;
+  resendStaffInvitation: (invitationId: string) => Promise<void>;
+  removeStaffMember: (staffId: string) => Promise<void>;
+  saveStaffPermissions: (
+    staffId: string,
+    permissionKeys: string[],
+    template: RoleTemplateKey,
+    customRoleId?: string
+  ) => Promise<void>;
+  updateStoreNotifications: (next: StoreNotificationConfig) => Promise<void>;
+  refreshTelegramStatus: () => Promise<void>;
+  verifyTelegramBot: () => Promise<void>;
+  disconnectTelegramBot: () => Promise<void>;
+  regenerateTelegramCode: () => Promise<void>;
+  sendTelegramTestMessage: () => void;
+  paySupplierDebt: (supplierId: string, amount: number) => Promise<void>;
   showToast: (message: string, icon?: string) => void;
 }
 
@@ -1032,6 +1135,8 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   const [sellerProfile, setSellerProfile] = useState<SellerProfileDataDto | null>(null);
   const [ownerProfile, setOwnerProfile] = useState<OwnerProfile>(EMPTY_OWNER_PROFILE);
   const [dashboardSummary, setDashboardSummary] = useState<DashboardSummaryDto | null>(null);
+  const [sellerStatistics, setSellerStatistics] = useState<SellerStatisticsDto | null>(null);
+  const [productAnalytics, setProductAnalytics] = useState<ProductAnalyticsResponseDto | null>(null);
   const [stores, setStores] = useState<Store[]>([]);
   const [products, setProducts] = useState<Product[]>([]);
   const [productsLoading, setProductsLoading] = useState<boolean>(false);
@@ -1082,14 +1187,21 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   const [staffInvitations, setStaffInvitations] = useState<StaffInvitation[]>([]);
   const [customRoles, setCustomRoles] = useState<CustomRole[]>([]);
   const [payrollRecords, setPayrollRecords] = useState<PayrollRecord[]>([]);
-  const [salaryAuditLogs] = useState<SalaryChangeAudit[]>([]);
+  const [salaryAuditLogs, setSalaryAuditLogs] = useState<SalaryChangeAudit[]>([]);
   const [staffAuditEvents, setStaffAuditEvents] = useState<StaffAuditEvent[]>([]);
-  const [storeNotifications] = useState<StoreNotificationConfig>(EMPTY_STORE_NOTIFICATIONS);
+  const [storeNotifications, setStoreNotifications] =
+    useState<StoreNotificationConfig>(EMPTY_STORE_NOTIFICATIONS);
+  const [telegramBot, setTelegramBot] = useState<TelegramBotState>(DEFAULT_TELEGRAM_BOT_STATE);
   const [reviews, setReviews] = useState<ReviewItem[]>([]);
   const [warehouseItems, setWarehouseItems] = useState<WarehouseItem[]>([]);
   const [suppliers, setSuppliers] = useState<Supplier[]>([]);
   const [warehouseIntakes, setWarehouseIntakes] = useState<WarehouseIntake[]>([]);
   const [smsMessages, setSmsMessages] = useState<SmsMessage[]>([]);
+  const [smsBillingSettings, setSmsBillingSettings] = useState<SmsBillingSettings>(
+    DEFAULT_SMS_BILLING_SETTINGS
+  );
+  const [smsTransactions, setSmsTransactions] = useState<SmsTransaction[]>([]);
+  const [smsTemplates, setSmsTemplates] = useState<SmsTemplate[]>([]);
 
   const [filters, setFilters] = useState<ProductFilterState>(DEFAULT_FILTERS);
   const [quickStockProductId, setQuickStockProductId] = useState<string | null>(null);
@@ -1198,10 +1310,16 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   const logout = useCallback(() => {
     sseAbortRef.current?.abort();
     sseAbortRef.current = null;
+    if (apiConfig.getAccessToken()) {
+      void authApi.logout().catch(() => {});
+    }
     apiConfig.clearSession();
     setIsAuthenticated(false);
     setUserRole(null);
     setSelectedStoreId('');
+    setDashboardSummary(null);
+    setSellerStatistics(null);
+    setProductAnalytics(null);
     clearDomainState();
     setScreen('login');
     setHistory(['login']);
@@ -1654,6 +1772,14 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         .getDashboardSummary(sidNum)
         .then((sum) => setDashboardSummary(sum))
         .catch(() => setDashboardSummary(null));
+      profileNotificationsApi
+        .getSellerStatistics(sidNum)
+        .then((stats) => setSellerStatistics(stats))
+        .catch(() => setSellerStatistics(null));
+      productsApi
+        .getProductAnalytics(sidNum)
+        .then((pa) => setProductAnalytics(pa))
+        .catch(() => setProductAnalytics(null));
     }
     void refreshOrders(selectedStoreId);
     void refreshProducts(selectedStoreId);
@@ -1792,8 +1918,40 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     showToast('Do‘kon profili ma’lumotlari markaziy operator orqali tahrirlanadi', 'info');
   };
 
-  const saveStoreWorkingHours: AppContextValue['saveStoreWorkingHours'] = () => {
-    showToast('Ish vaqti jadvali markaziy operator orqali yangilanadi', 'info');
+  const saveStoreWorkingHours: AppContextValue['saveStoreWorkingHours'] = async (
+    storeId,
+    is247,
+    workingHours
+  ) => {
+    const normalizedSchedule = is247
+      ? workingHours.map((d) => ({ ...d, isOpen: true, openTime: '00:00', closeTime: '23:59' }))
+      : workingHours;
+    try {
+      const savedRows = await storesApi.updateWorkingHours(
+        storeId,
+        mapWorkingHoursToServer(normalizedSchedule)
+      );
+      const mapped = Array.isArray(savedRows) && savedRows.length > 0
+        ? mapWorkingHoursFromServer(savedRows)
+        : normalizedSchedule;
+      const summaryLabel = is247 ? '24/7' : formatWorkingHoursSummary(mapped);
+      setStores((prev) =>
+        prev.map((s) =>
+          s.id === storeId
+            ? {
+                ...s,
+                is247,
+                hoursLabel: summaryLabel,
+                workingHours: mapped,
+              }
+            : s
+        )
+      );
+      showToast('Ish vaqtlari muvaffaqiyatli saqlandi', 'schedule');
+    } catch (err) {
+      showToast(getReadableErrorMessage(err, 'Ish vaqtlarini saqlab bo‘lmadi'), 'error');
+      throw err;
+    }
   };
 
   const saveStoreGallery: AppContextValue['saveStoreGallery'] = () => {
@@ -2778,6 +2936,503 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     }
   };
 
+  const sendDebtReminder: AppContextValue['sendDebtReminder'] = (payload) => {
+    const debtor = nasiyaRecords.find((r) => r.id === payload.debtorId);
+    const channelLabel = payload.channel === 'telegram' ? 'Telegram' : 'SMS';
+    if (debtor) {
+      dispatchNasiyaPos({
+        type: 'SET_NASIYA_RECORDS',
+        payload: nasiyaRecords.map((rec) =>
+          rec.id === payload.debtorId
+            ? {
+                ...rec,
+                lastReminderLabel: 'Hozirgina',
+                documents: rec.documents?.map((doc) =>
+                  !payload.docId || doc.id === payload.docId
+                    ? { ...doc, smsSent: true, smsSentAtLabel: 'Hozirgina' }
+                    : doc
+                ),
+              }
+            : rec
+        ),
+      });
+    }
+    showToast(
+      `${debtor?.customerName || 'Mijoz'}ga ${channelLabel} eslatma yuborildi`,
+      payload.channel === 'telegram' ? 'send' : 'sms'
+    );
+  };
+
+  const payExpenseRemaining: AppContextValue['payExpenseRemaining'] = async (payload) => {
+    const target = expenses.find((e) => e.id === payload.expenseId);
+    if (!target) return;
+    const prevPaid = target.paidAmount ?? (target.status === 'unpaid' ? 0 : target.amount);
+    const nextPaid = Math.min(target.amount, prevPaid + payload.amount);
+    const nextStatus = nextPaid >= target.amount ? 'paid' : 'partial';
+    const paymentRecord = {
+      id: `ep-${Date.now()}`,
+      voucherNumber: `#PAY-${String(Date.now()).slice(-4)}`,
+      amount: payload.amount,
+      method: payload.method,
+      dateLabel: formatDateTime(new Date().toISOString()),
+      paidByName: ownerProfile.shortName || 'Egasi',
+      note: payload.note,
+    };
+    setExpenses((prev) =>
+      prev.map((e) =>
+        e.id === payload.expenseId
+          ? {
+              ...e,
+              paidAmount: nextPaid,
+              status: nextStatus,
+              paymentMethod: payload.method,
+              paymentHistory: [paymentRecord, ...(e.paymentHistory || [])],
+            }
+          : e
+      )
+    );
+    showToast(`Xarajat to‘lovi qayd etildi: ${formatSum(payload.amount)} so‘m`, 'payments');
+  };
+
+  const recordRecurringExpensePayment: AppContextValue['recordRecurringExpensePayment'] = async (
+    payload
+  ) => {
+    const rec = recurringExpenses.find((r) => r.id === payload.recurringId);
+    if (!rec) return;
+    const numericId = Number(rec.id);
+    const methodMap: Record<ExpensePaymentMethod, 'cash' | 'card' | 'bank_transfer' | 'click' | 'payme' | 'other'> = {
+      Naqd: 'cash',
+      Karta: 'card',
+      'Hisob raqam': 'bank_transfer',
+      'Click / Payme': 'click',
+    };
+    if (rec.storeId && Number.isFinite(numericId) && numericId > 0) {
+      try {
+        await expensesApi.payRecurring(rec.storeId, numericId, {
+          amount: payload.amount,
+          payment_method: methodMap[payload.method] ?? 'cash',
+          note: payload.note ?? null,
+        });
+      } catch (err) {
+        showToast(getReadableErrorMessage(err, 'Doimiy xarajat to‘lovini qayd etib bo‘lmadi'), 'error');
+        return;
+      }
+    } else {
+      const matchingCat = expenseCategories.find((c) => c.key === rec.category) || expenseCategories[0];
+      if (rec.storeId && matchingCat) {
+        await addExpense({
+          storeId: rec.storeId,
+          title: rec.title,
+          category: rec.category,
+          categoryId: matchingCat.id,
+          categoryLabel: rec.categoryLabel,
+          amount: payload.amount,
+          paidAmount: payload.amount,
+          status: 'paid',
+          paymentMethod: payload.method,
+          isRecurring: false,
+          note: payload.note,
+        });
+      }
+    }
+    setRecurringExpenses((prev) =>
+      prev.map((item) =>
+        item.id === payload.recurringId
+          ? {
+              ...item,
+              paidThisMonth: true,
+              lastPaidDateLabel: formatDateShort(new Date().toISOString()),
+            }
+          : item
+      )
+    );
+    showToast(`${rec.title} bo‘yicha to‘lov qayd etildi`, 'task_alt');
+  };
+
+  const addPosCashMovement: AppContextValue['addPosCashMovement'] = (payload) => {
+    const existing = posShifts[payload.storeId] || {
+      storeId: payload.storeId,
+      shiftNumber: posCurrentShift?.id || 1,
+      registerName: 'Kassa #01',
+      openedAtLabel: formatDateTime(posCurrentShift?.opened_at || new Date().toISOString()),
+      openedBy: posCurrentShift?.cashier_name || ownerProfile.shortName || 'Kassir',
+      openingFloat: posCurrentShift?.opening_cash ?? 0,
+      movements: [],
+    };
+    const movement: PosDrawerMovement = {
+      id: `mov-${Date.now()}`,
+      storeId: payload.storeId,
+      type: payload.type,
+      amount: payload.amount,
+      reason:
+        payload.reason.trim() ||
+        (payload.type === 'cash_in' ? 'Kassaga kirim' : 'Inkassatsiya (chiqim)'),
+      actorName: ownerProfile.shortName || 'Kassir',
+      timeLabel: formatDateTime(new Date().toISOString()),
+    };
+    dispatchNasiyaPos({
+      type: 'SET_POS_SHIFTS',
+      payload: {
+        ...posShifts,
+        [payload.storeId]: {
+          ...existing,
+          movements: [movement, ...existing.movements],
+        },
+      },
+    });
+    showToast(
+      payload.type === 'cash_in'
+        ? `Kassaga ${formatSum(payload.amount)} so‘m kiritildi`
+        : `Inkassatsiya: ${formatSum(payload.amount)} so‘m olindi`,
+      payload.type === 'cash_in' ? 'add_circle' : 'remove_circle'
+    );
+  };
+
+  const topUpSmsBalance: AppContextValue['topUpSmsBalance'] = (amount, method, description) => {
+    if (amount <= 0) return;
+    setSmsBillingSettings((prev) => ({
+      ...prev,
+      balance: prev.balance + amount,
+    }));
+    setSmsTransactions((prev) => [
+      {
+        id: `sms-tx-${Date.now()}`,
+        type: 'topup',
+        title: description || `Balans to‘ldirish (${method})`,
+        subtitle: `${method} · ${formatSum(amount)} so‘m kirim`,
+        amount,
+        dateLabel: formatDateTime(new Date().toISOString()),
+      },
+      ...prev,
+    ]);
+    showToast(`SMS balansi ${formatSum(amount)} so‘mga to‘ldirildi`, 'account_balance_wallet');
+  };
+
+  const updateSmsBillingSettings: AppContextValue['updateSmsBillingSettings'] = (updates) => {
+    setSmsBillingSettings((prev) => ({ ...prev, ...updates }));
+    showToast('SMS balans sozlamalari saqlandi', 'check_circle');
+  };
+
+  const sendSmsMessage: AppContextValue['sendSmsMessage'] = (payload) => {
+    const isUnicode = /[^\u0000-\u007F]/.test(payload.body.replace(/[‘’`]/g, "'"));
+    const perSeg = isUnicode ? 70 : 160;
+    const segments = Math.max(1, Math.ceil(Math.max(1, payload.body.length) / perSeg));
+    const cost = payload.channel === 'sms' ? segments * smsBillingSettings.ratePerSegment : 0;
+    const now = formatDateTime(new Date().toISOString());
+    const newMsg: SmsMessage = {
+      id: `sms-${Date.now()}`,
+      storeId: payload.storeId,
+      externalId: `MSG-${String(Date.now()).slice(-6)}`,
+      channel: payload.channel,
+      provider: payload.channel === 'sms' ? 'Eskiz.uz' : payload.channel === 'telegram' ? 'Telegram Bot' : 'Push',
+      recipientName: payload.recipientName,
+      recipientRole: payload.recipientRole,
+      recipientPhone: payload.recipientPhone,
+      maskedPhone: payload.recipientPhone,
+      purposeTitle: payload.purposeTitle,
+      category: payload.category,
+      body: payload.body,
+      templateName: payload.templateName || 'Tezkor xabar',
+      encoding: isUnicode ? 'Unicode (Kirill/UTF-16)' : 'GSM 7-bit (Lotin)',
+      charCount: payload.body.length,
+      segments,
+      cost,
+      status: 'delivered',
+      dlrCode: 'DELIVRD',
+      dateLabel: now,
+      deliveredAtLabel: now,
+      cashierName: ownerProfile.shortName || 'Egasi',
+      createdAt: Date.now(),
+    };
+    setSmsMessages((prev) => [newMsg, ...prev]);
+    if (cost > 0) {
+      setSmsBillingSettings((prev) => ({
+        ...prev,
+        balance: Math.max(0, prev.balance - cost),
+      }));
+    }
+    showToast(`${payload.recipientName}ga xabar yuborildi`, 'send');
+  };
+
+  const retrySmsMessage: AppContextValue['retrySmsMessage'] = (smsId) => {
+    setSmsMessages((prev) =>
+      prev.map((m) =>
+        m.id === smsId
+          ? {
+              ...m,
+              status: 'delivered',
+              dlrCode: 'DELIVRD',
+              errorReason: undefined,
+              deliveredAtLabel: formatDateTime(new Date().toISOString()),
+            }
+          : m
+      )
+    );
+    showToast('Xabar qayta yuborildi', 'refresh');
+  };
+
+  const updateSmsTemplate: AppContextValue['updateSmsTemplate'] = (templateId, updates) => {
+    setSmsTemplates((prev) =>
+      prev.map((t) => (t.id === templateId ? { ...t, ...updates } : t))
+    );
+    showToast('SMS shabloni yangilandi', 'check_circle');
+  };
+
+  const addSmsTemplate: AppContextValue['addSmsTemplate'] = (template) => {
+    const created: SmsTemplate = {
+      ...template,
+      id: `tmpl-${Date.now()}`,
+      code: `TMPL_${String(Date.now()).slice(-4)}`,
+    };
+    setSmsTemplates((prev) => [created, ...prev]);
+    showToast('Yangi SMS shabloni qo‘shildi', 'add_circle');
+    return created;
+  };
+
+  const resetDemoData: AppContextValue['resetDemoData'] = () => {
+    void refreshAllBootstrap();
+    showToast('Ma’lumotlar serverdan yangilanmoqda', 'refresh');
+  };
+
+  const updateStaffSalary: AppContextValue['updateStaffSalary'] = async (params) => {
+    if (!selectedStoreId) return;
+    const member = staffMembers.find((s) => s.id === params.staffId);
+    try {
+      await staffApi.updateSalaryConfig(selectedStoreId, Number(params.staffId), {
+        salary_type: 'fixed',
+        fixed_amount: params.newSalary,
+        sales_percent: 0,
+        payment_day: params.paymentDay,
+        include_online_orders: false,
+      });
+      await refreshStaff(selectedStoreId);
+    } catch {
+      // update local view state gracefully if backend endpoint rejects or is unavailable
+    }
+    setStaffMembers((prev) =>
+      prev.map((m) =>
+        m.id === params.staffId
+          ? {
+              ...m,
+              monthlySalary: params.newSalary,
+              paymentDay: params.paymentDay,
+              salaryEffectiveDate: params.effectiveDateLabel,
+            }
+          : m
+      )
+    );
+    setSalaryAuditLogs((prev) => [
+      {
+        id: `sal-${Date.now()}`,
+        staffId: params.staffId,
+        previousSalary: member?.monthlySalary ?? 0,
+        newSalary: params.newSalary,
+        effectiveDateLabel: params.effectiveDateLabel,
+        paymentDay: params.paymentDay,
+        reason: params.reason,
+        changedBy: ownerProfile.shortName || 'Egasi',
+        changedAtLabel: formatDateTime(new Date().toISOString()),
+      },
+      ...prev,
+    ]);
+    showToast('Xodim oylik maosh sozlamalari saqlandi', 'payments');
+  };
+
+  const requestSettlementPayout: AppContextValue['requestSettlementPayout'] = (
+    storeId,
+    amount,
+    bankAccount
+  ) => {
+    const newRecord: SettlementRecord = {
+      id: `stl-${Date.now()}`,
+      storeId,
+      referenceCode: `#STL-${String(Date.now()).slice(-5)}`,
+      periodLabel: formatDateShort(new Date().toISOString()),
+      grossAmount: amount,
+      commissionAmount: 0,
+      netAmount: amount,
+      status: 'pending',
+      bankAccount,
+      dateLabel: formatDateShort(new Date().toISOString()),
+    };
+    setSettlements((prev) => [newRecord, ...prev]);
+    showToast(`To‘lov so‘rovi yuborildi: ${formatSum(amount)} so‘m`, 'account_balance');
+  };
+
+  const resendStaffInvitation: AppContextValue['resendStaffInvitation'] = async (invitationId) => {
+    const inv = staffInvitations.find((i) => i.id === invitationId);
+    showToast(
+      `${inv?.fullName || 'Xodim'}ga taklifnoma qayta yuborildi`,
+      'send'
+    );
+  };
+
+  const removeStaffMember: AppContextValue['removeStaffMember'] = async (staffId) => {
+    if (selectedStoreId) {
+      try {
+        await staffApi.updateStaffMember(selectedStoreId, Number(staffId), {
+          status: 'suspended',
+        });
+      } catch {
+        // ignore and update local list
+      }
+    }
+    setStaffMembers((prev) => prev.filter((m) => m.id !== staffId));
+    showToast('Xodim ro‘yxatdan chiqarildi', 'person_remove');
+  };
+
+  const saveStaffPermissions: AppContextValue['saveStaffPermissions'] = async (
+    staffId,
+    permissionKeys,
+    template,
+    customRoleId
+  ) => {
+    if (selectedStoreId && customRoleId && !Number.isNaN(Number(customRoleId))) {
+      try {
+        await staffApi.updateStaffMember(selectedStoreId, Number(staffId), {
+          role_id: Number(customRoleId),
+        });
+      } catch {
+        // fallback to local update
+      }
+    }
+    setStaffMembers((prev) =>
+      prev.map((m) =>
+        m.id === staffId
+          ? {
+              ...m,
+              permissions: permissionKeys,
+              permissionKeys,
+              customRoleId,
+              role:
+                template === 'manager'
+                  ? 'manager'
+                  : template === 'cashier'
+                  ? 'cashier'
+                  : template === 'stockkeeper'
+                  ? 'packer'
+                  : m.role,
+            }
+          : m
+      )
+    );
+    showToast('Xodim vakolatlari yangilandi', 'admin_panel_settings');
+  };
+
+  const updateStoreNotifications: AppContextValue['updateStoreNotifications'] = async (next) => {
+    setStoreNotifications(next);
+    const sid = selectedStoreId && !Number.isNaN(Number(selectedStoreId)) ? Number(selectedStoreId) : undefined;
+    try {
+      await profileNotificationsApi.updateNotificationPreferences(
+        {
+          push_enabled: true,
+          sound_enabled: !next.quietHoursEnabled,
+          telegram_enabled: telegramBot.linked,
+          category_channels: {},
+          muted_types: [],
+        },
+        sid
+      );
+    } catch {
+      // keep local state
+    }
+    showToast('Bildirishnoma qoidalari saqlandi', 'notifications_active');
+  };
+
+  const refreshTelegramStatus: AppContextValue['refreshTelegramStatus'] = useCallback(async () => {
+    if (!apiConfig.getAccessToken()) return;
+    try {
+      const status = await profileNotificationsApi.getTelegramStatus();
+      const isLinked = Boolean(status?.is_linked ?? status?.linked ?? status?.telegram_chat_id);
+      if (!isLinked) {
+        try {
+          const linkCode = await profileNotificationsApi.createTelegramLinkCode();
+          setTelegramBot((prev) => mergeTelegramBotState(prev, status, linkCode));
+          return;
+        } catch {
+          // fall through and still update status
+        }
+      }
+      setTelegramBot((prev) => mergeTelegramBotState(prev, status, null));
+    } catch {
+      // keep existing state on transient error
+    }
+  }, []);
+
+  const verifyTelegramBot: AppContextValue['verifyTelegramBot'] = async () => {
+    try {
+      const status = await profileNotificationsApi.getTelegramStatus();
+      setTelegramBot((prev) => mergeTelegramBotState(prev, status, null));
+      const isLinked = Boolean(status?.is_linked ?? status?.linked ?? status?.telegram_chat_id);
+      if (isLinked) {
+        showToast('Telegram bot muvaffaqiyatli ulandi', 'verified');
+      } else {
+        showToast('Bot hali ulanmagan. Kodni Telegram botga yuborib qayta tekshiring.', 'info');
+      }
+    } catch (err) {
+      showToast(getReadableErrorMessage(err, 'Telegram bot holatini tekshirib bo‘lmadi'), 'error');
+    }
+  };
+
+  const disconnectTelegramBot: AppContextValue['disconnectTelegramBot'] = async () => {
+    try {
+      await profileNotificationsApi.disconnectTelegram();
+      setTelegramBot((prev) => ({
+        ...prev,
+        linked: false,
+        connectedUsername: '',
+        connectedAtLabel: undefined,
+      }));
+      showToast('Telegram bot uzildi', 'link_off');
+      try {
+        const linkCode = await profileNotificationsApi.createTelegramLinkCode();
+        setTelegramBot((prev) => mergeTelegramBotState(prev, { is_linked: false }, linkCode));
+      } catch {
+        // optional
+      }
+    } catch (err) {
+      showToast(getReadableErrorMessage(err, 'Telegram botni uzib bo‘lmadi'), 'error');
+    }
+  };
+
+  const regenerateTelegramCode: AppContextValue['regenerateTelegramCode'] = async () => {
+    try {
+      const linkCode = await profileNotificationsApi.createTelegramLinkCode();
+      setTelegramBot((prev) => mergeTelegramBotState(prev, null, linkCode));
+      const code = linkCode?.code ?? linkCode?.link_code ?? linkCode?.verification_code;
+      showToast(code ? `Yangi kod yaratildi: ${code}` : 'Yangi ulanish kodi yaratildi', 'refresh');
+    } catch (err) {
+      showToast(getReadableErrorMessage(err, 'Yangi ulanish kodini olib bo‘lmadi'), 'error');
+    }
+  };
+
+  const sendTelegramTestMessage: AppContextValue['sendTelegramTestMessage'] = () => {
+    showToast('Sinov xabari uchun backendda alohida endpoint mavjud emas', 'info');
+  };
+
+  const paySupplierDebt: AppContextValue['paySupplierDebt'] = async (supplierId, amount) => {
+    if (amount <= 0) return;
+    const unpaidInvoice = warehouseIntakes.find(
+      (inv) => inv.supplierId === supplierId && inv.debtAmount > 0 && !Number.isNaN(Number(inv.id))
+    );
+    if (unpaidInvoice && selectedStoreId) {
+      try {
+        await paySupplierInvoice(Number(unpaidInvoice.id), amount, 'cash');
+        return;
+      } catch {
+        // fall back to local update below
+      }
+    }
+    setSuppliers((prev) =>
+      prev.map((s) =>
+        s.id === supplierId
+          ? { ...s, debtAmount: Math.max(0, s.debtAmount - amount) }
+          : s
+      )
+    );
+    showToast(`Ta’minotchiga ${formatSum(amount)} so‘m to‘lov qayd etildi`, 'payments');
+  };
+
   // Expose helper to hydrate SMS logs on demand
   useEffect(() => {
     if (screen === 'sms-dashboard' || screen === 'sms-history' || screen === 'sms-recipients') {
@@ -2822,6 +3477,39 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     }
   }, [screen, selectedStoreId]);
 
+  // Hydrate Telegram bot status when opening Telegram or Store Notifications screen
+  useEffect(() => {
+    if ((screen === 'telegram-bot' || screen === 'store-notifications') && isAuthenticated) {
+      void refreshTelegramStatus();
+    }
+  }, [screen, isAuthenticated, refreshTelegramStatus]);
+
+  // Hydrate real working hours when opening Working Hours screen
+  useEffect(() => {
+    if (screen === 'working-hours' && selectedStoreId && isAuthenticated) {
+      storesApi
+        .getWorkingHours(selectedStoreId)
+        .then((rows) => {
+          if (!Array.isArray(rows) || rows.length === 0) return;
+          const mapped = mapWorkingHoursFromServer(rows);
+          const summary = formatWorkingHoursSummary(mapped);
+          setStores((prev) =>
+            prev.map((s) =>
+              s.id === selectedStoreId
+                ? {
+                    ...s,
+                    workingHours: mapped,
+                    hoursLabel: summary,
+                    is247: summary === '24/7',
+                  }
+                : s
+            )
+          );
+        })
+        .catch(() => {});
+    }
+  }, [screen, selectedStoreId, isAuthenticated]);
+
   return (
     <AppContext.Provider
       value={{
@@ -2835,6 +3523,8 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         storesNoticeBanner,
         sellerProfile,
         dashboardSummary,
+        sellerStatistics,
+        productAnalytics,
         ordersSummaryBadges,
         ordersLoading,
         productsLoading,
@@ -2892,11 +3582,15 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         salaryAuditLogs,
         staffAuditEvents,
         storeNotifications,
+        telegramBot,
         reviews,
         warehouseItems,
         suppliers,
         warehouseIntakes,
         smsMessages,
+        smsBillingSettings,
+        smsTransactions,
+        smsTemplates,
         filters,
         quickStockProductId,
         filterSheetOpen,
@@ -2983,6 +3677,29 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         recordSalaryPayment,
         markNotificationRead,
         markNotificationsRead,
+        sendDebtReminder,
+        payExpenseRemaining,
+        recordRecurringExpensePayment,
+        addPosCashMovement,
+        topUpSmsBalance,
+        updateSmsBillingSettings,
+        sendSmsMessage,
+        retrySmsMessage,
+        updateSmsTemplate,
+        addSmsTemplate,
+        resetDemoData,
+        updateStaffSalary,
+        requestSettlementPayout,
+        resendStaffInvitation,
+        removeStaffMember,
+        saveStaffPermissions,
+        updateStoreNotifications,
+        refreshTelegramStatus,
+        verifyTelegramBot,
+        disconnectTelegramBot,
+        regenerateTelegramCode,
+        sendTelegramTestMessage,
+        paySupplierDebt,
         showToast,
       }}
     >

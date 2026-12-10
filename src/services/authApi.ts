@@ -194,4 +194,65 @@ export const authApi = {
       body: params,
     });
   },
+
+  async logout(): Promise<Record<string, unknown>> {
+    return apiDirect<Record<string, unknown>>('/api/v1/auth/logout', {
+      method: 'POST',
+    });
+  },
+
+  async getMqttToken(clientApp: 'SELLER' | 'STORE_STAFF' = 'SELLER'): Promise<{
+    token?: string;
+    username?: string;
+    password?: string;
+    client_id?: string;
+    broker_url?: string;
+    topics?: string[];
+    [key: string]: unknown;
+  }> {
+    return apiDirect('/api/v1/auth/mqtt-token', {
+      method: 'GET',
+      headers: { 'X-Client-App': clientApp },
+    });
+  },
+
+  async forgotPassword(phone_number: string): Promise<Record<string, unknown>> {
+    return apiDirect<Record<string, unknown>>('/api/v1/customer/forgot-password', {
+      method: 'POST',
+      skipAuth: true,
+      body: { phone_number: normalizePhoneE164(phone_number) },
+    });
+  },
+
+  async verifyForgotPassword(params: {
+    phone_number: string;
+    code: string;
+  }): Promise<{ reset_token?: string; token?: string; [key: string]: unknown }> {
+    return apiDirect('/api/v1/customer/forgot-password/verify', {
+      method: 'POST',
+      skipAuth: true,
+      body: {
+        phone: normalizePhoneE164(params.phone_number),
+        phone_number: normalizePhoneE164(params.phone_number),
+        code: params.code.trim(),
+      },
+    });
+  },
+
+  async resetForgotPassword(params: {
+    phone_number: string;
+    reset_token: string;
+    new_password: string;
+  }): Promise<Record<string, unknown>> {
+    return apiDirect<Record<string, unknown>>('/api/v1/customer/forgot-password/reset', {
+      method: 'POST',
+      skipAuth: true,
+      body: {
+        phone: normalizePhoneE164(params.phone_number),
+        phone_number: normalizePhoneE164(params.phone_number),
+        reset_token: params.reset_token,
+        new_password: params.new_password,
+      },
+    });
+  },
 };

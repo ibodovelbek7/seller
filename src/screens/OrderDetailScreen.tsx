@@ -3,6 +3,8 @@ import { AppShell } from '../components/AppShell';
 import { SafeImage } from '../components/SafeImage';
 import { useApp } from '../context/AppContext';
 import { formatSum } from '../data/seedData';
+import { getReadableErrorMessage } from '../services/apiClient';
+import { ordersApi } from '../services/ordersApi';
 import { OrderStatus } from '../types';
 
 const STEPS: { status: OrderStatus; label: string; icon: string }[] = [
@@ -36,6 +38,25 @@ export const OrderDetailScreen: React.FC = () => {
 
   const [rejectOpen, setRejectOpen] = useState(false);
   const [rejectReason, setRejectReason] = useState(REJECT_PRESETS[0]);
+  const [retryingDelivery, setRetryingDelivery] = useState(false);
+
+  const handleRetryDelivery = async () => {
+    if (!order || retryingDelivery) return;
+    const numericId = Number(order.id);
+    if (!Number.isFinite(numericId) || numericId <= 0) {
+      showToast('Buyurtma ID noto‘g‘ri', 'error');
+      return;
+    }
+    setRetryingDelivery(true);
+    try {
+      await ordersApi.retryOrderDelivery(numericId);
+      showToast('Kuryer qayta chaqirildi', 'two_wheeler');
+    } catch (err) {
+      showToast(getReadableErrorMessage(err, 'Kuryerni qayta chaqirib bo‘lmadi'), 'error');
+    } finally {
+      setRetryingDelivery(false);
+    }
+  };
 
   const parsedItems = useMemo(() => {
     if (!order) return [];
@@ -383,6 +404,19 @@ export const OrderDetailScreen: React.FC = () => {
                     </div>
                   </div>
                 </div>
+                {(order.status === 'ready' || order.status === 'delivering') && (
+                  <button
+                    type="button"
+                    disabled={retryingDelivery}
+                    onClick={() => void handleRetryDelivery()}
+                    className="w-full h-10 rounded-xl bg-purple-600/10 hover:bg-purple-600/15 text-purple-700 dark:text-purple-300 text-xs font-bold flex items-center justify-center gap-1.5 transition-colors disabled:opacity-50 cursor-pointer"
+                  >
+                    <span className={`material-symbols-outlined text-[18px] ${retryingDelivery ? 'animate-spin' : ''}`}>
+                      {retryingDelivery ? 'progress_activity' : 'refresh'}
+                    </span>
+                    <span>{retryingDelivery ? 'Kuryer chaqirilmoqda...' : 'Kuryerni qayta chaqirish'}</span>
+                  </button>
+                )}
               </div>
             )}
 

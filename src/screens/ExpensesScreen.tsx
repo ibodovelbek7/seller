@@ -58,8 +58,8 @@ export const ExpensesScreen: React.FC = () => {
   };
 
   const storeExpenses = useMemo(
-    () => expenses.filter((e) => e.storeId === store.id),
-    [expenses, store.id]
+    () => (store ? expenses.filter((e) => e.storeId === store.id) : []),
+    [expenses, store]
   );
 
   const filteredExpenses = useMemo(
@@ -132,16 +132,18 @@ export const ExpensesScreen: React.FC = () => {
   );
 
   const activeRecurringCount = useMemo(
-    () => recurringExpenses.filter((r) => r.storeId === store.id && r.isActive).length,
-    [recurringExpenses, store.id]
+    () => (store ? recurringExpenses.filter((r) => r.storeId === store.id && r.isActive).length : 0),
+    [recurringExpenses, store]
   );
 
   const dueSoonRecurring = useMemo(
     () =>
-      recurringExpenses
-        .filter((r) => r.storeId === store.id && r.isActive && !r.paidThisMonth)
-        .sort((a, b) => a.daysRemaining - b.daysRemaining),
-    [recurringExpenses, store.id]
+      store
+        ? recurringExpenses
+            .filter((r) => r.storeId === store.id && r.isActive && !r.paidThisMonth)
+            .sort((a, b) => a.daysRemaining - b.daysRemaining)
+        : [],
+    [recurringExpenses, store]
   );
 
   const monthlyBudget = 20000000;
@@ -429,6 +431,16 @@ export const ExpensesScreen: React.FC = () => {
               <span className="px-1.5 py-0.5 rounded-full bg-indigo-50 dark:bg-indigo-950/60 text-indigo-700 dark:text-indigo-300 text-[10px] font-bold tabular-nums">
                 {activeRecurringCount}
               </span>
+            </button>
+            <button
+              type="button"
+              onClick={() => navigate('expense-obligations', { storeId: store?.id })}
+              className="px-3.5 py-2 rounded-xl bg-surface-container-lowest dark:bg-slate-900 border border-surface-container dark:border-slate-800 text-on-surface dark:text-slate-200 text-xs font-semibold flex items-center gap-1.5 shrink-0 cursor-pointer hover:border-primary/50"
+            >
+              <span className="material-symbols-outlined text-[16px] text-amber-600 dark:text-amber-400">
+                event_note
+              </span>
+              Majburiyatlar
             </button>
             <button
               type="button"
