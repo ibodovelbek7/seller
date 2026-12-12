@@ -1,6 +1,7 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import { EmptyStateCard, ErrorRetryBanner } from '../components/ApiStateNotice';
 import { AppShell } from '../components/AppShell';
+import { DailyFinanceChart } from '../components/DailyFinanceChart';
 import { KpiRowSkeleton, ListRowSkeleton } from '../components/Skeleton';
 import { useApp } from '../context/AppContext';
 import { formatSum } from '../data/seedData';
@@ -10,6 +11,8 @@ import {
   FinanceOverviewDto,
   StoreAnalyticsDto,
 } from '../services/financeAnalyticsApi';
+import { enrichDailyChartWithPosPayments } from '../services/financeChartLoader';
+import { buildAnalyticsQueryForPeriod, DailyChartPoint } from '../utils/chartHelpers';
 
 const UZ_MONTHS = [
   'Yanvar',
@@ -35,26 +38,43 @@ export const StoreFinancialOverviewScreen: React.FC = () => {
   const [month, setMonth] = useState<number | 'all'>(now.getMonth() + 1);
   const [overview, setOverview] = useState<FinanceOverviewDto | null>(null);
   const [analytics, setAnalytics] = useState<StoreAnalyticsDto | null>(null);
+  const [dailyChart, setDailyChart] = useState<DailyChartPoint[]>([]);
   const [loading, setLoading] = useState<boolean>(true);
   const [error, setError] = useState<string | null>(null);
+  const requestSeqRef = React.useRef<number>(0);
 
   const loadFinanceData = useCallback(async () => {
     if (!store) return;
+    const reqId = ++requestSeqRef.current;
     setLoading(true);
     setError(null);
     try {
+      const analyticsQuery = buildAnalyticsQueryForPeriod(year, month);
       const [ov, an] = await Promise.all([
         financeAnalyticsApi.getFinanceOverview(store.id, year, month),
         financeAnalyticsApi
-          .getStoreAnalytics(store.id, { period: month === 'all' ? 'year' : 'month' })
+          .getStoreAnalytics(store.id, analyticsQuery)
           .catch(() => null),
       ]);
+      if (reqId !== requestSeqRef.current) return;
       setOverview(ov);
       setAnalytics(an);
+      setDailyChart(an?.daily_chart ?? []);
+      if (an?.daily_chart?.length) {
+        void enrichDailyChartWithPosPayments(store.id, an).then((enriched) => {
+          if (reqId === requestSeqRef.current) {
+            setDailyChart(enriched);
+          }
+        });
+      }
     } catch (err) {
-      setError(getReadableErrorMessage(err, 'Moliyaviy ma’lumotlarni yuklab bo‘lmadi'));
+      if (reqId === requestSeqRef.current) {
+        setError(getReadableErrorMessage(err, 'Moliyaviy ma’lumotlarni yuklab bo‘lmadi'));
+      }
     } finally {
-      setLoading(false);
+      if (reqId === requestSeqRef.current) {
+        setLoading(false);
+      }
     }
   }, [store, year, month]);
 
@@ -140,12 +160,6 @@ export const StoreFinancialOverviewScreen: React.FC = () => {
     overview?.pos && (overview.revenue_before_cost ?? 0) > 0
       ? Math.max(0, 100 - posShare)
       : 0;
-
-  const dailyChart = analytics?.daily_chart ?? [];
-  const maxDailyTotal = Math.max(
-    1,
-    ...dailyChart.map((d) => Math.max(d.pos_revenue + d.online_revenue, d.expenses))
-  );
 
   return (
     <AppShell
@@ -470,63 +484,12 @@ export const StoreFinancialOverviewScreen: React.FC = () => {
                 </div>
               </div>
 
-              <div className="lg:col-span-7 bg-surface-container-lowest dark:bg-slate-900 rounded-2xl p-5 border border-surface-container/80 dark:border-slate-800 space-y-4">
-                <div className="flex items-center justify-between gap-2">
-                  <div>
-                    <h3 className="text-sm font-bold text-on-surface dark:text-white">
-                      Kunlik tushum va xarajat dinamikasi
-                    </h3>
-                    <p className="text-xs text-on-surface-variant dark:text-slate-400">
-                      Real server ma’lumotlari asosida
-                    </p>
-                  </div>
-                  <div className="flex items-center gap-3 text-[11px] font-semibold">
-                    <span className="inline-flex items-center gap-1 text-emerald-600 dark:text-emerald-400">
-                      <span className="w-2 h-2 rounded-full bg-emerald-500" />
-                      Daromad
-                    </span>
-                    <span className="inline-flex items-center gap-1 text-rose-600 dark:text-rose-400">
-                      <span className="w-2 h-2 rounded-full bg-rose-400" />
-                      Xarajat
-                    </span>
-                  </div>
-                </div>
-
-                {dailyChart.length === 0 ? (
-                  <div className="py-10 text-center text-xs text-on-surface-variant dark:text-slate-400">
-                    Tanlangan davr uchun kunlik grafik ma’lumoti mavjud emas.
-                  </div>
-                ) : (
-                  <div className="grid grid-flow-col auto-cols-fr items-end gap-1.5 h-44 pt-2 overflow-x-auto">
-                    {dailyChart.slice(-14).map((d) => {
-                      const totalRev = d.pos_revenue + d.online_revenue;
-                      const revPct = Math.max(4, Math.round((totalRev / maxDailyTotal) * 100));
-                      const expPct = d.expenses > 0 ? Math.max(4, Math.round((d.expenses / maxDailyTotal) * 100)) : 0;
-                      const shortDate = d.date.slice(5);
-                      return (
-                        <div key={d.date} className="flex flex-col items-center gap-1.5 min-w-[26px]">
-                          <div className="w-full h-32 flex items-end justify-center gap-0.5">
-                            <div
-                              title={`${d.date} daromad: ${formatSum(totalRev)}`}
-                              className="w-2.5 rounded-t-md bg-emerald-500/85 hover:bg-emerald-500 transition-all"
-                              style={{ height: `${revPct}%` }}
-                            />
-                            {expPct > 0 && (
-                              <div
-                                title={`${d.date} xarajat: ${formatSum(d.expenses)}`}
-                                className="w-2 rounded-t-md bg-rose-400/85 hover:bg-rose-500 transition-all"
-                                style={{ height: `${expPct}%` }}
-                              />
-                            )}
-                          </div>
-                          <span className="text-[10px] text-on-surface-variant dark:text-slate-400 tabular-nums">
-                            {shortDate}
-                          </span>
-                        </div>
-                      );
-                    })}
-                  </div>
-                )}
+              <div className="lg:col-span-7">
+                <DailyFinanceChart
+                  data={dailyChart}
+                  currency={overview.currency}
+                  title="Kunlik tushum va xarajat dinamikasi"
+                />
               </div>
             </div>
 

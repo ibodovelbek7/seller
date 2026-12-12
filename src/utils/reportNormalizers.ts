@@ -54,32 +54,61 @@ export interface NormalizedMasterProducts {
   total: number;
 }
 
-export type ObligationStatus = 'pending' | 'overdue' | 'paid' | 'partial';
+export type ObligationStatus =
+  | 'pending'
+  | 'overdue'
+  | 'paid'
+  | 'partial'
+  | 'not_configured'
+  | 'inactive';
 
 export interface ExpenseObligationItem {
   id: string;
+  key: string;
+  kind: 'payroll' | 'recurring';
+  staffId: number | null;
+  recurringId: number | null;
   title: string;
   categoryName: string;
   amount: number;
   paidAmount: number;
   remainingAmount: number;
+  monthlyAmount: number;
+  fixedPart: number | null;
+  bonusPart: number | null;
   dueDate: string;
   status: ObligationStatus;
   statusLabel: string;
   frequency: string | null;
   paymentMethod: string | null;
   note: string | null;
-  recurringId: number | null;
+  isActive: boolean;
+  autoCreate: boolean;
 }
 
 export interface NormalizedExpenseObligations {
+  month: string | null;
+  today: string | null;
   summary: {
     totalAmount: number;
+    plannedTotal: number;
     pendingAmount: number;
     overdueAmount: number;
     paidAmount: number;
+    openTotal: number;
+    openCount: number;
+    soonTotal: number;
+    soonCount: number;
     pendingCount: number;
     overdueCount: number;
+    activeCount: number;
+    notConfiguredCount: number;
+    payrollPlanned: number;
+    payrollPaid: number;
+    payrollRemaining: number;
+    recurringMonthlyTotal: number;
+    recurringPaid: number;
+    payrollVisible: boolean;
     currency: string;
   };
   items: ExpenseObligationItem[];
@@ -156,7 +185,21 @@ function pickBool(obj: Record<string, unknown> | null, keys: string[]): boolean 
 }
 
 export function extractLocalizedText(value: unknown, fallback = ''): string {
-  if (typeof value === 'string') return value.trim() || fallback;
+  if (typeof value === 'string') {
+    const trimmed = value.trim();
+    if (!trimmed) return fallback;
+    if (trimmed.startsWith('{') && trimmed.endsWith('}')) {
+      try {
+        const parsed = JSON.parse(trimmed);
+        if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) {
+          return extractLocalizedText(parsed, fallback);
+        }
+      } catch {
+        // Not valid JSON, return raw string below
+      }
+    }
+    return trimmed;
+  }
   const rec = asRecord(value);
   if (!rec) return fallback;
   const preferred = [rec.uz, rec.ru, rec.en, ...Object.values(rec)];
@@ -166,6 +209,27 @@ export function extractLocalizedText(value: unknown, fallback = ''): string {
     }
   }
   return fallback;
+}
+
+export function buildProfitLossDateRange(
+  year: number,
+  month: number | 'all'
+): { from: string; to: string } {
+  const safeYear = Number.isFinite(year) ? Math.trunc(year) : new Date().getFullYear();
+  if (month === 'all') {
+    return {
+      from: `${safeYear}-01-01`,
+      to: `${safeYear}-12-31`,
+    };
+  }
+  const safeMonth = Math.min(12, Math.max(1, Math.trunc(Number(month) || 1)));
+  const mm = String(safeMonth).padStart(2, '0');
+  const lastDay = new Date(safeYear, safeMonth, 0).getDate();
+  const dd = String(lastDay).padStart(2, '0');
+  return {
+    from: `${safeYear}-${mm}-01`,
+    to: `${safeYear}-${mm}-${dd}`,
+  };
 }
 
 export function normalizeProfitLoss(raw: unknown): ProfitLossSummary {
@@ -289,7 +353,7 @@ export function normalizeProfitLossLines(raw: unknown): NormalizedProfitLossLine
       pickBool(rec, ['cost_missing', 'is_cost_missing', 'missing_cost']) ?? cost === null;
 
     const rawSource =
-      pickString(rec, ['source', 'channel', 'type', 'origin', 'line_type']) ?? 'Savdo';
+      pickString(rec, ['source', 'channel', 'category', 'type', 'origin', 'line_type']) ?? 'Savdo';
 
     return {
       id: String(rec.id ?? rec.line_id ?? `pl-line-${idx}`),
@@ -303,7 +367,7 @@ export function normalizeProfitLossLines(raw: unknown): NormalizedProfitLossLine
       cost,
       profit,
       costMissing,
-      reference: pickString(rec, ['reference', 'order_number', 'receipt_number', 'document_number']),
+      reference: pickString(rec, ['ref', 'reference', 'order_number', 'receipt_number', 'document_number']),
     };
   });
 
@@ -339,7 +403,11 @@ export function normalizeMasterProducts(raw: unknown): NormalizedMasterProducts 
       if (id === null) return null;
 
       const categoryObj = asRecord(rec.category);
-      const imagesArr = Array.isArray(rec.images) ? rec.images : [];
+      const imagesArr = Array.isArray(rec.image_urls)
+        ? rec.image_urls
+        : Array.isArray(rec.images)
+        ? rec.images
+        : [];
       const firstImg = imagesArr.find((i) => typeof i === 'string' && i.trim()) as string | undefined;
 
       return {
@@ -347,7 +415,10 @@ export function normalizeMasterProducts(raw: unknown): NormalizedMasterProducts 
         name: extractLocalizedText(rec.name ?? rec.title, `Mahsulot #${id}`),
         description: extractLocalizedText(rec.description, ''),
         categoryName:
-          extractLocalizedText(categoryObj?.name ?? rec.category_name, '') || 'Umumiy kategoriya',
+          extractLocalizedText(
+            categoryObj?.name ?? rec.category_name ?? rec.menu_category_name,
+            ''
+          ) || 'Umumiy kategoriya',
         barcode: pickString(rec, ['barcode', 'product_bar_code', 'ean']),
         sku: pickString(rec, ['sku', 'code']),
         unit: pickString(rec, ['sale_unit', 'unit']) ?? 'dona',
@@ -367,6 +438,12 @@ function mapObligationStatus(rawStatus: string | null, remaining: number): {
   label: string;
 } {
   const normalized = (rawStatus || '').toLowerCase();
+  if (normalized === 'inactive') {
+    return { status: 'inactive', label: 'Nofaol' };
+  }
+  if (normalized === 'not_configured') {
+    return { status: 'not_configured', label: 'Sozlanmagan' };
+  }
   if (normalized === 'paid' || normalized === 'completed' || (normalized === '' && remaining <= 0)) {
     return { status: 'paid', label: 'To‘langan' };
   }
@@ -391,6 +468,10 @@ export function normalizeExpenseObligations(raw: unknown): NormalizedExpenseObli
 
   const items: ExpenseObligationItem[] = list.map((entry, idx) => {
     const rec = asRecord(entry) ?? {};
+    const kind: 'payroll' | 'recurring' =
+      rec.kind === 'payroll' || (rec.staff_id !== undefined && rec.staff_id !== null && rec.id === undefined)
+        ? 'payroll'
+        : 'recurring';
     const categoryObj = asRecord(rec.category);
     const amount = pickNumber(rec, ['amount', 'total_amount', 'expected_amount']) ?? 0;
     const paidAmount = pickNumber(rec, ['paid_amount', 'settled_amount']) ?? 0;
@@ -401,24 +482,42 @@ export function normalizeExpenseObligations(raw: unknown): NormalizedExpenseObli
       pickString(rec, ['status', 'payment_status']),
       remainingAmount
     );
+    const staffId = pickNumber(rec, ['staff_id']);
+    const recurringId =
+      pickNumber(rec, ['recurring_id', 'recurring_expense_id']) ??
+      (kind === 'recurring' ? pickNumber(rec, ['id']) : null);
+    const rawKey = pickString(rec, ['key']);
+    const id = rawKey ?? String(rec.id ?? rec.obligation_id ?? (staffId !== null ? `payroll:${staffId}` : `obl-${idx}`));
+
+    const resolvedCategoryName =
+      kind === 'payroll'
+        ? 'Xodim oyligi (Payroll)'
+        : extractLocalizedText(categoryObj?.name ?? rec.category ?? rec.category_name, '') || 'Doimiy xarajat';
 
     return {
-      id: String(rec.id ?? rec.obligation_id ?? `obl-${idx}`),
+      id,
+      key: rawKey ?? id,
+      kind,
+      staffId,
+      recurringId,
       title:
         extractLocalizedText(rec.title ?? rec.name ?? rec.description, '') ||
         `Majburiyat #${idx + 1}`,
-      categoryName:
-        extractLocalizedText(categoryObj?.name ?? rec.category_name, '') || 'Operatsion',
+      categoryName: resolvedCategoryName,
       amount,
       paidAmount,
       remainingAmount,
+      monthlyAmount: pickNumber(rec, ['monthly_amount']) ?? amount,
+      fixedPart: pickNumber(rec, ['fixed_part']),
+      bonusPart: pickNumber(rec, ['bonus_part']),
       dueDate: pickString(rec, ['due_date', 'next_due_date', 'expected_date', 'period_date']) ?? '—',
       status,
       statusLabel: label,
       frequency: pickString(rec, ['frequency', 'cycle']),
       paymentMethod: pickString(rec, ['payment_method']),
       note: pickString(rec, ['note', 'comment']),
-      recurringId: pickNumber(rec, ['recurring_id', 'recurring_expense_id']),
+      isActive: typeof rec.is_active === 'boolean' ? rec.is_active : status !== 'inactive',
+      autoCreate: Boolean(rec.auto_create),
     };
   });
 
@@ -431,24 +530,62 @@ export function normalizeExpenseObligations(raw: unknown): NormalizedExpenseObli
     .filter((i) => i.status === 'overdue')
     .reduce((acc, i) => acc + i.remainingAmount, 0);
   const computedPaid = items.reduce((acc, i) => acc + i.paidAmount, 0);
+  const computedOpenTotal = items
+    .filter((i) => i.status === 'pending' || i.status === 'partial' || i.status === 'overdue')
+    .reduce((acc, i) => acc + i.remainingAmount, 0);
+  const computedOpenCount = items.filter(
+    (i) => i.status === 'pending' || i.status === 'partial' || i.status === 'overdue'
+  ).length;
+
+  const plannedTotal =
+    pickNumber(summaryRaw, ['planned_total', 'total_amount', 'total_obligations_amount']) ??
+    computedTotal;
+  const paidTotal =
+    pickNumber(summaryRaw, ['paid_total', 'paid_amount', 'total_paid_amount']) ?? computedPaid;
+  const openTotal =
+    pickNumber(summaryRaw, ['open_total', 'pending_amount', 'total_pending_amount', 'unpaid_amount']) ??
+    computedOpenTotal;
+  const overdueTotal =
+    pickNumber(summaryRaw, ['overdue_total', 'overdue_amount', 'total_overdue_amount']) ??
+    computedOverdue;
+  const pendingCount =
+    pickNumber(summaryRaw, ['pending_count', 'unpaid_count']) ??
+    items.filter((i) => i.status === 'pending' || i.status === 'partial').length;
+  const overdueCount =
+    pickNumber(summaryRaw, ['overdue_count']) ??
+    items.filter((i) => i.status === 'overdue').length;
 
   return {
+    month: pickString(root, ['month']),
+    today: pickString(root, ['today']),
     summary: {
-      totalAmount:
-        pickNumber(summaryRaw, ['total_amount', 'total_obligations_amount']) ?? computedTotal,
+      totalAmount: plannedTotal,
+      plannedTotal,
       pendingAmount:
         pickNumber(summaryRaw, ['pending_amount', 'total_pending_amount', 'unpaid_amount']) ??
         computedPending,
-      overdueAmount:
-        pickNumber(summaryRaw, ['overdue_amount', 'total_overdue_amount']) ?? computedOverdue,
-      paidAmount:
-        pickNumber(summaryRaw, ['paid_amount', 'total_paid_amount']) ?? computedPaid,
-      pendingCount:
-        pickNumber(summaryRaw, ['pending_count', 'unpaid_count']) ??
-        items.filter((i) => i.status === 'pending' || i.status === 'partial').length,
-      overdueCount:
-        pickNumber(summaryRaw, ['overdue_count']) ??
-        items.filter((i) => i.status === 'overdue').length,
+      overdueAmount: overdueTotal,
+      paidAmount: paidTotal,
+      openTotal,
+      openCount: pickNumber(summaryRaw, ['open_count']) ?? computedOpenCount,
+      soonTotal: pickNumber(summaryRaw, ['soon_total']) ?? 0,
+      soonCount: pickNumber(summaryRaw, ['soon_count']) ?? 0,
+      pendingCount,
+      overdueCount,
+      activeCount:
+        pickNumber(summaryRaw, ['active_count']) ?? items.filter((i) => i.isActive).length,
+      notConfiguredCount:
+        pickNumber(summaryRaw, ['not_configured_count']) ??
+        items.filter((i) => i.status === 'not_configured').length,
+      payrollPlanned: pickNumber(summaryRaw, ['payroll_planned']) ?? 0,
+      payrollPaid: pickNumber(summaryRaw, ['payroll_paid']) ?? 0,
+      payrollRemaining: pickNumber(summaryRaw, ['payroll_remaining']) ?? 0,
+      recurringMonthlyTotal: pickNumber(summaryRaw, ['recurring_monthly_total']) ?? 0,
+      recurringPaid: pickNumber(summaryRaw, ['recurring_paid']) ?? 0,
+      payrollVisible:
+        typeof summaryRaw?.payroll_visible === 'boolean'
+          ? summaryRaw.payroll_visible
+          : items.some((i) => i.kind === 'payroll'),
       currency: pickString(summaryRaw, ['currency']) ?? pickString(root, ['currency']) ?? 'UZS',
     },
     items,

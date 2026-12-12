@@ -10,6 +10,7 @@ export const QuickStockModal: React.FC = () => {
     products,
     stores,
     updateProductStock,
+    toggleProductInStock,
   } = useApp();
 
   const product = products.find((p) => p.id === quickStockProductId);
@@ -17,51 +18,72 @@ export const QuickStockModal: React.FC = () => {
 
   const [stock, setStock] = useState(0);
   const [threshold, setThreshold] = useState(5);
+  const [stopNotes, setStopNotes] = useState('');
+  const [togglingStop, setTogglingStop] = useState(false);
 
   useEffect(() => {
     if (product) {
       setStock(product.stock);
       setThreshold(product.threshold);
+      setStopNotes('');
     }
   }, [product]);
 
   if (!quickStockProductId || !product) return null;
 
   const finalPrice =
-    product.discountPercent > 0
+    product.finalPrice !== undefined
+      ? product.finalPrice
+      : product.discountPercent > 0
       ? Math.round(product.price * (1 - product.discountPercent / 100))
       : product.price;
 
-  const statusMeta =
-    stock === 0
-      ? {
-          boxClass: 'bg-error-container/40 dark:bg-red-950/50',
-          textClass: 'text-on-error-container dark:text-red-200',
-          icon: 'cancel',
-          iconClass: 'text-error',
-          label: 'Yangi holat: Tugagan (Faol emas)',
-        }
-      : stock <= threshold
-      ? {
-          boxClass: 'bg-tertiary-fixed/60 dark:bg-amber-950/50',
-          textClass: 'text-on-tertiary-fixed dark:text-amber-200',
-          icon: 'error',
-          iconClass: 'text-amber-600',
-          label: 'Yangi holat: Zaxira kam (Ogohlantirish)',
-        }
-      : {
-          boxClass: 'bg-secondary-container/50 dark:bg-emerald-950/50',
-          textClass: 'text-on-secondary-container dark:text-emerald-200',
-          icon: 'check_circle',
-          iconClass: 'text-primary dark:text-emerald-400',
-          label: 'Yangi holat: Yetarli zaxira (Faol)',
-        };
+  const statusMeta = !product.inStock
+    ? {
+        boxClass: 'bg-error-container/40 dark:bg-red-950/50',
+        textClass: 'text-on-error-container dark:text-red-200',
+        icon: 'block',
+        iconClass: 'text-error',
+        label: 'Stop-listda (Mijozlarga vaqtincha yopiq)',
+      }
+    : stock === 0
+    ? {
+        boxClass: 'bg-error-container/40 dark:bg-red-950/50',
+        textClass: 'text-on-error-container dark:text-red-200',
+        icon: 'cancel',
+        iconClass: 'text-error',
+        label: 'Yangi holat: Tugagan (0 qoldiq)',
+      }
+    : stock <= threshold
+    ? {
+        boxClass: 'bg-tertiary-fixed/60 dark:bg-amber-950/50',
+        textClass: 'text-on-tertiary-fixed dark:text-amber-200',
+        icon: 'error',
+        iconClass: 'text-amber-600',
+        label: 'Yangi holat: Zaxira kam (Ogohlantirish)',
+      }
+    : {
+        boxClass: 'bg-secondary-container/50 dark:bg-emerald-950/50',
+        textClass: 'text-on-secondary-container dark:text-emerald-200',
+        icon: 'check_circle',
+        iconClass: 'text-primary dark:text-emerald-400',
+        label: 'Yangi holat: Sotuvda mavjud (Faol)',
+      };
+
+  const handleToggleStopList = async () => {
+    setTogglingStop(true);
+    try {
+      await toggleProductInStock(product.id, !product.inStock, stopNotes.trim() || undefined);
+    } finally {
+      setTogglingStop(false);
+    }
+  };
 
   return (
     <div className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-inverse-surface/50 backdrop-blur-sm p-0 sm:p-4">
-      <div className="w-full max-w-md bg-surface-container-lowest dark:bg-slate-900 rounded-t-3xl sm:rounded-3xl shadow-2xl flex flex-col overflow-hidden">
+      <div className="w-full max-w-md bg-surface-container-lowest dark:bg-slate-900 rounded-t-3xl sm:rounded-3xl shadow-2xl flex flex-col overflow-hidden max-h-[92vh] overflow-y-auto">
         {/* Drag Handle */}
-        <div className="w-full flex justify-center pt-3 pb-1">
+        <div className="w-full flex justify-center pt-3 pb-1 shrink-0">
           <div className="w-12 h-1.5 rounded-full bg-outline-variant/60 dark:bg-slate-700" />
         </div>
 
@@ -75,7 +97,7 @@ export const QuickStockModal: React.FC = () => {
               {store?.name || 'Do‘kon'}
             </span>
             <h2 className="text-lg font-bold text-on-surface dark:text-white tracking-tight mt-1">
-              Tezkor qoldiq yangilash
+              Stop-list va qoldiq
             </h2>
           </div>
 
@@ -111,27 +133,58 @@ export const QuickStockModal: React.FC = () => {
             </div>
           </div>
 
-          {product.stock <= product.threshold && (
-            <div className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-error-container/35 dark:bg-red-950/50 text-on-error-container dark:text-red-200">
-              <span className="material-symbols-outlined text-[16px] text-error shrink-0 animate-pulse">
-                warning
-              </span>
-              <span className="text-xs font-semibold truncate">
-                {product.stock === 0
-                  ? 'Zaxira tugagan (0 dona)'
-                  : `Zaxira kam (${product.stock} ${product.unit} qoldi)`}
-              </span>
+          {/* Instant Stop-List Toggle */}
+          <div className="p-2.5 rounded-lg bg-white dark:bg-slate-900 border border-surface-container dark:border-slate-700 space-y-2">
+            <div className="flex items-center justify-between gap-2">
+              <div className="min-w-0">
+                <div className="text-xs font-bold text-on-surface dark:text-white">
+                  Stop-list holati (Tezkor)
+                </div>
+                <div className="text-[11px] text-on-surface-variant dark:text-slate-400">
+                  {product.inStock
+                    ? 'Hozir sotuvda bor — tugagan bo‘lsa to‘xtating'
+                    : 'Stop-listda — qayta yoqish mumkin'}
+                </div>
+              </div>
+              <button
+                type="button"
+                disabled={togglingStop}
+                onClick={() => void handleToggleStopList()}
+                className={`px-3 py-1.5 rounded-lg text-xs font-bold transition-all cursor-pointer shrink-0 disabled:opacity-50 ${
+                  product.inStock
+                    ? 'bg-error text-on-error hover:opacity-90'
+                    : 'bg-primary text-on-primary hover:bg-primary-container'
+                }`}
+              >
+                {togglingStop
+                  ? 'Saqlanmoqda...'
+                  : product.inStock
+                  ? 'Stop-listga olish'
+                  : 'Sotuvga qaytarish'}
+              </button>
             </div>
-          )}
+            <input
+              type="text"
+              value={stopNotes}
+              onChange={(e) => setStopNotes(e.target.value)}
+              placeholder="Izoh (ixtiyoriy, masalan: Kechga tayyor bo‘ladi)"
+              className="w-full h-8 px-2.5 rounded-lg bg-surface-container-low dark:bg-slate-800 text-xs text-on-surface dark:text-white outline-none"
+            />
+          </div>
         </div>
 
-        {/* Main Stepper */}
+        {/* Warehouse 1:1 Stock Stepper */}
         <div className="px-4 py-3 flex flex-col items-center">
-          <span className="text-[11px] font-semibold text-on-surface-variant dark:text-slate-400 uppercase tracking-wider mb-2">
-            Yangi mavjud miqdor
+          <span className="text-[11px] font-semibold text-on-surface-variant dark:text-slate-400 uppercase tracking-wider mb-1">
+            Ombor qoldig‘i (1:1 bog‘langan mahsulotlar uchun)
           </span>
+          {!product.isStockTracked && (
+            <p className="text-[11px] text-amber-700 dark:text-amber-300 text-center mb-2">
+              Bu mahsulotga 1:1 ombor elementi bog‘lanmagan bo‘lishi mumkin — tezkor o‘chirish uchun yuqoridagi Stop-listdan foydalaning.
+            </p>
+          )}
 
-          <div className="flex items-center justify-center gap-4 w-full max-w-[280px]">
+          <div className="flex items-center justify-center gap-4 w-full max-w-[280px] mt-1">
             <button
               type="button"
               aria-label="Kamaytirish"
@@ -166,7 +219,6 @@ export const QuickStockModal: React.FC = () => {
             </button>
           </div>
 
-          {/* Quick Shortcuts */}
           <div className="flex flex-wrap items-center justify-center gap-1.5 mt-4 w-full">
             {[5, 10, 25, 50].map((inc) => (
               <button
@@ -246,11 +298,11 @@ export const QuickStockModal: React.FC = () => {
             onClick={closeQuickStock}
             className="h-12 rounded-xl bg-surface-container-high dark:bg-slate-800 hover:bg-surface-container-highest active:scale-[0.98] text-on-surface dark:text-slate-100 text-sm font-semibold flex items-center justify-center transition-all cursor-pointer"
           >
-            Bekor qilish
+            Yopish
           </button>
           <button
             type="button"
-            onClick={() => updateProductStock(product.id, stock, threshold)}
+            onClick={() => void updateProductStock(product.id, stock, threshold)}
             className="h-12 rounded-xl bg-primary hover:bg-primary-container active:scale-[0.98] text-on-primary text-sm font-bold flex items-center justify-center gap-1.5 transition-all shadow-md cursor-pointer"
           >
             <span className="material-symbols-outlined text-[20px]">check</span>

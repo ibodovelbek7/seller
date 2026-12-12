@@ -7,6 +7,7 @@ import { formatSum } from '../data/seedData';
 import { getReadableErrorMessage } from '../services/apiClient';
 import { financeAnalyticsApi } from '../services/financeAnalyticsApi';
 import {
+  buildProfitLossDateRange,
   NormalizedProfitLossLines,
   normalizeProfitLoss,
   normalizeProfitLossLines,
@@ -48,15 +49,18 @@ export const ProfitLossScreen: React.FC = () => {
   const [linesLoading, setLinesLoading] = useState<boolean>(false);
   const [error, setError] = useState<string | null>(null);
 
+  const dateRange = buildProfitLossDateRange(year, month);
+
   const loadSummaryAndLines = useCallback(async () => {
     if (!store) return;
     setLoading(true);
     setError(null);
+    const { from, to } = buildProfitLossDateRange(year, month);
     try {
       const [plRaw, linesRaw] = await Promise.all([
-        financeAnalyticsApi.getProfitLoss(store.id, { year, month }),
+        financeAnalyticsApi.getProfitLoss(store.id, { from, to }),
         financeAnalyticsApi
-          .getProfitLossLines(store.id, { year, month, page: 1, limit: 30 })
+          .getProfitLossLines(store.id, { from, to, page: 1, limit: 30 })
           .catch(() => ({ items: [] })),
       ]);
       setSummary(normalizeProfitLoss(plRaw));
@@ -76,10 +80,11 @@ export const ProfitLossScreen: React.FC = () => {
   const handleLoadPage = async (nextPage: number) => {
     if (!store || nextPage < 1) return;
     setLinesLoading(true);
+    const { from, to } = buildProfitLossDateRange(year, month);
     try {
       const raw = await financeAnalyticsApi.getProfitLossLines(store.id, {
-        year,
-        month,
+        from,
+        to,
         page: nextPage,
         limit: 30,
       });
@@ -211,6 +216,9 @@ export const ProfitLossScreen: React.FC = () => {
           </div>
 
           <div className="flex items-center gap-1.5">
+            <span className="hidden sm:inline text-xs font-mono text-on-surface-variant dark:text-slate-400 tabular-nums mr-2">
+              {dateRange.from} — {dateRange.to}
+            </span>
             <button
               type="button"
               onClick={() => setMonth(now.getMonth() + 1)}

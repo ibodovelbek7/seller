@@ -9,7 +9,14 @@ import {
 } from '../services/apiClient';
 import { authApi, LoginUserInfo, TokenResponseDto } from '../services/authApi';
 import { DebtorDto, DebtorsListResponseDto, debtsApi } from '../services/debtsApi';
-import { ExpenseCategoryDto, ExpenseDto, expensesApi, RecurringExpenseDto } from '../services/expensesApi';
+import {
+  ExpenseCategoryDto,
+  ExpenseDto,
+  expensesApi,
+  RecurringExpenseDto,
+  RecurringFrequency,
+  ServerPaymentMethod,
+} from '../services/expensesApi';
 import { financeAnalyticsApi } from '../services/financeAnalyticsApi';
 import { OrderListStatus, ordersApi, SellerOrderListItemDto } from '../services/ordersApi';
 import {
@@ -45,6 +52,16 @@ import {
   mergeTelegramBotState,
 } from '../utils/apiMappers';
 import {
+  computeDaysRemainingTashkent,
+  computeMonthlyEquivalent,
+  getFrequencyLabelUz,
+  getTashkentTodayIso,
+  guessExpenseCategoryKey,
+  hexToCategoryTone,
+  isValidHexColor,
+  TONE_STYLES,
+} from '../utils/expenseMeta';
+import {
   BackendDebtPaymentMethod,
   buildCloseShiftPayload,
   buildCreateDebtorPayload,
@@ -53,6 +70,12 @@ import {
   buildPosCheckoutPayload,
 } from '../utils/posDebtsHelpers';
 import { computeNextSseBackoff } from '../utils/requestDedupe';
+import {
+  extractProductListResponse,
+  extractStoreSlugMap,
+  isNumericSlugPlaceholder,
+  NormalizedProductCategoryRef,
+} from '../utils/productHelpers';
 import {
   BackendPermissionGroup,
   formatMonthKey,
@@ -63,6 +86,10 @@ import {
   normalizeStaffListResponse,
   StaffSummaryCounts,
 } from '../utils/staffHelpers';
+import {
+  mapLegacyWarehouseItemDto,
+  resolveWarehouseLinkedProductId,
+} from '../utils/warehouseHelpers';
 import {
   CustomRole,
   DaySchedule,
@@ -114,6 +141,7 @@ import {
   UnsettledOrder,
   WarehouseIntake,
   WarehouseItem,
+  WarehouseOverviewSummary,
   ZReportRecord,
 } from '../types';
 
@@ -128,13 +156,12 @@ export const DEFAULT_FILTERS: ProductFilterState = {
 };
 
 export const DEFAULT_EXPENSE_FILTERS: ExpenseFilterState = {
-  categories: [],
+  categoryIds: [],
   datePreset: 'all',
   startDate: '',
   endDate: '',
   minAmount: '',
   maxAmount: '',
-  status: 'all',
   paymentMethods: [],
   recurringFilter: 'all',
   createdBy: 'all',
@@ -237,12 +264,20 @@ export function mapOrderStatusToListFilter(status: OrderStatus): OrderListStatus
 function mapStoreDto(dto: StoreListItemDto): Store {
   const firstVenue = dto.venue_type || dto.venue_types?.[0] || null;
   const catName = firstVenue?.name || 'Do‘kon';
-  const catLower = catName.toLowerCase();
+  const catLower = `${catName} ${firstVenue?.slug || ''}`.toLowerCase();
+  const isRestaurant =
+    catLower.includes('restoran') ||
+    catLower.includes('restaurant') ||
+    catLower.includes('cafe') ||
+    catLower.includes('kafe') ||
+    catLower.includes('fast') ||
+    catLower.includes('oshxona') ||
+    catLower.includes('food');
   const categoryIcon = catLower.includes('dorixona') || catLower.includes('pharm')
     ? 'medication'
     : catLower.includes('market') || catLower.includes('oziq')
     ? 'local_grocery_store'
-    : catLower.includes('restoran') || catLower.includes('cafe') || catLower.includes('food')
+    : isRestaurant
     ? 'restaurant'
     : 'storefront';
 
@@ -254,6 +289,7 @@ function mapStoreDto(dto: StoreListItemDto): Store {
     name: dto.name,
     category: catName,
     categoryIcon,
+    isRestaurant,
     isOpen: dto.is_open,
     isPaused: !dto.is_open,
     is247: dto.is_24_7,
@@ -285,7 +321,21 @@ function mapStoreDto(dto: StoreListItemDto): Store {
 
 function pickLocalizedText(val: unknown, lang: Language = 'uz'): string {
   if (!val) return '';
-  if (typeof val === 'string') return val;
+  if (typeof val === 'string') {
+    const trimmed = val.trim();
+    if (!trimmed) return '';
+    if (trimmed.startsWith('{') && trimmed.endsWith('}')) {
+      try {
+        const parsed = JSON.parse(trimmed);
+        if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) {
+          return pickLocalizedText(parsed, lang);
+        }
+      } catch {
+        // Keep raw string when not JSON
+      }
+    }
+    return trimmed;
+  }
   if (typeof val === 'object') {
     const obj = val as Record<string, string | undefined>;
     return obj[lang] || obj.uz || obj.ru || obj.en || Object.values(obj).find(Boolean) || '';
@@ -293,68 +343,153 @@ function pickLocalizedText(val: unknown, lang: Language = 'uz'): string {
   return '';
 }
 
-function mapProductDto(dto: SellerProductDto, fallbackStoreId: string): Product {
-  const uzName = typeof dto.name === 'string' ? dto.name : dto.name?.uz || pickLocalizedText(dto.name, 'uz');
-  const ruName = typeof dto.name === 'string' ? dto.name : dto.name?.ru || uzName;
-  const enName = typeof dto.name === 'string' ? dto.name : dto.name?.en || uzName;
-  const uzDesc = typeof dto.description === 'string' ? dto.description : dto.description?.uz || '';
-  const ruDesc = typeof dto.description === 'string' ? dto.description : dto.description?.ru || uzDesc;
-  const enDesc = typeof dto.description === 'string' ? dto.description : dto.description?.en || uzDesc;
+function mapProductDto(
+  dto: SellerProductDto,
+  fallbackStoreId: string,
+  categoryById?: Map<number, NormalizedProductCategoryRef>
+): Product {
+  const uzName = pickLocalizedText(dto.name, 'uz');
+  const ruName = pickLocalizedText(dto.name, 'ru') || uzName;
+  const enName = pickLocalizedText(dto.name, 'en') || uzName;
+  const uzDesc = pickLocalizedText(dto.description, 'uz');
+  const ruDesc = pickLocalizedText(dto.description, 'ru') || uzDesc;
+  const enDesc = pickLocalizedText(dto.description, 'en') || uzDesc;
 
-  const rawUnit = (dto.sale_unit || dto.unit || 'dona').toLowerCase();
-  const unit: Product['unit'] =
-    rawUnit === 'kg'
+  const rawSaleUnit = (dto.sale_unit || dto.unit || 'piece').toLowerCase();
+  const saleUnit: Product['saleUnit'] =
+    rawSaleUnit === 'kg'
       ? 'kg'
-      : rawUnit === 'litr' || rawUnit === 'liter' || rawUnit === 'l'
+      : rawSaleUnit === 'liter' || rawSaleUnit === 'litr' || rawSaleUnit === 'l'
+      ? 'liter'
+      : 'piece';
+
+  const unit: Product['unit'] =
+    saleUnit === 'kg'
+      ? 'kg'
+      : saleUnit === 'liter'
       ? 'litr'
-      : rawUnit === 'porsiya' || rawUnit === 'portion'
+      : rawSaleUnit === 'porsiya' || rawSaleUnit === 'portion'
       ? 'porsiya'
       : 'dona';
 
-  const imgs = [
-    ...(dto.image_url ? [resolveMediaUrl(dto.image_url)] : []),
-    ...(Array.isArray(dto.images) ? dto.images.map((u) => resolveMediaUrl(u)) : []),
-  ].filter(Boolean);
+  const imgs = Array.from(
+    new Set(
+      [
+        ...(dto.image_url ? [resolveMediaUrl(dto.image_url)] : []),
+        ...(Array.isArray(dto.image_urls) ? dto.image_urls.map((u) => resolveMediaUrl(u)) : []),
+        ...(Array.isArray(dto.images) ? dto.images.map((u) => resolveMediaUrl(u)) : []),
+      ].filter(Boolean)
+    )
+  );
+
+  const matchedCat =
+    dto.category_id !== undefined && dto.category_id !== null
+      ? categoryById?.get(Number(dto.category_id))
+      : undefined;
+
+  const lastBreadcrumb =
+    Array.isArray(dto.category_breadcrumb) && dto.category_breadcrumb.length > 0
+      ? dto.category_breadcrumb[dto.category_breadcrumb.length - 1]
+      : undefined;
 
   const catName =
     pickLocalizedText(dto.menu_category?.name, 'uz') ||
     pickLocalizedText(dto.category?.name, 'uz') ||
+    matchedCat?.name ||
+    (lastBreadcrumb ? pickLocalizedText(lastBreadcrumb.name, 'uz') : '') ||
     'Umumiy';
 
-    const hasExplicitStock =
-      (dto.stock_qty !== null && dto.stock_qty !== undefined) ||
-      (dto.available_stock !== null && dto.available_stock !== undefined) ||
-      (Array.isArray(dto.ingredients) && dto.ingredients.length > 0);
-    const computedStock = hasExplicitStock
-      ? Number(dto.stock_qty ?? dto.available_stock ?? 0)
-      : 0;
+  const hasIngredients = Array.isArray(dto.ingredients) && dto.ingredients.length > 0;
+  const currentQtyNum =
+    dto.current_quantity !== null && dto.current_quantity !== undefined
+      ? Number(dto.current_quantity)
+      : null;
+  const hasExplicitStock =
+    hasIngredients ||
+    (dto.stock_qty !== null && dto.stock_qty !== undefined) ||
+    (dto.available_stock !== null && dto.available_stock !== undefined) ||
+    (currentQtyNum !== null && currentQtyNum < 9999);
+  const computedStock = hasExplicitStock
+    ? Number(dto.stock_qty ?? dto.available_stock ?? currentQtyNum ?? 0)
+    : 0;
+
+  const inStockFlag =
+    dto.in_stock !== undefined
+      ? Boolean(dto.in_stock)
+      : dto.is_available !== undefined
+      ? Boolean(dto.is_available)
+      : true;
+
+  const price = Number(dto.price ?? 0);
+  const discountPercent = Number(dto.discount ?? 0);
+  const finalPrice =
+    dto.final_price !== undefined && dto.final_price !== null
+      ? Number(dto.final_price)
+      : discountPercent > 0
+      ? Math.round(price * (1 - discountPercent / 100))
+      : price;
+
+  const parsedTimestamp =
+    typeof dto.created_at === 'string'
+      ? Date.parse(dto.created_at)
+      : typeof dto.moderated_at === 'string'
+      ? Date.parse(dto.moderated_at)
+      : NaN;
 
   return {
     id: String(dto.id),
-    storeId: String(dto.store_id ?? fallbackStoreId),
+    storeId: String(dto.store_id ?? dto.store?.id ?? fallbackStoreId),
     sku: dto.sku || `#${dto.id}`,
     barcode: dto.product_bar_code || '',
+    mxikCode: dto.mxikCode || undefined,
     category: catName,
-    categoryKey: dto.category?.slug || catName.toLowerCase(),
+    categoryKey:
+      dto.category?.slug ||
+      dto.category_slug ||
+      matchedCat?.slug ||
+      (lastBreadcrumb?.slug ? lastBreadcrumb.slug : '') ||
+      catName.toLowerCase(),
     categoryId: dto.category_id ?? dto.category?.id ?? null,
     menuCategoryId: dto.menu_category_id ?? dto.menu_category?.id ?? null,
     subcategory: catName,
     unit,
+    saleUnit,
+    quantityStep: Number(dto.quantity_step ?? (saleUnit === 'piece' ? 1 : 0.5)),
+    minQuantity: Number(dto.min_quantity ?? 1),
     name: { uz: uzName, ru: ruName, en: enName },
     description: { uz: uzDesc, ru: ruDesc, en: enDesc },
-    price: Number(dto.price ?? 0),
-    discountPercent: Number(dto.discount ?? 0),
+    price,
+    discountPercent,
+    finalPrice,
     stock: computedStock,
-    inStock: dto.in_stock ?? true,
+    inStock: inStockFlag,
+    isAvailable: dto.is_available ?? inStockFlag,
     isStockTracked: hasExplicitStock,
+    hasIngredients,
+    ingredientWarehouseItemIds: Array.isArray(dto.ingredients)
+      ? dto.ingredients
+          .map((ing) => Number(ing.warehouse_item_id))
+          .filter((id) => Number.isFinite(id) && id > 0)
+      : undefined,
     threshold: Number(dto.min_stock ?? 5),
     prepTimeMinutes: Number(dto.prep_average_time ?? 15),
-    isActive: Boolean(dto.is_active),
+    isActive: dto.is_active !== undefined ? Boolean(dto.is_active) : true,
+    productType: dto.product_type === 'set' ? 'set' : 'normal',
+    availabilityMode:
+      dto.availability_mode === 'preorder' ||
+      dto.availability_mode === 'scheduled' ||
+      dto.availability_mode === 'unavailable'
+        ? dto.availability_mode
+        : 'ready',
+    hasVariations: Boolean(dto.has_variations || (Array.isArray(dto.variations) && dto.variations.length > 0)),
+    variationsCount: Number(dto.variations_count ?? (Array.isArray(dto.variations) ? dto.variations.length : 0)),
+    masterProductId: dto.master_product_id ?? null,
     moderationStatus: dto.moderation_status,
     rejectionReason: dto.rejection_reason,
-    soldCount: Number(dto.orders_count ?? dto.sold_count ?? 0),
+    moderatedAt: dto.moderated_at ?? null,
+    soldCount: Number(dto.sales_count ?? dto.orders_count ?? dto.sold_count ?? 0),
     images: imgs,
-    createdAt: Date.now(),
+    createdAt: Number.isFinite(parsedTimestamp) ? parsedTimestamp : Date.now(),
   };
 }
 
@@ -498,67 +633,78 @@ function mapPosSaleDto(dto: PosSalesHistoryItemDto, storeId: string): PosTransac
 
 function mapExpensePaymentMethodFromServer(
   m: string | null | undefined
-): ExpensePaymentMethod {
-  if (m === 'card') return 'Karta';
-  if (m === 'bank_transfer') return 'Hisob raqam';
-  if (m === 'click' || m === 'payme') return 'Click / Payme';
-  return 'Naqd';
+): ExpensePaymentMethod | null {
+  if (
+    m === 'cash' ||
+    m === 'card' ||
+    m === 'bank_transfer' ||
+    m === 'click' ||
+    m === 'payme' ||
+    m === 'other'
+  ) {
+    return m;
+  }
+  return null;
 }
 
 export function mapExpensePaymentMethodToServer(
-  m: ExpensePaymentMethod
-): 'cash' | 'card' | 'bank_transfer' | 'click' | 'payme' | 'other' {
-  if (m === 'Karta') return 'card';
-  if (m === 'Hisob raqam') return 'bank_transfer';
-  if (m === 'Click / Payme') return 'click';
+  m: ExpensePaymentMethod | null | undefined
+): ServerPaymentMethod {
+  if (
+    m === 'cash' ||
+    m === 'card' ||
+    m === 'bank_transfer' ||
+    m === 'click' ||
+    m === 'payme' ||
+    m === 'other'
+  ) {
+    return m;
+  }
   return 'cash';
 }
 
-function guessExpenseCategoryKey(name: string): ExpenseCategory {
-  const l = name.toLowerCase();
-  if (l.includes('ijara') || l.includes('rent')) return 'rent';
-  if (l.includes('maosh') || l.includes('ish haqi') || l.includes('salary')) return 'salary';
-  if (l.includes('kommunal') || l.includes('elektr') || l.includes('gaz')) return 'utilities';
-  if (l.includes('tovar') || l.includes('xarid') || l.includes('ombor')) return 'inventory';
-  if (l.includes('reklama') || l.includes('market')) return 'marketing';
-  if (l.includes('qadoq') || l.includes('paket')) return 'packaging';
-  if (l.includes('sms') || l.includes('aloqa')) return 'sms';
-  return 'other';
-}
-
 function mapExpenseCategoryDto(dto: ExpenseCategoryDto): ExpenseCategoryItem {
+  const colorHex = dto.color || '#64748B';
   return {
     id: String(dto.id),
-    key: guessExpenseCategoryKey(dto.name),
+    key: guessExpenseCategoryKey(dto.name, dto.icon),
     name: dto.name,
     description: '',
-    icon: dto.icon || 'category',
-    tone: 'slate',
+    icon: dto.icon || 'receipt_long',
+    colorHex,
+    tone: hexToCategoryTone(colorHex),
     isSystem: false,
     isArchived: false,
   };
 }
 
-function mapExpenseDto(dto: ExpenseDto, storeId: string): ExpenseItem {
+export function mapExpenseDtoToItem(dto: ExpenseDto, storeId: string): ExpenseItem {
   const catName = dto.category?.name || 'Boshqa';
+  const catIcon = dto.category?.icon;
   return {
     id: String(dto.id),
     storeId,
     voucherNumber: `#EXP-${dto.id}`,
     title: dto.title,
-    category: guessExpenseCategoryKey(catName),
+    category: guessExpenseCategoryKey(catName, catIcon),
     categoryId: dto.category ? String(dto.category.id) : undefined,
     categoryLabel: catName,
+    colorHex: dto.category?.color,
     amount: Number(dto.amount ?? 0),
     paidAmount: Number(dto.amount ?? 0),
     status: 'paid',
     dateLabel: formatDateShort(dto.expense_date),
+    expenseDateIso: dto.expense_date,
     monthKey: dto.expense_date ? dto.expense_date.slice(0, 7) : undefined,
     paymentMethod: mapExpensePaymentMethodFromServer(dto.payment_method),
     note: dto.note || undefined,
     isRecurring: dto.is_recurring,
+    recurringId: dto.recurring_id ?? null,
     createdByName: dto.created_by || undefined,
-    receiptFileName: dto.receipt_url || undefined,
+    createdById: dto.created_by_id ?? null,
+    receiptUrl: dto.receipt_url ?? null,
+    createdAtIso: dto.created_at,
+    updatedAtIso: dto.updated_at ?? null,
   };
 }
 
@@ -568,29 +714,27 @@ function mapRecurringExpenseDto(
   cats: ExpenseCategoryItem[]
 ): RecurringExpense {
   const cat = cats.find((c) => c.id === String(dto.category_id));
+  const amount = Number(dto.amount ?? 0);
   return {
     id: String(dto.id),
     storeId,
     title: dto.title,
     category: cat?.key || 'other',
+    categoryId: String(dto.category_id),
     categoryLabel: cat?.name || 'Doimiy',
-    amount: Number(dto.amount ?? 0),
-    cycle: dto.frequency === 'weekly' ? 'weekly' : dto.frequency === 'yearly' ? 'yearly' : 'monthly',
-    cycleLabel:
-      dto.frequency === 'daily'
-        ? 'Kunlik'
-        : dto.frequency === 'weekly'
-        ? 'Haftalik'
-        : dto.frequency === 'yearly'
-        ? 'Yillik'
-        : 'Oylik',
+    amount,
+    monthlyEquivalent: computeMonthlyEquivalent(amount, dto.frequency),
+    cycle: dto.frequency,
+    cycleLabel: getFrequencyLabelUz(dto.frequency),
+    nextDueDateIso: dto.next_due_date,
     nextDueDateLabel: formatDateShort(dto.next_due_date),
-    daysRemaining: dto.next_due_date
-      ? Math.max(0, Math.ceil((new Date(dto.next_due_date).getTime() - Date.now()) / 86400000))
-      : 0,
+    endDateIso: dto.end_date ?? null,
+    daysRemaining: computeDaysRemainingTashkent(dto.next_due_date),
+    autoCreate: dto.auto_create,
     isActive: dto.is_active,
-    paidThisMonth: false,
-    paymentMethod: mapExpensePaymentMethodFromServer(dto.payment_method),
+    paymentMethod: mapExpensePaymentMethodFromServer(dto.payment_method) ?? 'cash',
+    note: dto.note ?? null,
+    createdAtIso: dto.created_at,
   };
 }
 
@@ -601,13 +745,18 @@ function mapWarehouseProductDto(dto: WarehouseProductDto, storeId: string): Ware
   const unit: WarehouseItem['unit'] =
     u === 'kg' ? 'Kg' : u === 'liter' || u === 'litr' ? 'Litr' : 'Dona';
   return {
-    id: String(dto.id),
+    id: String(dto.warehouse_item_id || dto.id),
     storeId,
     name: dto.name,
     unit,
     quantity: Number(dto.stock_qty ?? 0),
     minQuantity: Number(dto.min_stock_alert ?? 0),
     barcode: dto.barcode || undefined,
+    sku: dto.sku || undefined,
+    sellingPrice: Number(dto.selling_price ?? 0) || undefined,
+    warehouseItemId: dto.warehouse_item_id || undefined,
+    linkedProductId: dto.id || undefined,
+    linkedProductIds: dto.id ? [dto.id] : undefined,
     imageUrl: '',
     lastUnitPrice: Number(dto.cost_price ?? 0),
     updatedAt: Date.now(),
@@ -621,26 +770,48 @@ function mapSupplierDto(dto: SupplierDto, storeId: string): Supplier {
     name: dto.name,
     phone: dto.phone,
     company: dto.contact_person || dto.address || undefined,
+    contactPerson: dto.contact_person || undefined,
+    address: dto.address || undefined,
+    note: dto.note || undefined,
+    isActive: dto.is_active,
+    totalSuppliedAmount: Number(dto.total_supplied_amount ?? 0),
+    totalPaidAmount: dto.total_paid_amount ?? null,
+    recordedInvoicePaidAmount: dto.recorded_invoice_paid_amount,
+    invoiceDebtAmount: Number(dto.invoice_debt_amount ?? 0),
+    debtReconciliationDifference: Number(dto.debt_reconciliation_difference ?? 0),
+    reconciliationRequired: Boolean(dto.reconciliation_required),
     debtAmount: Number(dto.current_debt ?? 0),
     lastDeliveryLabel: dto.last_delivery_at ? formatDateShort(dto.last_delivery_at) : undefined,
   };
 }
 
 function mapWarehouseInvoiceDto(dto: WarehouseInvoiceDto, storeId: string): WarehouseIntake {
+  const paid = Number(dto.paid_amount ?? 0);
+  const debt = Number(dto.remaining_debt ?? 0);
+  const status =
+    dto.payment_status || (debt <= 0 ? 'paid' : paid > 0 ? 'partially_paid' : 'unpaid');
   return {
     id: String(dto.id),
     storeId,
     invoiceNumber: dto.invoice_number,
     supplierId: dto.supplier ? String(dto.supplier.id) : '',
     supplierName: dto.supplier?.name || 'Ta’minotchi',
+    supplierPhone: dto.supplier?.phone ?? null,
     warehouseItemId: '',
     itemName: `${dto.items_count} ta pozitsiya`,
     unit: 'Dona',
     quantity: dto.items_count,
     unitPrice: 0,
     totalAmount: Number(dto.total_amount ?? 0),
-    paidAmount: Number(dto.paid_amount ?? 0),
-    debtAmount: Number(dto.remaining_debt ?? 0),
+    paidAmount: paid,
+    debtAmount: debt,
+    paymentStatus: status,
+    paymentMethod: dto.payment_method ?? null,
+    receivedBy: dto.received_by ?? null,
+    note: dto.note ?? null,
+    reconciliationRequired: Boolean(dto.reconciliation_required),
+    recordedInvoicePaidAmount: dto.recorded_invoice_paid_amount,
+    receivedAtIso: dto.received_at,
     dateLabel: formatDateShort(dto.received_at),
     createdAt: new Date(dto.received_at).getTime() || Date.now(),
   };
@@ -750,6 +921,7 @@ interface AppContextValue {
   } | null;
   ordersLoading: boolean;
   productsLoading: boolean;
+  productsError: string | null;
   unreadNotificationsCount: number;
   language: Language;
   darkMode: boolean;
@@ -820,6 +992,9 @@ interface AppContextValue {
   warehouseItems: WarehouseItem[];
   suppliers: Supplier[];
   warehouseIntakes: WarehouseIntake[];
+  warehouseSummary: WarehouseOverviewSummary | null;
+  warehouseLoading: boolean;
+  warehouseError: string | null;
   smsMessages: SmsMessage[];
   smsBillingSettings: SmsBillingSettings;
   smsTransactions: SmsTransaction[];
@@ -887,9 +1062,10 @@ interface AppContextValue {
   openQuickStock: (productId: string) => void;
   closeQuickStock: () => void;
   updateProductStock: (productId: string, newStock: number, newThreshold?: number) => Promise<void>;
+  toggleProductInStock: (productId: string, inStock: boolean, notes?: string) => Promise<boolean>;
   toggleProductActive: (productId: string) => Promise<void>;
-  addProduct: (product: Omit<Product, 'id' | 'soldCount' | 'createdAt'>) => void;
-  updateProduct: (productId: string, updates: Partial<Product>) => void;
+  addProduct: (formData: FormData) => Promise<Product | null>;
+  updateProduct: (productId: string, formData: FormData) => Promise<Product | null>;
   archiveProduct: (productId: string) => Promise<void>;
   setFilters: (next: ProductFilterState) => void;
   resetFilters: () => void;
@@ -950,21 +1126,44 @@ interface AppContextValue {
     items: Array<{ sale_item_id: number; quantity: number } | { product_id: number; quantity: number }>;
   }) => Promise<PosRefundResponseDto | null>;
   addExpense: (
-    expense: Omit<ExpenseItem, 'id' | 'dateLabel'> & {
+    expense: Omit<ExpenseItem, 'id' | 'dateLabel' | 'expenseDateIso'> & {
       dateLabel?: string;
       expenseDateIso?: string;
-      reminderLabel?: string;
-      recurringCycle?: 'monthly' | 'weekly' | 'yearly';
+      recurringCycle?: RecurringFrequency;
+      recurringNextDueDate?: string;
+      recurringEndDate?: string | null;
+      recurringAutoCreate?: boolean;
+      createTemplateOnly?: boolean;
     }
+  ) => Promise<{ expense: ExpenseItem | null; recurring: RecurringExpense | null } | null>;
+  deleteExpense: (expenseId: string) => Promise<boolean>;
+  updateExpenseItem: (
+    expenseId: string,
+    updates: Partial<Pick<ExpenseItem, 'title' | 'amount' | 'categoryId' | 'paymentMethod' | 'expenseDateIso' | 'note' | 'receiptUrl'>>
   ) => Promise<ExpenseItem | null>;
-  deleteExpense: (expenseId: string) => Promise<void>;
-  updateExpenseItem: (expenseId: string, updates: Partial<ExpenseItem>) => Promise<void>;
   addExpenseCategory: (
     cat: Omit<ExpenseCategoryItem, 'id' | 'isSystem' | 'isArchived'>
   ) => Promise<ExpenseCategoryItem | null>;
   updateExpenseCategory: (categoryId: string, updates: Partial<ExpenseCategoryItem>) => Promise<void>;
-  toggleExpenseCategoryArchive: (categoryId: string) => Promise<void>;
+  deleteExpenseCategory: (categoryId: string) => Promise<boolean>;
   toggleRecurringExpenseActive: (recurringId: string) => Promise<void>;
+  updateRecurringExpense: (
+    recurringId: string,
+    updates: Partial<{
+      title: string;
+      amount: number;
+      categoryId: string;
+      paymentMethod: ExpensePaymentMethod;
+      cycle: RecurringFrequency;
+      nextDueDateIso: string;
+      endDateIso: string | null;
+      clearEndDate: boolean;
+      autoCreate: boolean;
+      note: string | null;
+      reason: string | null;
+    }>
+  ) => Promise<boolean>;
+  deleteRecurringExpense: (recurringId: string) => Promise<{ deleted: boolean; cancelled: boolean } | null>;
   setExpenseFilters: (next: ExpenseFilterState) => void;
   resetExpenseFilters: () => void;
   setExpenseFilterOpen: (open: boolean) => void;
@@ -991,15 +1190,28 @@ interface AppContextValue {
   respondToStaffOffer: (invitationId: string, accepted: boolean) => Promise<void>;
   replyToReview: (reviewId: string, replyText: string) => Promise<void>;
   addWarehouseItem: (
-    item: Omit<WarehouseItem, 'id' | 'updatedAt'> & { costPrice?: number; sellingPrice?: number; categoryId?: number | null }
+    item: Omit<WarehouseItem, 'id' | 'updatedAt'> & {
+      costPrice?: number;
+      sellingPrice?: number;
+      categoryId?: number | null;
+    }
   ) => Promise<WarehouseItem | null>;
-  updateWarehouseItem: (itemId: string, updates: Partial<WarehouseItem>) => Promise<void>;
+  updateWarehouseItem: (
+    itemId: string,
+    updates: Partial<WarehouseItem> & { costPrice?: number; sellingPrice?: number }
+  ) => Promise<boolean>;
   deleteWarehouseItem: (itemId: string) => Promise<void>;
   addSupplier: (
     supplier: Omit<Supplier, 'id' | 'debtAmount'> & { debtAmount?: number }
   ) => Promise<Supplier | null>;
   updateSupplier: (supplierId: string, updates: Partial<Supplier>) => Promise<void>;
-  paySupplierInvoice: (invoiceId: number, amount: number, method: 'cash' | 'card' | 'bank_transfer' | 'click' | 'payme' | 'other', note?: string) => Promise<void>;
+  deleteSupplier: (supplierId: string) => Promise<boolean>;
+  paySupplierInvoice: (
+    invoiceId: number,
+    amount: number,
+    method: 'cash' | 'card' | 'bank_transfer' | 'click' | 'payme' | 'other',
+    note?: string
+  ) => Promise<void>;
   createWarehouseIntake: (params: {
     storeId: string;
     supplierId: string;
@@ -1030,18 +1242,9 @@ interface AppContextValue {
     docId?: string;
     channel: 'sms' | 'telegram';
   }) => void;
-  payExpenseRemaining: (payload: {
-    expenseId: string;
-    amount: number;
-    method: ExpensePaymentMethod;
-    note?: string;
-  }) => Promise<void>;
   recordRecurringExpensePayment: (payload: {
     recurringId: string;
-    amount: number;
-    method: ExpensePaymentMethod;
-    note?: string;
-  }) => Promise<void>;
+  }) => Promise<{ expense_id: number; next_due_date: string } | null>;
   addPosCashMovement: (payload: {
     storeId: string;
     type: 'cash_in' | 'encashment';
@@ -1066,6 +1269,7 @@ interface AppContextValue {
   addSmsTemplate: (template: Omit<SmsTemplate, 'id' | 'code'>) => SmsTemplate;
   resetDemoData: () => void;
   updateStaffSalary: (params: {
+    storeId?: string;
     staffId: string;
     salaryType?: 'fixed' | 'percent' | 'fixed_plus_percent';
     newSalary: number;
@@ -1075,6 +1279,7 @@ interface AppContextValue {
     effectiveDateLabel: string;
     paymentDay: number;
     reason: string;
+    onError?: (message: string) => void;
   }) => Promise<boolean>;
   requestSettlementPayout: (storeId: string, amount: number, bankAccount: string) => void;
   resendStaffInvitation: (invitationId: string) => Promise<void>;
@@ -1091,7 +1296,13 @@ interface AppContextValue {
   disconnectTelegramBot: () => Promise<void>;
   regenerateTelegramCode: () => Promise<void>;
   sendTelegramTestMessage: () => void;
-  paySupplierDebt: (supplierId: string, amount: number) => Promise<void>;
+  paySupplierDebt: (
+    supplierId: string,
+    amount: number,
+    method?: 'cash' | 'card' | 'bank_transfer' | 'click' | 'payme' | 'other',
+    note?: string,
+    invoiceId?: number
+  ) => Promise<boolean>;
   showToast: (message: string, icon?: string) => void;
 }
 
@@ -1152,6 +1363,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   const [stores, setStores] = useState<Store[]>([]);
   const [products, setProducts] = useState<Product[]>([]);
   const [productsLoading, setProductsLoading] = useState<boolean>(false);
+  const [productsError, setProductsError] = useState<string | null>(null);
   const [orders, setOrders] = useState<Order[]>([]);
   const [ordersLoading, setOrdersLoading] = useState<boolean>(false);
   const [ordersSummaryBadges, setOrdersSummaryBadges] = useState<AppContextValue['ordersSummaryBadges']>(null);
@@ -1219,6 +1431,9 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   const [warehouseItems, setWarehouseItems] = useState<WarehouseItem[]>([]);
   const [suppliers, setSuppliers] = useState<Supplier[]>([]);
   const [warehouseIntakes, setWarehouseIntakes] = useState<WarehouseIntake[]>([]);
+  const [warehouseSummary, setWarehouseSummary] = useState<WarehouseOverviewSummary | null>(null);
+  const [warehouseLoading, setWarehouseLoading] = useState<boolean>(false);
+  const [warehouseError, setWarehouseError] = useState<string | null>(null);
   const [smsMessages, setSmsMessages] = useState<SmsMessage[]>([]);
   const [smsBillingSettings, setSmsBillingSettings] = useState<SmsBillingSettings>(
     DEFAULT_SMS_BILLING_SETTINGS
@@ -1344,6 +1559,9 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     setWarehouseItems([]);
     setSuppliers([]);
     setWarehouseIntakes([]);
+    setWarehouseSummary(null);
+    setWarehouseLoading(false);
+    setWarehouseError(null);
     setSmsMessages([]);
     setPosCart([]);
     setPosDiscount(0);
@@ -1401,7 +1619,19 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     setStoresError(null);
     try {
       const res = await storesApi.getStoresList({ page: 1, limit: 100 });
-      const mapped = res.stores.map(mapStoreDto);
+      let mapped = res.stores.map(mapStoreDto);
+      if (mapped.some((s) => isNumericSlugPlaceholder(s.slug, s.id))) {
+        const myStoresRes = await storesApi
+          .getMyStores()
+          .catch(() => storesApi.getLegacyStores().catch(() => []));
+        const slugMap = extractStoreSlugMap(myStoresRes);
+        if (slugMap.size > 0) {
+          mapped = mapped.map((s) => {
+            const resolvedSlug = slugMap.get(s.id);
+            return resolvedSlug ? { ...s, slug: resolvedSlug } : s;
+          });
+        }
+      }
       setStores(mapped);
       setStoresNoticeBanner(res.summary?.notice_banner || null);
       setSelectedStoreId((prev) => {
@@ -1414,13 +1644,14 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         const me = await authApi.getMe();
         setAuthUser(me);
         if (Array.isArray(me.assigned_stores) && me.assigned_stores.length > 0) {
-          const workerStores: Store[] = me.assigned_stores.map((as) => {
+          let workerStores: Store[] = me.assigned_stores.map((as) => {
             const sid = String(as.store_id ?? as.id ?? '');
+            const rawAs = as as { slug?: string; store_slug?: string };
             return {
               id: sid,
               code: `#${sid}`,
               branchId: `#FIL-${sid}`,
-              slug: sid,
+              slug: rawAs.slug || rawAs.store_slug || sid,
               name: as.name || `Filial #${sid}`,
               category: 'Filial',
               categoryIcon: 'storefront',
@@ -1448,6 +1679,16 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
               gallery: [],
             };
           });
+          if (workerStores.some((s) => isNumericSlugPlaceholder(s.slug, s.id))) {
+            const myStoresRes = await storesApi.getMyStores().catch(() => []);
+            const slugMap = extractStoreSlugMap(myStoresRes);
+            if (slugMap.size > 0) {
+              workerStores = workerStores.map((s) => {
+                const resolvedSlug = slugMap.get(s.id);
+                return resolvedSlug ? { ...s, slug: resolvedSlug } : s;
+              });
+            }
+          }
           setStores(workerStores);
           setSelectedStoreId((prev) =>
             prev && workerStores.some((s) => s.id === prev) ? prev : workerStores[0]?.id || ''
@@ -1611,23 +1852,125 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     [selectedStoreId]
   );
 
+  const resolveStoreSlug = useCallback(async (sid: string, forceLookup = false): Promise<string> => {
+    const existing = storesRef.current.find((s) => s.id === sid);
+    if (!forceLookup && existing && !isNumericSlugPlaceholder(existing.slug, sid)) {
+      return existing.slug;
+    }
+
+    const applySlugMap = (resolvedMap: Map<string, string>): string | null => {
+      if (resolvedMap.size === 0) return null;
+      setStores((prev) =>
+        prev.map((s) => {
+          const nextSlug = resolvedMap.get(s.id);
+          return nextSlug && nextSlug !== s.slug ? { ...s, slug: nextSlug } : s;
+        })
+      );
+      return resolvedMap.get(sid) || null;
+    };
+
+    try {
+      const myRes = await storesApi.getMyStores();
+      const matched = applySlugMap(extractStoreSlugMap(myRes));
+      if (matched) return matched;
+    } catch {
+      // try next fallback
+    }
+
+    try {
+      const legacyRes = await storesApi.getLegacyStores();
+      const matched = applySlugMap(extractStoreSlugMap(legacyRes));
+      if (matched) return matched;
+    } catch {
+      // try next fallback
+    }
+
+    try {
+      const detailRes = await storesApi.getStoreDetail(sid);
+      if (detailRes?.store?.slug) {
+        applySlugMap(new Map<string, string>([[sid, detailRes.store.slug]]));
+        return detailRes.store.slug;
+      }
+    } catch {
+      // try next fallback
+    }
+
+    try {
+      const qrRes = await storesApi.getStoreQr(sid, 'json');
+      if (qrRes?.store_slug) {
+        applySlugMap(new Map<string, string>([[sid, qrRes.store_slug]]));
+        return qrRes.store_slug;
+      }
+    } catch {
+      // fall through
+    }
+
+    return existing?.slug || sid;
+  }, []);
+
   const refreshProducts = useCallback(
     async (storeIdOverride?: string) => {
       const sid = storeIdOverride ?? selectedStoreId;
       if (!apiConfig.getAccessToken() || !sid) return;
-      const store = storesRef.current.find((s) => s.id === sid);
-      const slug = store?.slug || sid;
       setProductsLoading(true);
+      setProductsError(null);
+
+      const fetchAllForSlug = async (
+        targetSlug: string
+      ): Promise<{ items: SellerProductDto[]; categoryById: Map<number, NormalizedProductCategoryRef> }> => {
+        const pageSize = 200;
+        const maxPages = 10;
+        const collected: SellerProductDto[] = [];
+        const categoryById = new Map<number, NormalizedProductCategoryRef>();
+        for (let page = 0; page < maxPages; page++) {
+          const skip = page * pageSize;
+          const rawRes = await productsApi.getStoreProducts(targetSlug, {
+            skip,
+            limit: pageSize,
+          });
+          const { items, categories, total } = extractProductListResponse(rawRes);
+          for (const cat of categories) {
+            categoryById.set(cat.id, cat);
+          }
+          collected.push(...items);
+          if (items.length < pageSize || collected.length >= total) {
+            break;
+          }
+        }
+        return { items: collected, categoryById };
+      };
+
       try {
-        const res = await productsApi.getStoreProducts(slug, { skip: 0, limit: 100 });
-        setProducts((res.items || []).map((item) => mapProductDto(item, sid)));
-      } catch {
-        // handled per screen
+        let slug = await resolveStoreSlug(sid);
+        let result: { items: SellerProductDto[]; categoryById: Map<number, NormalizedProductCategoryRef> };
+        try {
+          result = await fetchAllForSlug(slug);
+        } catch (firstErr) {
+          const isNotFound =
+            firstErr instanceof ApiClientError &&
+            (firstErr.status === 404 ||
+              firstErr.code?.toLowerCase().includes('store_not_found'));
+          if (isNotFound && isNumericSlugPlaceholder(slug, sid)) {
+            const retriedSlug = await resolveStoreSlug(sid, true);
+            if (retriedSlug && retriedSlug !== slug) {
+              slug = retriedSlug;
+              result = await fetchAllForSlug(slug);
+            } else {
+              throw firstErr;
+            }
+          } else {
+            throw firstErr;
+          }
+        }
+        const mapped = result.items.map((item) => mapProductDto(item, sid, result.categoryById));
+        setProducts((prev) => [...prev.filter((p) => p.storeId !== sid), ...mapped]);
+      } catch (err) {
+        setProductsError(getReadableErrorMessage(err, 'Mahsulotlarni yuklab bo‘lmadi'));
       } finally {
         setProductsLoading(false);
       }
     },
-    [selectedStoreId]
+    [selectedStoreId, resolveStoreSlug]
   );
 
   const syncPosCatalog = useCallback(
@@ -1773,30 +2116,41 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     async (storeIdOverride?: string) => {
       const sid = storeIdOverride ?? selectedStoreId;
       if (!apiConfig.getAccessToken() || !sid) return;
+      setWarehouseLoading(true);
+      setWarehouseError(null);
       try {
-        const [overviewRes, supRes, prodRes] = await Promise.all([
+        const [overviewRes, supRes, warehouseItemsRes] = await Promise.all([
           warehouseApi.getOverview(sid, { page: 1, limit: 50 }),
           warehouseApi.getSuppliers(sid, { page: 1, limit: 100 }),
-          posApi.syncProductsPage(sid, { page: 1, limit: 200 }),
+          warehouseApi.getLegacyWarehouseItems(sid, { is_active: true }),
         ]);
-        setWarehouseIntakes((overviewRes.invoices || []).map((inv) => mapWarehouseInvoiceDto(inv, sid)));
-        setSuppliers((supRes.items || []).map((s) => mapSupplierDto(s, sid)));
-        setWarehouseItems(
-          (prodRes.items || []).map((p) => ({
-            id: String(p.id),
-            storeId: sid,
-            name: p.name,
-            unit: p.unit === 'kg' ? 'Kg' : p.unit === 'liter' || p.unit === 'litr' ? 'Litr' : 'Dona',
-            quantity: Number(p.stock_qty ?? 0),
-            minQuantity: 5,
-            barcode: p.barcode || undefined,
-            imageUrl: resolveMediaUrl(p.image_url),
-            lastUnitPrice: p.cost_price ?? undefined,
-            updatedAt: Date.now(),
-          }))
+        if (overviewRes.summary) {
+          setWarehouseSummary({
+            totalStockValue: Number(overviewRes.summary.total_stock_value ?? 0),
+            totalInvoicesAmount: Number(overviewRes.summary.total_invoices_amount ?? 0),
+            totalPaidToSuppliers: overviewRes.summary.total_paid_to_suppliers ?? null,
+            recordedInvoicePaidAmount: overviewRes.summary.recorded_invoice_paid_amount,
+            totalSupplierDebt: Number(overviewRes.summary.total_supplier_debt ?? 0),
+            lowStockItemsCount: Number(overviewRes.summary.low_stock_items_count ?? 0),
+            reconciliationRequired: Boolean(overviewRes.summary.reconciliation_required),
+            currency: overviewRes.summary.currency || 'UZS',
+          });
+        }
+        setWarehouseIntakes(
+          (overviewRes.invoices || []).map((inv) => mapWarehouseInvoiceDto(inv, sid))
         );
-      } catch {
-        // handled by screen
+        setSuppliers((supRes.items || []).map((s) => mapSupplierDto(s, sid)));
+        const mappedWarehouseItems = (warehouseItemsRes || []).map((item) =>
+          mapLegacyWarehouseItemDto(item, sid, resolveMediaUrl)
+        );
+        setWarehouseItems((prev) => [
+          ...prev.filter((w) => w.storeId !== sid),
+          ...mappedWarehouseItems,
+        ]);
+      } catch (err) {
+        setWarehouseError(getReadableErrorMessage(err, 'Ombor ma’lumotlarini yuklab bo‘lmadi'));
+      } finally {
+        setWarehouseLoading(false);
       }
     },
     [selectedStoreId]
@@ -1809,12 +2163,14 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       try {
         const [catsRes, expRes, recRes] = await Promise.all([
           expensesApi.getCategories(sid),
-          expensesApi.getExpenses(sid, { page: 1, limit: 50 }),
+          expensesApi.getExpenses(sid, { page: 1, limit: 100 }),
           expensesApi.getRecurringExpenses(sid),
         ]);
-        const mappedCats = (catsRes.items || []).map(mapExpenseCategoryDto);
+        const mappedCats = (catsRes.items || [])
+          .map(mapExpenseCategoryDto)
+          .sort((a, b) => Number(a.id) - Number(b.id));
         setExpenseCategories(mappedCats);
-        setExpenses((expRes.items || []).map((e) => mapExpenseDto(e, sid)));
+        setExpenses((expRes.items || []).map((e) => mapExpenseDtoToItem(e, sid)));
         setRecurringExpenses((recRes.items || []).map((r) => mapRecurringExpenseDto(r, sid, mappedCats)));
       } catch {
         // handled by screen
@@ -1917,7 +2273,9 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     [selectedStoreId, payrollMonth]
   );
 
-  // Sync core active store summary, orders, and products when selectedStoreId changes
+  const activeStoreSlug = stores.find((s) => s.id === selectedStoreId)?.slug || '';
+
+  // Sync core active store summary and orders when selectedStoreId changes
   useEffect(() => {
     if (!isAuthenticated || !selectedStoreId || !apiConfig.getAccessToken()) return;
     let cancelled = false;
@@ -1933,11 +2291,18 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         });
     }
     void refreshOrders(selectedStoreId);
-    void refreshProducts(selectedStoreId);
     return () => {
       cancelled = true;
     };
-  }, [isAuthenticated, selectedStoreId, refreshOrders, refreshProducts]);
+  }, [isAuthenticated, selectedStoreId, refreshOrders]);
+
+  // Fetch store products once store metadata (including slug) is available
+  useEffect(() => {
+    if (!isAuthenticated || !selectedStoreId || !activeStoreSlug || !apiConfig.getAccessToken()) {
+      return;
+    }
+    void refreshProducts(selectedStoreId);
+  }, [isAuthenticated, selectedStoreId, activeStoreSlug, refreshProducts]);
 
   const login: AppContextValue['login'] = async (phone, password, mode = 'seller') => {
     try {
@@ -2117,22 +2482,49 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   const openQuickStock = (productId: string) => setQuickStockProductId(productId);
   const closeQuickStock = () => setQuickStockProductId(null);
 
+  const toggleProductInStock = async (
+    productId: string,
+    inStock: boolean,
+    notes?: string
+  ): Promise<boolean> => {
+    const prod = products.find((p) => p.id === productId);
+    if (!prod) return false;
+    try {
+      const res = await productsApi.toggleProductStock(Number(productId), inStock, notes);
+      setProducts((prev) =>
+        prev.map((p) =>
+          p.id === productId
+            ? {
+                ...p,
+                inStock,
+                isAvailable: inStock && (!p.hasIngredients || p.stock > 0),
+              }
+            : p
+        )
+      );
+      showToast(
+        res?.message ||
+          (inStock
+            ? `${prod.name.uz} sotuvda mavjud deb belgilandi`
+            : `${prod.name.uz} stop-listga olindi`),
+        inStock ? 'check_circle' : 'block'
+      );
+      return true;
+    } catch (err) {
+      showToast(getReadableErrorMessage(err, 'Stop-list holatini o‘zgartirib bo‘lmadi'), 'error');
+      return false;
+    }
+  };
+
   const updateProductStock = async (productId: string, newStock: number, newThreshold?: number) => {
     const prod = products.find((p) => p.id === productId);
-    if (!prod) return;
+    if (!prod || !selectedStoreId) return;
     try {
       const numId = Number(productId);
-      if (newThreshold !== undefined && selectedStoreId) {
-        await warehouseApi.updateProduct(selectedStoreId, numId, {
-          stock_qty: newStock,
-          min_stock_alert: newThreshold,
-        });
-      } else {
-        const fd = new FormData();
-        fd.append('stock_qty', String(newStock));
-        fd.append('in_stock', String(newStock > 0));
-        await productsApi.updateProduct(numId, fd);
-      }
+      await warehouseApi.updateProduct(selectedStoreId, numId, {
+        stock_qty: newStock,
+        ...(newThreshold !== undefined ? { min_stock_alert: newThreshold } : {}),
+      });
       setProducts((prev) =>
         prev.map((p) =>
           p.id === productId
@@ -2140,6 +2532,8 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
                 ...p,
                 stock: newStock,
                 inStock: newStock > 0,
+                isAvailable: newStock > 0,
+                isStockTracked: true,
                 threshold: newThreshold ?? p.threshold,
               }
             : p
@@ -2147,6 +2541,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       );
       setQuickStockProductId(null);
       showToast(`Qoldiq yangilandi: ${newStock} ${prod.unit}`, 'check');
+      void refreshWarehouse(selectedStoreId);
     } catch (err) {
       showToast(getReadableErrorMessage(err, 'Qoldiqni yangilab bo‘lmadi'), 'error');
     }
@@ -2162,7 +2557,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         prev.map((p) => (p.id === productId ? { ...p, isActive: nextActive } : p))
       );
       showToast(
-        nextActive ? 'Mahsulot faollashtirildi' : 'Mahsulot savdodan olindi',
+        nextActive ? 'Mahsulot faollashtirildi' : 'Mahsulot katalogdan yashirildi',
         nextActive ? 'check_circle' : 'pause_circle'
       );
     } catch (err) {
@@ -2170,19 +2565,43 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     }
   };
 
-  const addProduct: AppContextValue['addProduct'] = () => {
-    void refreshProducts();
+  const addProduct: AppContextValue['addProduct'] = async (formData) => {
+    const createdDto = await productsApi.createProduct(formData);
+    const mapped = mapProductDto(createdDto, selectedStoreId);
+    setProducts((prev) => [mapped, ...prev]);
+    showToast(
+      mapped.moderationStatus === 'pending'
+        ? 'Mahsulot yaratildi va moderatsiyaga yuborildi'
+        : 'Yangi mahsulot qo‘shildi',
+      'check_circle'
+    );
+    return mapped;
   };
 
-  const updateProduct: AppContextValue['updateProduct'] = () => {
-    void refreshProducts();
+  const updateProduct: AppContextValue['updateProduct'] = async (productId, formData) => {
+    const updatedDto = await productsApi.updateProduct(Number(productId), formData);
+    const mapped = mapProductDto(updatedDto, selectedStoreId);
+    setProducts((prev) => prev.map((p) => (p.id === productId ? mapped : p)));
+    showToast(
+      mapped.moderationStatus === 'pending'
+        ? 'O‘zgarishlar saqlandi va qayta moderatsiyaga yuborildi'
+        : 'Mahsulot yangilandi',
+      'save'
+    );
+    return mapped;
   };
 
   const archiveProduct = async (productId: string) => {
     try {
-      await productsApi.deleteProduct(Number(productId));
+      const res = await productsApi.deleteProduct(Number(productId));
       setProducts((prev) => prev.filter((p) => p.id !== productId));
-      showToast('Mahsulot o‘chirildi', 'delete');
+      const archived = Boolean(res && typeof res === 'object' && res.archived);
+      showToast(
+        archived
+          ? 'Tarixiy buyurtmalari borligi uchun mahsulot arxivlandi'
+          : 'Mahsulot butunlay o‘chirildi',
+        archived ? 'archive' : 'delete'
+      );
     } catch (err) {
       showToast(getReadableErrorMessage(err, 'Mahsulotni o‘chirib bo‘lmadi'), 'error');
     }
@@ -2706,76 +3125,114 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     if (!sid) return null;
     try {
       const catId = Number(expense.categoryId || expenseCategories[0]?.id || 0);
-      const created = await expensesApi.createExpense(sid, {
-        title: expense.title,
-        amount: expense.amount,
-        category_id: catId,
-        payment_method: mapExpensePaymentMethodToServer(expense.paymentMethod),
-        expense_date: expense.expenseDateIso || new Date().toISOString().slice(0, 10),
-        note: expense.note || null,
-        is_recurring: Boolean(expense.isRecurring),
-      });
-      if (expense.isRecurring) {
-        await expensesApi.createRecurringExpense(sid, {
+      const paymentMethod = mapExpensePaymentMethodToServer(expense.paymentMethod);
+      const expenseDate = expense.expenseDateIso || getTashkentTodayIso();
+
+      let createdExpense: ExpenseItem | null = null;
+      let createdRecurring: RecurringExpense | null = null;
+
+      if (!expense.createTemplateOnly) {
+        const created = await expensesApi.createExpense(sid, {
           title: expense.title,
           amount: expense.amount,
           category_id: catId,
-          payment_method: mapExpensePaymentMethodToServer(expense.paymentMethod),
-          frequency: expense.recurringCycle || 'monthly',
-          next_due_date: new Date(Date.now() + 30 * 86400000).toISOString().slice(0, 10),
-          auto_create: true,
-          note: expense.note || null,
+          payment_method: paymentMethod,
+          expense_date: expenseDate,
+          note: expense.note ? expense.note.trim() : null,
+          receipt_url: expense.receiptUrl ? expense.receiptUrl.trim() : null,
+          is_recurring: Boolean(expense.isRecurring),
         });
+        createdExpense = mapExpenseDtoToItem(created, sid);
       }
+
+      if (expense.isRecurring || expense.createTemplateOnly) {
+        const recDto = await expensesApi.createRecurringExpense(sid, {
+          title: expense.title,
+          amount: expense.amount,
+          category_id: catId,
+          payment_method: paymentMethod,
+          frequency: expense.recurringCycle || 'monthly',
+          next_due_date: expense.recurringNextDueDate || expenseDate,
+          end_date: expense.recurringEndDate || null,
+          auto_create: expense.recurringAutoCreate ?? true,
+          note: expense.note ? expense.note.trim() : null,
+        });
+        createdRecurring = mapRecurringExpenseDto(recDto, sid, expenseCategories);
+      }
+
       await refreshExpenses(sid);
-      showToast('Xarajat saqlandi', 'payments');
-      return mapExpenseDto(created, sid);
+      showToast(
+        expense.createTemplateOnly
+          ? 'Doimiy xarajat shabloni yaratildi'
+          : expense.isRecurring
+          ? 'Xarajat va takroriy shablon saqlandi'
+          : 'Xarajat saqlandi',
+        'payments'
+      );
+      return { expense: createdExpense, recurring: createdRecurring };
     } catch (err) {
+      await refreshExpenses(sid);
       showToast(getReadableErrorMessage(err, 'Xarajatni saqlab bo‘lmadi'), 'error');
       return null;
     }
   };
 
-  const deleteExpense = async (expenseId: string) => {
-    if (!selectedStoreId) return;
+  const deleteExpense: AppContextValue['deleteExpense'] = async (expenseId) => {
+    if (!selectedStoreId) return false;
     try {
       await expensesApi.deleteExpense(selectedStoreId, Number(expenseId));
       setExpenses((prev) => prev.filter((e) => e.id !== expenseId));
       showToast('Xarajat o‘chirildi', 'delete');
+      return true;
     } catch (err) {
       showToast(getReadableErrorMessage(err, 'Xarajatni o‘chirib bo‘lmadi'), 'error');
+      return false;
     }
   };
 
   const updateExpenseItem: AppContextValue['updateExpenseItem'] = async (expenseId, updates) => {
-    if (!selectedStoreId) return;
+    if (!selectedStoreId) return null;
+    const body: Parameters<typeof expensesApi.updateExpense>[2] = {};
+    if (updates.title !== undefined) body.title = updates.title;
+    if (updates.amount !== undefined) body.amount = updates.amount;
+    if (updates.categoryId !== undefined) body.category_id = Number(updates.categoryId);
+    if (updates.paymentMethod !== undefined && updates.paymentMethod !== null) {
+      body.payment_method = mapExpensePaymentMethodToServer(updates.paymentMethod);
+    }
+    if (updates.expenseDateIso !== undefined) body.expense_date = updates.expenseDateIso;
+    if (updates.note !== undefined) body.note = updates.note ? updates.note.trim() : null;
+    if (updates.receiptUrl !== undefined) {
+      body.receipt_url = updates.receiptUrl ? updates.receiptUrl.trim() : null;
+    }
+    if (Object.keys(body).length === 0) {
+      showToast('Kamida bitta maydonni o‘zgartiring', 'info');
+      return null;
+    }
     try {
-      await expensesApi.updateExpense(selectedStoreId, Number(expenseId), {
-        ...(updates.title !== undefined ? { title: updates.title } : {}),
-        ...(updates.amount !== undefined ? { amount: updates.amount } : {}),
-        ...(updates.categoryId !== undefined ? { category_id: Number(updates.categoryId) } : {}),
-        ...(updates.paymentMethod !== undefined
-          ? { payment_method: mapExpensePaymentMethodToServer(updates.paymentMethod) }
-          : {}),
-        ...(updates.note !== undefined ? { note: updates.note || null } : {}),
-      });
-      await refreshExpenses(selectedStoreId);
+      const updated = await expensesApi.updateExpense(selectedStoreId, Number(expenseId), body);
+      const mapped = mapExpenseDtoToItem(updated, selectedStoreId);
+      setExpenses((prev) => prev.map((e) => (e.id === expenseId ? mapped : e)));
       showToast('Xarajat yangilandi', 'task_alt');
+      return mapped;
     } catch (err) {
       showToast(getReadableErrorMessage(err, 'Xarajatni yangilab bo‘lmadi'), 'error');
+      return null;
     }
   };
 
   const addExpenseCategory: AppContextValue['addExpenseCategory'] = async (cat) => {
     if (!selectedStoreId) return null;
     try {
+      const resolvedColor = isValidHexColor(cat.colorHex || '')
+        ? cat.colorHex
+        : TONE_STYLES[cat.tone]?.hex || '#64748B';
       const created = await expensesApi.createCategory(selectedStoreId, {
         name: cat.name,
-        icon: cat.icon,
-        color: cat.tone,
+        icon: cat.icon || 'receipt_long',
+        color: resolvedColor,
       });
       const mapped = mapExpenseCategoryDto(created);
-      setExpenseCategories((prev) => [mapped, ...prev]);
+      setExpenseCategories((prev) => [...prev, mapped]);
       showToast(`"${mapped.name}" kategoriyasi qo‘shildi`, 'category');
       return mapped;
     } catch (err) {
@@ -2787,11 +3244,15 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   const updateExpenseCategory: AppContextValue['updateExpenseCategory'] = async (categoryId, updates) => {
     if (!selectedStoreId) return;
     try {
-      const updated = await expensesApi.updateCategory(selectedStoreId, Number(categoryId), {
-        name: updates.name,
-        icon: updates.icon,
-        color: updates.tone,
-      });
+      const body: Partial<{ name: string; icon: string; color: string }> = {};
+      if (updates.name !== undefined) body.name = updates.name;
+      if (updates.icon !== undefined) body.icon = updates.icon;
+      if (updates.colorHex && isValidHexColor(updates.colorHex)) {
+        body.color = updates.colorHex;
+      } else if (updates.tone) {
+        body.color = TONE_STYLES[updates.tone].hex;
+      }
+      const updated = await expensesApi.updateCategory(selectedStoreId, Number(categoryId), body);
       setExpenseCategories((prev) =>
         prev.map((c) => (c.id === categoryId ? mapExpenseCategoryDto(updated) : c))
       );
@@ -2801,14 +3262,16 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     }
   };
 
-  const toggleExpenseCategoryArchive: AppContextValue['toggleExpenseCategoryArchive'] = async (categoryId) => {
-    if (!selectedStoreId) return;
+  const deleteExpenseCategory: AppContextValue['deleteExpenseCategory'] = async (categoryId) => {
+    if (!selectedStoreId) return false;
     try {
       await expensesApi.deleteCategory(selectedStoreId, Number(categoryId));
       setExpenseCategories((prev) => prev.filter((c) => c.id !== categoryId));
       showToast('Kategoriya o‘chirildi', 'delete');
+      return true;
     } catch (err) {
       showToast(getReadableErrorMessage(err, 'Kategoriyani o‘chirib bo‘lmadi'), 'error');
+      return false;
     }
   };
 
@@ -2826,12 +3289,72 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       );
       setRecurringExpenses((prev) =>
         prev.map((r) =>
-          r.id === recurringId ? { ...r, isActive: updated.is_active } : r
+          r.id === recurringId ? mapRecurringExpenseDto(updated, selectedStoreId, expenseCategories) : r
         )
       );
-      showToast(updated.is_active ? 'Faollashtirildi' : 'To‘xtatildi', 'event_repeat');
+      showToast(updated.is_active ? 'Shablon faollashtirildi' : 'Shablon to‘xtatildi', 'event_repeat');
     } catch (err) {
       showToast(getReadableErrorMessage(err, 'Holatni o‘zgartirib bo‘lmadi'), 'error');
+    }
+  };
+
+  const updateRecurringExpense: AppContextValue['updateRecurringExpense'] = async (
+    recurringId,
+    updates
+  ) => {
+    if (!selectedStoreId) return false;
+    const body: Parameters<typeof expensesApi.updateRecurringExpense>[2] = {};
+    if (updates.title !== undefined) body.title = updates.title;
+    if (updates.amount !== undefined) body.amount = updates.amount;
+    if (updates.categoryId !== undefined) body.category_id = Number(updates.categoryId);
+    if (updates.paymentMethod !== undefined) {
+      body.payment_method = mapExpensePaymentMethodToServer(updates.paymentMethod);
+    }
+    if (updates.cycle !== undefined) body.frequency = updates.cycle;
+    if (updates.nextDueDateIso !== undefined) body.next_due_date = updates.nextDueDateIso;
+    if (updates.clearEndDate) {
+      body.clear_end_date = true;
+    } else if (updates.endDateIso !== undefined) {
+      body.end_date = updates.endDateIso;
+    }
+    if (updates.autoCreate !== undefined) body.auto_create = updates.autoCreate;
+    if (updates.note !== undefined) body.note = updates.note;
+    if (updates.reason !== undefined) body.reason = updates.reason;
+
+    if (Object.keys(body).length === 0) return false;
+    try {
+      const updated = await expensesApi.updateRecurringExpense(
+        selectedStoreId,
+        Number(recurringId),
+        body
+      );
+      setRecurringExpenses((prev) =>
+        prev.map((r) =>
+          r.id === recurringId ? mapRecurringExpenseDto(updated, selectedStoreId, expenseCategories) : r
+        )
+      );
+      showToast('Takroriy xarajat shabloni yangilandi', 'task_alt');
+      return true;
+    } catch (err) {
+      showToast(getReadableErrorMessage(err, 'Shablonni yangilab bo‘lmadi'), 'error');
+      return false;
+    }
+  };
+
+  const deleteRecurringExpense: AppContextValue['deleteRecurringExpense'] = async (recurringId) => {
+    if (!selectedStoreId) return null;
+    try {
+      const res = await expensesApi.deleteRecurringExpense(selectedStoreId, Number(recurringId));
+      await refreshExpenses(selectedStoreId);
+      if (res.deleted) {
+        showToast('Shablon butunlay o‘chirildi', 'delete');
+      } else if (res.cancelled) {
+        showToast('Avval yaratilgan xarajatlar sababli shablon bekor qilindi (nofaol)', 'event_busy');
+      }
+      return res;
+    } catch (err) {
+      showToast(getReadableErrorMessage(err, 'Shablonni o‘chirib bo‘lmadi'), 'error');
+      return null;
     }
   };
 
@@ -2992,6 +3515,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       const created = await warehouseApi.createProduct(sid, {
         name: item.name,
         barcode: item.barcode || null,
+        sku: item.sku || null,
         category_id: item.categoryId ?? null,
         cost_price: item.costPrice ?? item.lastUnitPrice ?? 0,
         selling_price: item.sellingPrice ?? item.lastUnitPrice ?? 0,
@@ -3009,34 +3533,100 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     }
   };
 
-  const updateWarehouseItem: AppContextValue['updateWarehouseItem'] = async (itemId, updates) => {
-    if (!selectedStoreId) return;
+  const resolveDirectProductIdForWarehouseItem = async (
+    storeId: string,
+    itemId: string
+  ): Promise<number | null> => {
+    const existing =
+      warehouseItems.find((w) => w.id === itemId && w.storeId === storeId) ||
+      warehouseItems.find((w) => w.id === itemId);
+    if (!existing) {
+      const n = Number(itemId);
+      return Number.isFinite(n) && n > 0 ? n : null;
+    }
+
+    const storeCatalogProducts = products.filter((p) => p.storeId === storeId);
+    const localResolved = resolveWarehouseLinkedProductId(existing, storeCatalogProducts, {
+      requireSingleDirectLink: true,
+    });
+    if (localResolved) return localResolved;
+
     try {
+      const rawInsights = await warehouseApi.getItemInsights(storeId, existing.id);
+      const rawLinked = Array.isArray((rawInsights as { linked_products?: unknown[] }).linked_products)
+        ? ((rawInsights as { linked_products: unknown[] }).linked_products)
+        : Array.isArray((rawInsights as { products?: unknown[] }).products)
+        ? ((rawInsights as { products: unknown[] }).products)
+        : [];
+      const linkedIds = rawLinked
+        .map((lp) => {
+          if (!lp || typeof lp !== 'object') return NaN;
+          const rec = lp as Record<string, unknown>;
+          return Number(rec.product_id ?? rec.id);
+        })
+        .filter((n) => Number.isFinite(n) && n > 0);
+      if (linkedIds.length === 1) {
+        return linkedIds[0];
+      }
+    } catch {
+      // fall through to validation toast below
+    }
+
+    return null;
+  };
+
+  const updateWarehouseItem: AppContextValue['updateWarehouseItem'] = async (itemId, updates) => {
+    if (!selectedStoreId) return false;
+    try {
+      const targetProductId = await resolveDirectProductIdForWarehouseItem(selectedStoreId, itemId);
+      if (!targetProductId) {
+        showToast(
+          'Bu ombor elementi bitta mahsulot bilan 1:1 bog‘lanmagan. Uni bog‘langan mahsulot sahifasidan tahrirlang.',
+          'error'
+        );
+        return false;
+      }
       const unitMap: Record<WarehouseItem['unit'], 'dona' | 'kg' | 'liter'> = {
         Dona: 'dona',
         Blok: 'dona',
         Kg: 'kg',
         Litr: 'liter',
       };
-      await warehouseApi.updateProduct(selectedStoreId, Number(itemId), {
+      await warehouseApi.updateProduct(selectedStoreId, targetProductId, {
         ...(updates.name !== undefined ? { name: updates.name } : {}),
         ...(updates.barcode !== undefined ? { barcode: updates.barcode || null } : {}),
+        ...(updates.sku !== undefined ? { sku: updates.sku || null } : {}),
         ...(updates.quantity !== undefined ? { stock_qty: updates.quantity } : {}),
         ...(updates.minQuantity !== undefined ? { min_stock_alert: updates.minQuantity } : {}),
-        ...(updates.lastUnitPrice !== undefined ? { cost_price: updates.lastUnitPrice } : {}),
+        ...(updates.costPrice !== undefined
+          ? { cost_price: updates.costPrice }
+          : updates.lastUnitPrice !== undefined
+          ? { cost_price: updates.lastUnitPrice }
+          : {}),
+        ...(updates.sellingPrice !== undefined ? { selling_price: updates.sellingPrice } : {}),
         ...(updates.unit !== undefined ? { unit: unitMap[updates.unit] } : {}),
       });
       await refreshWarehouse(selectedStoreId);
       showToast('Ombor mahsuloti yangilandi', 'task_alt');
+      return true;
     } catch (err) {
       showToast(getReadableErrorMessage(err, 'Ombor mahsulotini yangilab bo‘lmadi'), 'error');
+      return false;
     }
   };
 
   const deleteWarehouseItem: AppContextValue['deleteWarehouseItem'] = async (itemId) => {
     if (!selectedStoreId) return;
     try {
-      await warehouseApi.deleteProduct(selectedStoreId, Number(itemId));
+      const targetProductId = await resolveDirectProductIdForWarehouseItem(selectedStoreId, itemId);
+      if (!targetProductId) {
+        showToast(
+          'Bu ombor elementi bitta mahsulot bilan 1:1 bog‘lanmagan — faqat 1:1 bog‘langan tezkor mahsulotni o‘chirish mumkin.',
+          'error'
+        );
+        return;
+      }
+      await warehouseApi.deleteProduct(selectedStoreId, targetProductId);
       setWarehouseItems((prev) => prev.filter((item) => item.id !== itemId));
       showToast('Ombor mahsuloti o‘chirildi', 'delete');
     } catch (err) {
@@ -3050,8 +3640,10 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     try {
       const created = await warehouseApi.createSupplier(sid, {
         name: supplier.name,
-        contact_person: supplier.company || null,
+        contact_person: supplier.contactPerson || supplier.company || null,
         phone: supplier.phone,
+        address: supplier.address || null,
+        note: supplier.note || null,
       });
       const mapped = mapSupplierDto(created, sid);
       setSuppliers((prev) => [mapped, ...prev]);
@@ -3069,7 +3661,11 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       const updated = await warehouseApi.updateSupplier(selectedStoreId, Number(supplierId), {
         ...(updates.name !== undefined ? { name: updates.name } : {}),
         ...(updates.phone !== undefined ? { phone: updates.phone } : {}),
-        ...(updates.company !== undefined ? { contact_person: updates.company || null } : {}),
+        ...(updates.contactPerson !== undefined || updates.company !== undefined
+          ? { contact_person: updates.contactPerson ?? updates.company ?? null }
+          : {}),
+        ...(updates.address !== undefined ? { address: updates.address || null } : {}),
+        ...(updates.note !== undefined ? { note: updates.note || null } : {}),
       });
       setSuppliers((prev) =>
         prev.map((s) => (s.id === supplierId ? mapSupplierDto(updated, selectedStoreId) : s))
@@ -3077,6 +3673,19 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       showToast('Ta’minotchi ma’lumotlari saqlandi', 'task_alt');
     } catch (err) {
       showToast(getReadableErrorMessage(err, 'Ta’minotchini yangilab bo‘lmadi'), 'error');
+    }
+  };
+
+  const deleteSupplier: AppContextValue['deleteSupplier'] = async (supplierId) => {
+    if (!selectedStoreId) return false;
+    try {
+      await warehouseApi.deleteSupplier(selectedStoreId, Number(supplierId));
+      setSuppliers((prev) => prev.filter((s) => s.id !== supplierId));
+      showToast('Ta’minotchi o‘chirildi', 'delete');
+      return true;
+    } catch (err) {
+      showToast(getReadableErrorMessage(err, 'Ta’minotchini o‘chirib bo‘lmadi'), 'error');
+      return false;
     }
   };
 
@@ -3226,90 +3835,26 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     );
   };
 
-  const payExpenseRemaining: AppContextValue['payExpenseRemaining'] = async (payload) => {
-    const target = expenses.find((e) => e.id === payload.expenseId);
-    if (!target) return;
-    const prevPaid = target.paidAmount ?? (target.status === 'unpaid' ? 0 : target.amount);
-    const nextPaid = Math.min(target.amount, prevPaid + payload.amount);
-    const nextStatus = nextPaid >= target.amount ? 'paid' : 'partial';
-    const paymentRecord = {
-      id: `ep-${Date.now()}`,
-      voucherNumber: `#PAY-${String(Date.now()).slice(-4)}`,
-      amount: payload.amount,
-      method: payload.method,
-      dateLabel: formatDateTime(new Date().toISOString()),
-      paidByName: ownerProfile.shortName || 'Egasi',
-      note: payload.note,
-    };
-    setExpenses((prev) =>
-      prev.map((e) =>
-        e.id === payload.expenseId
-          ? {
-              ...e,
-              paidAmount: nextPaid,
-              status: nextStatus,
-              paymentMethod: payload.method,
-              paymentHistory: [paymentRecord, ...(e.paymentHistory || [])],
-            }
-          : e
-      )
-    );
-    showToast(`Xarajat to‘lovi qayd etildi: ${formatSum(payload.amount)} so‘m`, 'payments');
-  };
-
   const recordRecurringExpensePayment: AppContextValue['recordRecurringExpensePayment'] = async (
     payload
   ) => {
     const rec = recurringExpenses.find((r) => r.id === payload.recurringId);
-    if (!rec) return;
-    const numericId = Number(rec.id);
-    const methodMap: Record<ExpensePaymentMethod, 'cash' | 'card' | 'bank_transfer' | 'click' | 'payme' | 'other'> = {
-      Naqd: 'cash',
-      Karta: 'card',
-      'Hisob raqam': 'bank_transfer',
-      'Click / Payme': 'click',
-    };
-    if (rec.storeId && Number.isFinite(numericId) && numericId > 0) {
-      try {
-        await expensesApi.payRecurring(rec.storeId, numericId, {
-          amount: payload.amount,
-          payment_method: methodMap[payload.method] ?? 'cash',
-          note: payload.note ?? null,
-        });
-      } catch (err) {
-        showToast(getReadableErrorMessage(err, 'Doimiy xarajat to‘lovini qayd etib bo‘lmadi'), 'error');
-        return;
-      }
-    } else {
-      const matchingCat = expenseCategories.find((c) => c.key === rec.category) || expenseCategories[0];
-      if (rec.storeId && matchingCat) {
-        await addExpense({
-          storeId: rec.storeId,
-          title: rec.title,
-          category: rec.category,
-          categoryId: matchingCat.id,
-          categoryLabel: rec.categoryLabel,
-          amount: payload.amount,
-          paidAmount: payload.amount,
-          status: 'paid',
-          paymentMethod: payload.method,
-          isRecurring: false,
-          note: payload.note,
-        });
-      }
+    const sid = rec?.storeId || selectedStoreId;
+    const numericId = Number(payload.recurringId);
+    if (!sid || !Number.isFinite(numericId) || numericId <= 0) return null;
+
+    try {
+      const result = await expensesApi.payRecurring(sid, numericId);
+      await refreshExpenses(sid);
+      showToast(
+        `${rec?.title || 'Takroriy xarajat'} to‘landi. Keyingi sana: ${result.next_due_date}`,
+        'task_alt'
+      );
+      return result;
+    } catch (err) {
+      showToast(getReadableErrorMessage(err, 'Doimiy xarajat to‘lovini qayd etib bo‘lmadi'), 'error');
+      return null;
     }
-    setRecurringExpenses((prev) =>
-      prev.map((item) =>
-        item.id === payload.recurringId
-          ? {
-              ...item,
-              paidThisMonth: true,
-              lastPaidDateLabel: formatDateShort(new Date().toISOString()),
-            }
-          : item
-      )
-    );
-    showToast(`${rec.title} bo‘yicha to‘lov qayd etildi`, 'task_alt');
   };
 
   const addPosCashMovement: AppContextValue['addPosCashMovement'] = (payload) => {
@@ -3458,10 +4003,23 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   };
 
   const updateStaffSalary: AppContextValue['updateStaffSalary'] = async (params) => {
-    if (!selectedStoreId) return false;
+    const sid = params.storeId || selectedStoreId || storesRef.current[0]?.id;
+    if (!sid) {
+      const msg = 'Filial tanlanmagan';
+      params.onError?.(msg);
+      showToast(msg, 'error');
+      return false;
+    }
+    const staffIdNum = Number(params.staffId);
+    if (!Number.isFinite(staffIdNum) || staffIdNum <= 0) {
+      const msg = 'Xodim identifikatori noto‘g‘ri (taklif hali tasdiqlanmagan bo‘lishi mumkin)';
+      params.onError?.(msg);
+      showToast(msg, 'error');
+      return false;
+    }
     const member = staffMembers.find((s) => s.id === params.staffId);
     try {
-      await staffApi.updateSalaryConfig(selectedStoreId, Number(params.staffId), {
+      await staffApi.updateSalaryConfig(sid, staffIdNum, {
         salary_type: params.salaryType || 'fixed',
         fixed_amount: params.newSalary,
         sales_percent: params.salesPercent ?? 0,
@@ -3469,10 +4027,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         include_online_orders: Boolean(params.includeOnlineOrders),
         ...(params.effectiveFromIso ? { effective_from: params.effectiveFromIso } : {}),
       });
-      await Promise.allSettled([
-        refreshStaff(selectedStoreId),
-        refreshPayroll(payrollMonth, selectedStoreId),
-      ]);
+      await Promise.allSettled([refreshStaff(sid), refreshPayroll(payrollMonth, sid)]);
       setSalaryAuditLogs((prev) => [
         {
           id: `sal-${Date.now()}`,
@@ -3490,7 +4045,9 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       showToast('Xodim oylik maosh sozlamalari saqlandi', 'payments');
       return true;
     } catch (err) {
-      showToast(getReadableErrorMessage(err, 'Maosh sozlamalarini saqlab bo‘lmadi'), 'error');
+      const msg = getReadableErrorMessage(err, 'Maosh sozlamalarini saqlab bo‘lmadi');
+      params.onError?.(msg);
+      showToast(msg, 'error');
       return false;
     }
   };
@@ -3649,27 +4206,31 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     showToast('Sinov xabari uchun backendda alohida endpoint mavjud emas', 'info');
   };
 
-  const paySupplierDebt: AppContextValue['paySupplierDebt'] = async (supplierId, amount) => {
-    if (amount <= 0) return;
-    const unpaidInvoice = warehouseIntakes.find(
-      (inv) => inv.supplierId === supplierId && inv.debtAmount > 0 && !Number.isNaN(Number(inv.id))
-    );
-    if (unpaidInvoice && selectedStoreId) {
-      try {
-        await paySupplierInvoice(Number(unpaidInvoice.id), amount, 'cash');
-        return;
-      } catch {
-        // fall back to local update below
-      }
+  const paySupplierDebt: AppContextValue['paySupplierDebt'] = async (
+    supplierId,
+    amount,
+    method = 'cash',
+    note,
+    invoiceId
+  ) => {
+    if (amount <= 0 || !selectedStoreId) return false;
+    const targetInvoice = invoiceId
+      ? warehouseIntakes.find((inv) => Number(inv.id) === invoiceId)
+      : warehouseIntakes.find(
+          (inv) => inv.supplierId === supplierId && inv.debtAmount > 0 && !Number.isNaN(Number(inv.id))
+        );
+
+    const targetId = invoiceId || (targetInvoice ? Number(targetInvoice.id) : 0);
+    if (!targetId) {
+      showToast('Qarzdor nakladnoy topilmadi. Avval nakladnoylar ro‘yxatini yangilang.', 'error');
+      return false;
     }
-    setSuppliers((prev) =>
-      prev.map((s) =>
-        s.id === supplierId
-          ? { ...s, debtAmount: Math.max(0, s.debtAmount - amount) }
-          : s
-      )
-    );
-    showToast(`Ta’minotchiga ${formatSum(amount)} so‘m to‘lov qayd etildi`, 'payments');
+    try {
+      await paySupplierInvoice(targetId, amount, method, note);
+      return true;
+    } catch {
+      return false;
+    }
   };
 
   const isSmsScreen =
@@ -3696,6 +4257,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   const isPayrollScreen =
     screen === 'payroll' ||
     screen === 'salary-payment' ||
+    screen === 'salary-settings' ||
     screen === 'staff' ||
     screen === 'staff-profile';
   const isPosScreen =
@@ -3726,6 +4288,12 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     screen === 'pos-debtor-search' ||
     screen === 'pos-nasiya-setup' ||
     screen === 'pos-nasiya-confirm';
+  const isWarehouseScreen =
+    screen === 'warehouse' ||
+    screen === 'warehouse-intake' ||
+    screen === 'warehouse-product' ||
+    screen === 'warehouse-insights' ||
+    screen === 'suppliers';
 
   // Expose helper to hydrate SMS logs on demand
   useEffect(() => {
@@ -3799,6 +4367,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
             s.id === selectedStoreId
               ? {
                   ...s,
+                  slug: st.slug || s.slug,
                   name: st.name || s.name,
                   address: st.address || s.address,
                   phone: st.phone ?? s.phone,
@@ -3889,6 +4458,14 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     void refreshDebtors(selectedStoreId);
   }, [isNasiyaScreen, selectedStoreId, isAuthenticated, refreshDebtors]);
 
+  // Hydrate Warehouse overview, suppliers, and items when entering Warehouse / Suppliers screens
+  useEffect(() => {
+    if (!isWarehouseScreen || !isAuthenticated || !selectedStoreId || !apiConfig.getAccessToken()) {
+      return;
+    }
+    void refreshWarehouse(selectedStoreId);
+  }, [isWarehouseScreen, selectedStoreId, isAuthenticated, refreshWarehouse]);
+
   return (
     <AppContext.Provider
       value={{
@@ -3907,6 +4484,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         ordersSummaryBadges,
         ordersLoading,
         productsLoading,
+        productsError,
         unreadNotificationsCount,
         language,
         darkMode,
@@ -3977,6 +4555,9 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         warehouseItems,
         suppliers,
         warehouseIntakes,
+        warehouseSummary,
+        warehouseLoading,
+        warehouseError,
         smsMessages,
         smsBillingSettings,
         smsTransactions,
@@ -4016,6 +4597,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         openQuickStock,
         closeQuickStock,
         updateProductStock,
+        toggleProductInStock,
         toggleProductActive,
         addProduct,
         updateProduct,
@@ -4043,8 +4625,10 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         updateExpenseItem,
         addExpenseCategory,
         updateExpenseCategory,
-        toggleExpenseCategoryArchive,
+        deleteExpenseCategory,
         toggleRecurringExpenseActive,
+        updateRecurringExpense,
+        deleteRecurringExpense,
         setExpenseFilters,
         resetExpenseFilters,
         setExpenseFilterOpen,
@@ -4062,6 +4646,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         deleteWarehouseItem,
         addSupplier,
         updateSupplier,
+        deleteSupplier,
         paySupplierInvoice,
         createWarehouseIntake,
         setSmsRecipientFilter,
@@ -4071,7 +4656,6 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         markNotificationRead,
         markNotificationsRead,
         sendDebtReminder,
-        payExpenseRemaining,
         recordRecurringExpensePayment,
         addPosCashMovement,
         topUpSmsBalance,

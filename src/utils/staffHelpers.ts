@@ -96,6 +96,141 @@ export function formatMonthLabelUz(monthKey: string): string {
   return `${UZ_MONTHS[monthIdx]} ${year}`;
 }
 
+export function getTashkentTodayIso(nowMs: number = Date.now()): string {
+  // Uzbekistan is permanently UTC+5 with no DST.
+  const tashkentDate = new Date(nowMs + 5 * 60 * 60 * 1000);
+  const y = tashkentDate.getUTCFullYear();
+  const m = String(tashkentDate.getUTCMonth() + 1).padStart(2, '0');
+  const d = String(tashkentDate.getUTCDate()).padStart(2, '0');
+  return `${y}-${m}-${d}`;
+}
+
+export function getCurrentMonthFirstIso(todayIso: string = getTashkentTodayIso()): string {
+  const match = /^(\d{4})-(\d{2})/.exec(todayIso.trim());
+  if (!match) {
+    const now = getTashkentTodayIso();
+    return `${now.slice(0, 7)}-01`;
+  }
+  return `${match[1]}-${match[2]}-01`;
+}
+
+export function getNextMonthFirstIso(todayIso: string = getTashkentTodayIso()): string {
+  const match = /^(\d{4})-(\d{2})/.exec(todayIso.trim());
+  const baseYear = match ? Number(match[1]) : new Date().getUTCFullYear();
+  const baseMonth = match ? Number(match[2]) - 1 : new Date().getUTCMonth();
+  const next = new Date(Date.UTC(baseYear, baseMonth + 1, 1));
+  return `${next.getUTCFullYear()}-${String(next.getUTCMonth() + 1).padStart(2, '0')}-01`;
+}
+
+export function extractIsoDateOnly(raw?: string | null): string {
+  if (!raw) return '';
+  const match = /^(\d{4}-\d{2}-\d{2})/.exec(raw.trim());
+  if (match) return match[1];
+  const monthMatch = /^(\d{4}-\d{2})$/.exec(raw.trim());
+  return monthMatch ? `${monthMatch[1]}-01` : '';
+}
+
+export function toMonthFirstIso(raw?: string | null): string {
+  if (!raw) return '';
+  const match = /^(\d{4}-\d{2})/.exec(raw.trim());
+  return match ? `${match[1]}-01` : '';
+}
+
+export function normalizeSalaryEffectiveDate(
+  loadedEffectiveFrom?: string | null,
+  options?: { todayIso?: string; isCurrentMonthLocked?: boolean }
+): string {
+  const todayIso = options?.todayIso || getTashkentTodayIso();
+  const currentMonthFirst = getCurrentMonthFirstIso(todayIso);
+  const cleanLoadedFirst = toMonthFirstIso(loadedEffectiveFrom);
+  let candidate =
+    cleanLoadedFirst && cleanLoadedFirst >= currentMonthFirst
+      ? cleanLoadedFirst
+      : currentMonthFirst;
+  if (
+    options?.isCurrentMonthLocked &&
+    candidate.slice(0, 7) === currentMonthFirst.slice(0, 7)
+  ) {
+    candidate = getNextMonthFirstIso(todayIso);
+  }
+  return candidate;
+}
+
+export interface SalaryConfigInput {
+  salaryType: 'fixed' | 'percent' | 'fixed_plus_percent';
+  fixedAmountRaw: string;
+  salesPercentRaw: string;
+  paymentDayRaw: string | number;
+  includeOnlineOrders: boolean;
+  effectiveFrom: string;
+}
+
+export interface SalaryConfigPayload {
+  salary_type: 'fixed' | 'percent' | 'fixed_plus_percent';
+  fixed_amount: number;
+  sales_percent: number;
+  payment_day: number;
+  include_online_orders: boolean;
+  effective_from: string;
+}
+
+export function buildSalaryConfigPayload(
+  input: SalaryConfigInput,
+  todayIso: string = getTashkentTodayIso()
+): { payload?: SalaryConfigPayload; error?: string } {
+  const fixedDigits = input.fixedAmountRaw.replace(/\D/g, '');
+  const numericFixed = fixedDigits ? Number(fixedDigits) : 0;
+  const percentNormalized = input.salesPercentRaw.trim().replace(',', '.');
+  const numericPercent = percentNormalized ? Number(percentNormalized) : 0;
+  const numericPaymentDay =
+    typeof input.paymentDayRaw === 'number'
+      ? input.paymentDayRaw
+      : Number(String(input.paymentDayRaw).replace(/\D/g, ''));
+
+  if (input.salaryType === 'fixed' || input.salaryType === 'fixed_plus_percent') {
+    if (!Number.isFinite(numericFixed) || numericFixed <= 0) {
+      return { error: 'Fiks maosh summasini 0 dan katta kiriting' };
+    }
+    if (numericFixed > 1_000_000_000_000) {
+      return { error: 'Fiks maosh summasi juda katta' };
+    }
+  }
+
+  if (input.salaryType === 'percent' || input.salaryType === 'fixed_plus_percent') {
+    if (!Number.isFinite(numericPercent) || numericPercent <= 0 || numericPercent > 100) {
+      return { error: 'Savdo foizi 0 dan katta va 100 gacha bo‘lishi kerak' };
+    }
+  }
+
+  if (!Number.isInteger(numericPaymentDay) || numericPaymentDay < 1 || numericPaymentDay > 31) {
+    return { error: 'Oylik to‘lov kuni 1 dan 31 gacha butun son bo‘lishi kerak' };
+  }
+
+  const currentMonthFirst = getCurrentMonthFirstIso(todayIso);
+  const effectiveMonthFirst = toMonthFirstIso(input.effectiveFrom) || currentMonthFirst;
+  if (!/^\d{4}-\d{2}-01$/.test(effectiveMonthFirst)) {
+    return { error: 'Kuchga kirish oyini to‘g‘ri tanlang (YYYY-MM-01)' };
+  }
+  if (effectiveMonthFirst < currentMonthFirst) {
+    return {
+      error: `O‘tgan oyga (${effectiveMonthFirst}) maosh qo‘yib bo‘lmaydi. Joriy oy (${currentMonthFirst}) yoki keyingi oyni tanlang`,
+    };
+  }
+
+  return {
+    payload: {
+      salary_type: input.salaryType,
+      fixed_amount: input.salaryType === 'percent' ? 0 : Math.round(numericFixed),
+      sales_percent:
+        input.salaryType === 'fixed' ? 0 : Math.round(numericPercent * 100) / 100,
+      payment_day: numericPaymentDay,
+      include_online_orders:
+        input.salaryType === 'fixed' ? false : Boolean(input.includeOnlineOrders),
+      effective_from: effectiveMonthFirst,
+    },
+  };
+}
+
 export function formatIsoDateShortUz(iso?: string | null): string {
   if (!iso) return '—';
   const d = new Date(iso);

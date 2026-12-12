@@ -137,6 +137,7 @@ export interface Store {
   pendingSettlement: number;
   staffCount: number;
   manualIsOpen?: boolean | null;
+  isRestaurant?: boolean;
   workingHours: DaySchedule[];
   gallery: GalleryPhoto[];
 }
@@ -146,12 +147,16 @@ export interface Product {
   storeId: string;
   sku: string;
   barcode: string;
+  mxikCode?: string;
   category: string;
   categoryKey: string;
   categoryId?: number | null;
   menuCategoryId?: number | null;
   subcategory: string;
   unit: 'dona' | 'kg' | 'porsiya' | 'litr';
+  saleUnit?: 'piece' | 'kg' | 'liter';
+  quantityStep?: number;
+  minQuantity?: number;
   name: {
     uz: string;
     ru: string;
@@ -164,14 +169,24 @@ export interface Product {
   };
   price: number;
   discountPercent: number;
+  finalPrice?: number;
   stock: number;
   inStock?: boolean;
+  isAvailable?: boolean;
   isStockTracked?: boolean;
+  hasIngredients?: boolean;
+  ingredientWarehouseItemIds?: number[];
   threshold: number;
   prepTimeMinutes: number;
   isActive: boolean;
+  productType?: 'normal' | 'set';
+  availabilityMode?: 'ready' | 'preorder' | 'unavailable' | 'scheduled';
+  hasVariations?: boolean;
+  variationsCount?: number;
+  masterProductId?: number | null;
   moderationStatus?: string;
   rejectionReason?: string | null;
+  moderatedAt?: string | null;
   soldCount: number;
   images: string[];
   createdAt: number;
@@ -438,11 +453,19 @@ export type ExpenseCategory =
   | 'marketing'
   | 'packaging'
   | 'sms'
+  | 'logistics'
+  | 'equipment'
+  | 'other';
+
+export type ExpensePaymentMethod =
+  | 'cash'
+  | 'card'
+  | 'bank_transfer'
+  | 'click'
+  | 'payme'
   | 'other';
 
 export type ExpensePaymentStatus = 'paid' | 'unpaid' | 'partial';
-
-export type ExpensePaymentMethod = 'Naqd' | 'Hisob raqam' | 'Karta' | 'Click / Payme';
 
 export interface ExpensePaymentRecord {
   id: string;
@@ -470,23 +493,24 @@ export interface ExpenseItem {
   category: ExpenseCategory;
   categoryId?: string;
   categoryLabel?: string;
+  colorHex?: string;
   amount: number;
   dateLabel: string;
+  expenseDateIso: string;
   monthKey?: string;
-  paymentMethod: ExpensePaymentMethod;
+  paymentMethod: ExpensePaymentMethod | null;
   note?: string;
   voucherNumber?: string;
   status?: ExpensePaymentStatus;
   paidAmount?: number;
-  dueDateLabel?: string;
-  dueDaysLabel?: string;
   isRecurring?: boolean;
-  recurringCycleLabel?: string;
+  recurringId?: number | null;
   createdByName?: string;
+  createdById?: number | null;
   createdByRole?: string;
-  receiptFileName?: string;
-  paymentHistory?: ExpensePaymentRecord[];
-  auditTimeline?: ExpenseAuditEntry[];
+  receiptUrl?: string | null;
+  createdAtIso?: string;
+  updatedAtIso?: string | null;
 }
 
 export interface ExpenseCategoryItem {
@@ -495,6 +519,7 @@ export interface ExpenseCategoryItem {
   name: string;
   description: string;
   icon: string;
+  colorHex: string;
   tone: 'blue' | 'purple' | 'amber' | 'emerald' | 'rose' | 'teal' | 'indigo' | 'slate';
   isSystem: boolean;
   isArchived: boolean;
@@ -505,28 +530,30 @@ export interface RecurringExpense {
   storeId: string;
   title: string;
   category: ExpenseCategory;
+  categoryId: string;
   categoryLabel: string;
   amount: number;
-  isVariableAmount?: boolean;
-  cycle: 'monthly' | 'weekly' | 'yearly';
+  monthlyEquivalent: number;
+  cycle: 'daily' | 'weekly' | 'monthly' | 'yearly';
   cycleLabel: string;
+  nextDueDateIso: string;
   nextDueDateLabel: string;
+  endDateIso: string | null;
   daysRemaining: number;
+  autoCreate: boolean;
   isActive: boolean;
-  paidThisMonth: boolean;
   paymentMethod: ExpensePaymentMethod;
-  reminderLabel?: string;
-  lastPaidDateLabel?: string;
+  note?: string | null;
+  createdAtIso?: string;
 }
 
 export interface ExpenseFilterState {
-  categories: ExpenseCategory[];
+  categoryIds: string[];
   datePreset: 'all' | 'today' | 'week' | 'month' | 'prev_month' | 'custom';
   startDate: string;
   endDate: string;
   minAmount: string;
   maxAmount: string;
-  status: 'all' | ExpensePaymentStatus;
   paymentMethods: ExpensePaymentMethod[];
   recurringFilter: 'all' | 'one_time' | 'recurring';
   createdBy: string;
@@ -641,6 +668,13 @@ export interface WarehouseItem {
   quantity: number;
   minQuantity: number;
   barcode?: string;
+  sku?: string;
+  sellingPrice?: number;
+  warehouseItemId?: number;
+  linkedProductId?: number;
+  linkedProductIds?: number[];
+  costIsKnown?: boolean;
+  isActive?: boolean;
   imageUrl: string;
   lastInvoiceNumber?: string;
   lastSupplierId?: string;
@@ -656,6 +690,16 @@ export interface Supplier {
   name: string;
   phone: string;
   company?: string;
+  contactPerson?: string;
+  address?: string;
+  note?: string;
+  isActive?: boolean;
+  totalSuppliedAmount?: number;
+  totalPaidAmount?: number | null;
+  recordedInvoicePaidAmount?: number;
+  invoiceDebtAmount?: number;
+  debtReconciliationDifference?: number;
+  reconciliationRequired?: boolean;
   debtAmount: number;
   lastDeliveryLabel?: string;
 }
@@ -666,6 +710,7 @@ export interface WarehouseIntake {
   invoiceNumber: string;
   supplierId: string;
   supplierName: string;
+  supplierPhone?: string | null;
   warehouseItemId: string;
   itemName: string;
   unit: WarehouseUnit;
@@ -674,8 +719,26 @@ export interface WarehouseIntake {
   totalAmount: number;
   paidAmount: number;
   debtAmount: number;
+  paymentStatus: 'paid' | 'partially_paid' | 'unpaid' | string;
+  paymentMethod?: string | null;
+  receivedBy?: string | null;
+  note?: string | null;
+  reconciliationRequired?: boolean;
+  recordedInvoicePaidAmount?: number;
+  receivedAtIso?: string;
   dateLabel: string;
   createdAt: number;
+}
+
+export interface WarehouseOverviewSummary {
+  totalStockValue: number;
+  totalInvoicesAmount: number;
+  totalPaidToSuppliers: number | null;
+  recordedInvoicePaidAmount?: number;
+  totalSupplierDebt: number;
+  lowStockItemsCount: number;
+  reconciliationRequired?: boolean;
+  currency: string;
 }
 
 export interface OwnerDocument {

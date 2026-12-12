@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import {
+  buildProfitLossDateRange,
   extractLocalizedText,
   normalizeExpenseObligations,
   normalizeMasterProducts,
@@ -9,9 +10,13 @@ import {
   normalizeWarehouseInsights,
 } from './reportNormalizers';
 
-test('extractLocalizedText resolves uz > ru > en and plain string', () => {
+test('extractLocalizedText resolves uz > ru > en, JSON-encoded strings, and plain strings', () => {
   assert.equal(extractLocalizedText('Non'), 'Non');
   assert.equal(extractLocalizedText({ ru: 'Хлеб', uz: 'Issiq non' }), 'Issiq non');
+  assert.equal(
+    extractLocalizedText('{"en": "Carbonated Soft Drinks", "ru": "Газированные напитки", "uz": "Gazlangan ichimliklar"}'),
+    'Gazlangan ichimliklar'
+  );
   assert.equal(extractLocalizedText({ en: 'Bread' }), 'Bread');
   assert.equal(extractLocalizedText(null, 'Noma’lum'), 'Noma’lum');
 });
@@ -112,3 +117,130 @@ test('normalizeWarehouseInsights derives stock value and days remaining', () => 
   assert.equal(res.linkedProducts.length, 1);
   assert.equal(res.linkedProducts[0].name, 'Patir non');
 });
+
+test('buildProfitLossDateRange resolves exact YYYY-MM-DD bounds for month, leap year, and full year', () => {
+  assert.deepEqual(buildProfitLossDateRange(2026, 12), {
+    from: '2026-12-01',
+    to: '2026-12-31',
+  });
+  assert.deepEqual(buildProfitLossDateRange(2024, 2), {
+    from: '2024-02-01',
+    to: '2024-02-29',
+  });
+  assert.deepEqual(buildProfitLossDateRange(2026, 'all'), {
+    from: '2026-01-01',
+    to: '2026-12-31',
+  });
+
+  const normalized = normalizeProfitLossLines({
+    items: [
+      {
+        id: 7,
+        title: 'Sut 1L',
+        category: 'POS',
+        ref: 'CHK-102',
+        amount: 14000,
+        cogs: 10000,
+        date: '2026-12-12',
+      },
+    ],
+  });
+  assert.equal(normalized.items[0].source, 'POS');
+  assert.equal(normalized.items[0].reference, 'CHK-102');
+  assert.equal(normalized.items[0].revenue, 14000);
+  assert.equal(normalized.items[0].cost, 10000);
+  assert.equal(normalized.items[0].profit, 4000);
+});
+
+test('normalizeExpenseObligations handles §20 payroll and recurring dictionary items', () => {
+  const res = normalizeExpenseObligations({
+    month: '2026-12',
+    today: '2026-12-12',
+    items: [
+      {
+        key: 'payroll:7',
+        kind: 'payroll',
+        staff_id: 7,
+        title: 'Aziz Karimov',
+        amount: 3_000_000,
+        paid_amount: 1_000_000,
+        remaining_amount: 2_000_000,
+        due_date: '2026-12-10',
+        status: 'overdue',
+        monthly_amount: 3_000_000,
+        frequency: 'monthly',
+        is_active: true,
+        fixed_part: 3_000_000,
+        bonus_part: 0,
+      },
+      {
+        key: 'recurring:4',
+        kind: 'recurring',
+        id: 4,
+        title: 'Do‘kon ijarasi',
+        category: { uz: 'Ijara', ru: 'Аренда', en: 'Rent' },
+        amount: 2_500_000,
+        paid_amount: 0,
+        remaining_amount: 0,
+        due_date: '2027-01-01',
+        status: 'upcoming',
+        monthly_amount: 2_500_000,
+        frequency: 'monthly',
+        is_active: true,
+        auto_create: true,
+      },
+      {
+        key: 'recurring:9',
+        kind: 'recurring',
+        id: 9,
+        title: 'Nofaol shablon',
+        category: { uz: 'Marketing' },
+        amount: 500_000,
+        paid_amount: 0,
+        remaining_amount: 0,
+        due_date: '2026-12-20',
+        status: 'inactive',
+        monthly_amount: 500_000,
+        frequency: 'monthly',
+        is_active: false,
+        auto_create: false,
+      },
+    ],
+    summary: {
+      planned_total: 5_500_000,
+      payroll_planned: 3_000_000,
+      payroll_paid: 1_000_000,
+      payroll_remaining: 2_000_000,
+      recurring_monthly_total: 2_500_000,
+      recurring_paid: 2_500_000,
+      paid_total: 3_500_000,
+      active_count: 2,
+      open_count: 2,
+      open_total: 2_000_000,
+      overdue_count: 1,
+      overdue_total: 2_000_000,
+      soon_count: 1,
+      soon_total: 2_000_000,
+      not_configured_count: 0,
+      payroll_visible: true,
+      currency: 'UZS',
+    },
+  });
+
+  assert.equal(res.month, '2026-12');
+  assert.equal(res.today, '2026-12-12');
+  assert.equal(res.items[0].kind, 'payroll');
+  assert.equal(res.items[0].recurringId, null);
+  assert.equal(res.items[0].fixedPart, 3_000_000);
+  assert.equal(res.items[1].kind, 'recurring');
+  assert.equal(res.items[1].recurringId, 4);
+  assert.equal(res.items[1].categoryName, 'Ijara');
+  assert.equal(res.items[1].status, 'pending');
+  assert.equal(res.items[2].status, 'inactive');
+  assert.equal(res.summary.plannedTotal, 5_500_000);
+  assert.equal(res.summary.openTotal, 2_000_000);
+  assert.equal(res.summary.soonCount, 1);
+  assert.equal(res.summary.payrollVisible, true);
+});
+
+

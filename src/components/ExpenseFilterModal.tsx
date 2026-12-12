@@ -1,12 +1,13 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { DEFAULT_EXPENSE_FILTERS, useApp } from '../context/AppContext';
+import { ExpenseFilterState, ExpensePaymentMethod } from '../types';
 import {
-  ExpenseCategory,
-  ExpenseFilterState,
-  ExpensePaymentMethod,
-  ExpensePaymentStatus,
-} from '../types';
-import { filterAndSortExpenses, PAYMENT_METHODS } from '../utils/expenseMeta';
+  filterAndSortExpenses,
+  formatMonthLabelUz,
+  getTashkentMonthKey,
+  PAYMENT_METHODS,
+  shiftMonthKey,
+} from '../utils/expenseMeta';
 
 export const ExpenseFilterModal: React.FC = () => {
   const {
@@ -34,8 +35,12 @@ export const ExpenseFilterModal: React.FC = () => {
     [expenseCategories]
   );
 
+  const currentMonthKey = getTashkentMonthKey();
+  const prevMonthKey = shiftMonthKey(currentMonthKey, -1);
+
   const staffActors = useMemo(() => {
-    const names = new Set<string>([ownerProfile.shortName]);
+    const names = new Set<string>();
+    if (ownerProfile.shortName) names.add(ownerProfile.shortName);
     staffMembers
       .filter((s) => s.storeId === selectedStoreId)
       .forEach((s) => names.add(s.fullName));
@@ -52,12 +57,12 @@ export const ExpenseFilterModal: React.FC = () => {
 
   if (!expenseFilterOpen) return null;
 
-  const toggleCategory = (key: ExpenseCategory) => {
+  const toggleCategory = (catId: string) => {
     setDraft((prev) => ({
       ...prev,
-      categories: prev.categories.includes(key)
-        ? prev.categories.filter((k) => k !== key)
-        : [...prev.categories, key],
+      categoryIds: prev.categoryIds.includes(catId)
+        ? prev.categoryIds.filter((k) => k !== catId)
+        : [...prev.categoryIds, catId],
     }));
   };
 
@@ -101,7 +106,7 @@ export const ExpenseFilterModal: React.FC = () => {
               Xarajatlarni filtrlash
             </h3>
             <p className="text-xs text-outline">
-              Toifa, summa oralig‘i, to‘lov holati va mas’ul xodim bo‘yicha saralash
+              Kategoriya, sana, to‘lov usuli va summa bo‘yicha saralash
             </p>
           </div>
           <div className="flex items-center gap-2">
@@ -126,15 +131,13 @@ export const ExpenseFilterModal: React.FC = () => {
         <div className="flex-1 overflow-y-auto px-5 py-4 space-y-5">
           {/* 1. Categories */}
           <section className="space-y-2">
-            <h4 className="text-xs font-bold uppercase tracking-wider text-outline">
-              1. Kategoriyalar
-            </h4>
+            <h4 className="text-xs font-semibold text-outline">1. Kategoriyalar</h4>
             <div className="flex flex-wrap gap-1.5">
               <button
                 type="button"
-                onClick={() => setDraft((prev) => ({ ...prev, categories: [] }))}
+                onClick={() => setDraft((prev) => ({ ...prev, categoryIds: [] }))}
                 className={`px-3 py-1.5 rounded-xl text-xs font-semibold cursor-pointer ${
-                  draft.categories.length === 0
+                  draft.categoryIds.length === 0
                     ? 'bg-primary text-on-primary'
                     : 'bg-surface-container-low dark:bg-slate-800 text-on-surface-variant dark:text-slate-300'
                 }`}
@@ -142,12 +145,12 @@ export const ExpenseFilterModal: React.FC = () => {
                 Barchasi
               </button>
               {activeCategories.map((c) => {
-                const selected = draft.categories.includes(c.key);
+                const selected = draft.categoryIds.includes(c.id);
                 return (
                   <button
                     key={c.id}
                     type="button"
-                    onClick={() => toggleCategory(c.key)}
+                    onClick={() => toggleCategory(c.id)}
                     className={`px-3 py-1.5 rounded-xl text-xs font-semibold flex items-center gap-1.5 cursor-pointer ${
                       selected
                         ? 'bg-primary text-on-primary'
@@ -164,16 +167,14 @@ export const ExpenseFilterModal: React.FC = () => {
 
           {/* 2. Date Range */}
           <section className="space-y-2">
-            <h4 className="text-xs font-bold uppercase tracking-wider text-outline">
-              2. Sana oralig‘i
-            </h4>
+            <h4 className="text-xs font-semibold text-outline">2. Sana oralig‘i</h4>
             <div className="flex flex-wrap gap-1.5">
               {[
-                { id: 'all' as const, label: 'Barcha sanalar' },
+                { id: 'all' as const, label: 'Tanlangan oy' },
                 { id: 'today' as const, label: 'Bugun' },
                 { id: 'week' as const, label: 'Oxirgi 7 kun' },
-                { id: 'month' as const, label: 'Shu oy (Fevral)' },
-                { id: 'prev_month' as const, label: 'O‘tgan oy (Yanvar)' },
+                { id: 'month' as const, label: `Shu oy (${formatMonthLabelUz(currentMonthKey)})` },
+                { id: 'prev_month' as const, label: `O‘tgan oy (${formatMonthLabelUz(prevMonthKey)})` },
                 { id: 'custom' as const, label: 'Maxsus oraliq' },
               ].map((d) => (
                 <button
@@ -196,13 +197,13 @@ export const ExpenseFilterModal: React.FC = () => {
                   type="date"
                   value={draft.startDate}
                   onChange={(e) => setDraft((prev) => ({ ...prev, startDate: e.target.value }))}
-                  className="h-10 px-3 rounded-xl bg-surface-container-low dark:bg-slate-800 text-xs outline-none"
+                  className="h-10 px-3 rounded-xl bg-surface-container-low dark:bg-slate-800 text-xs outline-none tabular-nums"
                 />
                 <input
                   type="date"
                   value={draft.endDate}
                   onChange={(e) => setDraft((prev) => ({ ...prev, endDate: e.target.value }))}
-                  className="h-10 px-3 rounded-xl bg-surface-container-low dark:bg-slate-800 text-xs outline-none"
+                  className="h-10 px-3 rounded-xl bg-surface-container-low dark:bg-slate-800 text-xs outline-none tabular-nums"
                 />
               </div>
             )}
@@ -210,9 +211,7 @@ export const ExpenseFilterModal: React.FC = () => {
 
           {/* 3. Amount Range */}
           <section className="space-y-2">
-            <h4 className="text-xs font-bold uppercase tracking-wider text-outline">
-              3. Summa oralig‘i (so‘m)
-            </h4>
+            <h4 className="text-xs font-semibold text-outline">3. Summa oralig‘i (so‘m)</h4>
             <div className="grid grid-cols-2 gap-2">
               <input
                 type="number"
@@ -252,42 +251,10 @@ export const ExpenseFilterModal: React.FC = () => {
             </div>
           </section>
 
-          {/* 4. Payment Status */}
+          {/* 4. Payment Methods (all 6 server enums) */}
           <section className="space-y-2">
-            <h4 className="text-xs font-bold uppercase tracking-wider text-outline">
-              4. To‘lov holati
-            </h4>
-            <div className="grid grid-cols-4 gap-1.5">
-              {(
-                [
-                  { id: 'all', label: 'Barchasi' },
-                  { id: 'paid', label: 'To‘langan' },
-                  { id: 'unpaid', label: 'To‘lanmagan' },
-                  { id: 'partial', label: 'Qisman' },
-                ] as { id: 'all' | ExpensePaymentStatus; label: string }[]
-              ).map((s) => (
-                <button
-                  key={s.id}
-                  type="button"
-                  onClick={() => setDraft((prev) => ({ ...prev, status: s.id }))}
-                  className={`py-2 px-2 rounded-xl text-xs font-semibold cursor-pointer ${
-                    draft.status === s.id
-                      ? 'bg-primary text-on-primary'
-                      : 'bg-surface-container-low dark:bg-slate-800 text-on-surface-variant dark:text-slate-300'
-                  }`}
-                >
-                  {s.label}
-                </button>
-              ))}
-            </div>
-          </section>
-
-          {/* 5. Payment Methods */}
-          <section className="space-y-2">
-            <h4 className="text-xs font-bold uppercase tracking-wider text-outline">
-              5. To‘lov usuli
-            </h4>
-            <div className="grid grid-cols-2 gap-2">
+            <h4 className="text-xs font-semibold text-outline">4. To‘lov usuli</h4>
+            <div className="grid grid-cols-2 sm:grid-cols-3 gap-2">
               {PAYMENT_METHODS.map((pm) => {
                 const checked = draft.paymentMethods.includes(pm.id);
                 return (
@@ -301,11 +268,11 @@ export const ExpenseFilterModal: React.FC = () => {
                         : 'bg-surface-container-low dark:bg-slate-800 border-transparent'
                     }`}
                   >
-                    <span className="flex items-center gap-2">
-                      <span className="material-symbols-outlined text-[17px]">{pm.icon}</span>
-                      {pm.label}
+                    <span className="flex items-center gap-1.5 truncate">
+                      <span className="material-symbols-outlined text-[16px] shrink-0">{pm.icon}</span>
+                      <span className="truncate">{pm.label}</span>
                     </span>
-                    <span className="material-symbols-outlined text-[17px]">
+                    <span className="material-symbols-outlined text-[16px] shrink-0">
                       {checked ? 'check_box' : 'check_box_outline_blank'}
                     </span>
                   </button>
@@ -314,17 +281,15 @@ export const ExpenseFilterModal: React.FC = () => {
             </div>
           </section>
 
-          {/* 6. Recurring Filter & 7. Responsible Staff */}
+          {/* 5. Recurring Filter & 6. Responsible Staff */}
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
             <section className="space-y-2">
-              <h4 className="text-xs font-bold uppercase tracking-wider text-outline">
-                6. Xarajat turi
-              </h4>
+              <h4 className="text-xs font-semibold text-outline">5. Xarajat turi</h4>
               <div className="grid grid-cols-3 gap-1 p-1 rounded-xl bg-surface-container-low dark:bg-slate-800">
                 {[
                   { id: 'all' as const, label: 'Barchasi' },
                   { id: 'one_time' as const, label: 'Bir martalik' },
-                  { id: 'recurring' as const, label: 'Doimiy' },
+                  { id: 'recurring' as const, label: 'Takroriy' },
                 ].map((r) => (
                   <button
                     key={r.id}
@@ -343,9 +308,7 @@ export const ExpenseFilterModal: React.FC = () => {
             </section>
 
             <section className="space-y-2">
-              <h4 className="text-xs font-bold uppercase tracking-wider text-outline">
-                7. Mas’ul xodim
-              </h4>
+              <h4 className="text-xs font-semibold text-outline">6. Mas’ul xodim</h4>
               <select
                 value={draft.createdBy}
                 onChange={(e) => setDraft((prev) => ({ ...prev, createdBy: e.target.value }))}
@@ -360,11 +323,9 @@ export const ExpenseFilterModal: React.FC = () => {
             </section>
           </div>
 
-          {/* 8. Sort Order */}
+          {/* 7. Sort Order */}
           <section className="space-y-2">
-            <h4 className="text-xs font-bold uppercase tracking-wider text-outline">
-              8. Saralash tartibi
-            </h4>
+            <h4 className="text-xs font-semibold text-outline">7. Saralash tartibi</h4>
             <div className="grid grid-cols-2 gap-1.5">
               {[
                 { id: 'newest' as const, label: 'Eng yangilari' },
@@ -396,7 +357,7 @@ export const ExpenseFilterModal: React.FC = () => {
             onClick={handleReset}
             className="h-11 px-4 rounded-xl bg-surface-container dark:bg-slate-800 text-xs font-bold cursor-pointer"
           >
-            Bekor qilish
+            Tozalash
           </button>
           <button
             type="button"
@@ -404,7 +365,7 @@ export const ExpenseFilterModal: React.FC = () => {
             className="flex-1 h-11 rounded-xl bg-primary text-on-primary text-xs font-bold flex items-center justify-center gap-1.5 cursor-pointer tabular-nums shadow-sm"
           >
             <span className="material-symbols-outlined text-[17px]">check</span>
-            Filtrlarni qo‘llash ({matchingCount} ta natija)
+            Filtrlarni qo‘llash ({matchingCount} ta yozuv)
           </button>
         </div>
       </div>

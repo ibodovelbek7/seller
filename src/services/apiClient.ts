@@ -214,6 +214,15 @@ function extractErrorPayload(status: number, parsed: unknown): ApiClientError {
         d
       );
     }
+    // 3) Commerce short validation / HTTPException format: { success: false, error: "invalid_price", status_code: 422 }
+    if (typeof obj.error === 'string' && obj.error.trim()) {
+      const code = obj.error.trim();
+      const msg =
+        typeof obj.message === 'string' && obj.message.trim()
+          ? obj.message.trim()
+          : code;
+      return new ApiClientError(status, code, msg);
+    }
     if (typeof obj.message === 'string') {
       return new ApiClientError(
         status,
@@ -608,12 +617,80 @@ const ERROR_CODE_LABELS: Record<string, string> = {
   too_many_requests: 'Juda ko‘p urinish. Biroz kutib qayta urinib ko‘ring',
   permission_denied: 'Bu amalni bajarish uchun ruxsatingiz yetarli emas',
   forbidden: 'Bu amalni bajarish uchun ruxsatingiz yetarli emas',
+  INSUFFICIENT_PERMISSIONS: 'Bu amalni bajarish uchun ruxsatingiz yetarli emas (payroll.configure talab qilinadi)',
+  SALARY_RETROACTIVE_CHANGE: 'O‘tgan sanaga maosh stavkasini o‘zgartirib bo‘lmaydi. Bugungi yoki kelajakdagi sanani tanlang',
+  PAYROLL_PERIOD_LOCKED: 'Bu oy uchun maosh to‘lov davri allaqachon boshlangan. Kuchga kirish sanasini keyingi oyning 1-kuniga qo‘ying',
+  CANNOT_EDIT_SELF: 'Xodim o‘zining maoshi yoki ruxsatlarini o‘zgartira olmaydi',
+  STAFF_NOT_FOUND: 'Xodim ushbu filialda topilmadi',
+  ROLE_NOT_FOUND: 'Tanlangan rol topilmadi',
+  ROLE_IN_USE: 'Bu rol xodimlarga biriktirilgani uchun o‘chirib bo‘lmaydi',
+  SALARY_NOT_CONFIGURED: 'Avval xodimning maosh stavkasini sozlang',
+  PAYROLL_PAYMENT_EXCEEDS_BALANCE: 'To‘lov summasi qolgan qarzdorlikdan oshib ketdi',
+  FUTURE_PAYROLL_PAYMENT: 'Kelajakdagi oy uchun oldindan maosh to‘lab bo‘lmaydi',
+  PAYROLL_ATTRIBUTION_INCOMPLETE: 'Savdolar to‘liq xodimlarga biriktirilmaganligi sababli to‘lov bloklandi',
+  PAYROLL_IDEMPOTENCY_CONFLICT: 'Bu to‘lov so‘rovi allaqachon boshqa parametrlar bilan yuborilgan',
+  UNKNOWN_PERMISSION: 'Noma’lum ruxsat kaliti ko‘rsatildi',
+  store_not_found: 'Do‘kon topilmadi',
+  product_not_found: 'Mahsulot topilmadi',
+  variation_not_found: 'Mahsulot variatsiyasi topilmadi',
+  category_not_found: 'Kategoriya topilmadi',
+  menu_category_not_found: 'Menyu bo‘limi topilmadi',
+  master_product_not_found: 'Master katalogda bu mahsulot topilmadi',
+  master_product_not_found_with_barcode: 'Ushbu shtrix-kod bo‘yicha master mahsulot topilmadi',
+  not_authorized_to_add_products_to_this_store: 'Bu do‘konga mahsulot qo‘shish huquqingiz yo‘q',
+  not_authorized_to_access_products_of_this_store: 'Bu do‘kon mahsulotlarini ko‘rish huquqingiz yo‘q',
+  not_authorized_to_update_this_product: 'Bu mahsulotni tahrirlash huquqingiz yo‘q',
+  you_do_not_own_this_product: 'Bu mahsulot sizning do‘koningizga tegishli emas',
+  you_do_not_own_this_group: 'Bu tanlov guruhi sizga tegishli emas',
+  you_do_not_own_this_option: 'Bu tanlov varianti sizga tegishli emas',
+  not_your_product: 'Bu mahsulot sizning do‘koningizga tegishli emas',
+  store_not_verified_by_admin: 'Do‘kon hali admin tomonidan tasdiqlanmagan',
+  maximum_10_product_images: 'Mahsulotga ko‘pi bilan 10 ta rasm yuklash mumkin',
+  invalid_json_for_name_description_ingredients_attributes_or_variations:
+    'Mahsulot ma’lumotlari (nom, tavsif, atribut yoki variatsiya) formati noto‘g‘ri',
+  invalid_json_for_image_urls: 'Saqlanadigan rasmlar ro‘yxati formati noto‘g‘ri',
+  image_urls_must_be_a_list_of_strings: 'Saqlanadigan rasmlar ro‘yxati matnlar massivi bo‘lishi kerak',
+  invalid_sale_unit: 'Sotuv birligi faqat dona (piece), kg yoki litr (liter) bo‘lishi mumkin',
+  invalid_product_commission_override_type: 'Komissiya turi noto‘g‘ri (inherit, percent yoki fixed)',
+  product_commission_override_value_required: 'Komissiya qiymatini kiriting',
+  invalid_product_commission_override_value: 'Komissiya qiymati noto‘g‘ri (foiz 0–100 oralig‘ida)',
+  invalid_price: 'Mahsulot narxi noto‘g‘ri kiritilgan',
+  product_price_must_be_positive: 'Mahsulot narxi 0 dan katta bo‘lishi kerak',
+  duplicate_master_products_in_request: 'So‘rovda bir xil master mahsulot takrorlangan',
+  store_id_mismatch: 'Do‘kon ID lari mos kelmadi',
+  only_csv_files_are_allowed: 'Faqat .csv formatidagi fayl yuklash mumkin',
+  product_cannot_recommend_itself: 'Mahsulot o‘zini o‘ziga tavsiya qila olmaydi',
+  recommended_product_not_found_in_same_store: 'Tavsiya mahsuloti shu do‘kon ichida topilmadi',
+  recommendation_already_exists: 'Bu tavsiya allaqachon qo‘shilgan',
+  selection_group_not_found: 'Kombo tanlov guruhi topilmadi',
+  selection_option_not_found: 'Kombo tanlov varianti topilmadi',
+  WAREHOUSE_PRODUCT_NAME_EXISTS: 'Bu nomdagi mahsulot omborda allaqachon mavjud',
+  WAREHOUSE_STORE_NOT_VERIFIED: 'Do‘kon hali admin tomonidan tasdiqlanmagan',
+  WAREHOUSE_CATEGORY_NOT_FOUND: 'Tanlangan kategoriya topilmadi',
+  WAREHOUSE_UNIT_CHANGE_WITH_STOCK: 'Omborda qoldiq bor paytda o‘lchov birligini o‘zgartirib bo‘lmaydi',
+  WAREHOUSE_STOCK_NOT_ZERO: 'O‘chirish uchun ombor qoldig‘i 0 bo‘lishi kerak',
+  WAREHOUSE_DIRECT_MAPPING_REQUIRED:
+    'Bu mahsulot ombor bilan 1:1 bog‘lanmagan. Qoldiqni Ombor bo‘limi yoki stop-list orqali boshqaring',
+  WAREHOUSE_PRODUCT_NOT_FOUND: 'Ombor mahsuloti topilmadi',
+  WAREHOUSE_INVALID_REQUEST: 'Ombor mahsuloti ma’lumotlari noto‘g‘ri',
+  EXPENSE_NOT_FOUND: 'Xarajat topilmadi',
+  EXPENSE_CATEGORY_NOT_FOUND: 'Xarajat kategoriyasi topilmadi',
+  EXPENSE_CATEGORY_PROTECTED: 'Asosiy tizim kategoriyasini o‘chirib bo‘lmaydi',
+  EXPENSE_CATEGORY_IN_USE: 'Bu kategoriyaga xarajat yoki takroriy reja bog‘langan, avval ularni ko‘chiring',
+  RECURRING_EXPENSE_NOT_FOUND: 'Takroriy xarajat shabloni topilmadi',
+  RECURRING_PAYROLL_NOT_ALLOWED: 'Ish haqi takroriy xarajat bo‘la olmaydi: xodim oyligi Xodimlar bo‘limida to‘lanadi',
+  INVALID_EXPENSE_REQUEST: 'Xarajat so‘rovi noto‘g‘ri',
+  PAYROLL_EXPENSE_LOCKED: 'Bu xarajat oylik to‘lovidan yaratilgan. Uni faqat Xodimlar → Payroll bo‘limidan boshqarish mumkin',
 };
 
 export function getReadableErrorMessage(err: unknown, fallback = 'Xatolik yuz berdi'): string {
   if (err instanceof ApiClientError) {
     const mapped = ERROR_CODE_LABELS[err.code] || ERROR_CODE_LABELS[err.message];
     if (mapped) return mapped;
+    if (/^invalid_/i.test(err.code)) {
+      const field = err.code.replace(/^invalid_/i, '').replace(/_/g, ' ');
+      return `Maydon qiymati noto‘g‘ri: ${field}`;
+    }
     return err.message || fallback;
   }
   if (err && typeof err === 'object' && 'message' in err && typeof (err as { message: unknown }).message === 'string') {

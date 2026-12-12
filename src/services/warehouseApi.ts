@@ -1,4 +1,6 @@
 import { apiDirect, apiEnvelope, generateIdempotencyKey } from './apiClient';
+import type { LocalizedTextDto, WarehouseItemLink, WarehouseUnit } from './productsApi';
+import { extractWarehouseItemsPage } from '../utils/warehouseHelpers';
 
 export interface WarehouseSupplierRefDto {
   id: number;
@@ -102,12 +104,118 @@ export interface SupplierDto {
 export interface LegacyWarehouseItemDto {
   id: number;
   store_id?: number;
-  name: string;
+  name: string | LocalizedTextDto;
   unit?: string;
+  image_url?: string | null;
+  barcode?: string | null;
+  sku?: string | null;
   current_quantity: number;
-  min_stock?: number;
-  average_cost?: number;
+  stock_qty?: number | null;
+  min_stock?: number | null;
+  min_stock_alert?: number | null;
+  average_cost?: number | null;
+  cost_is_known?: boolean | null;
+  is_active?: boolean;
+  product_id?: number | null;
+  product_ids?: number[];
+  linked_products?: Array<{ id?: number; product_id?: number; name?: string | LocalizedTextDto }>;
+  selling_price?: number | null;
+  updated_at?: string | null;
+  created_at?: string | null;
   [key: string]: unknown;
+}
+
+export interface WarehouseItemsPageDto {
+  items: LegacyWarehouseItemDto[];
+  max_page: number;
+  current_page: number;
+  next_page: number | null;
+  prev_page: number | null;
+  total: number;
+}
+
+export interface WarehouseItemsQueryParams {
+  name?: string;
+  unit?: string;
+  is_active?: boolean;
+  sort_quantity?: 'asc' | 'desc' | string;
+  current_page?: number;
+  limit?: number;
+}
+
+export interface ProductWithoutIngredientsDto {
+  product_id: number;
+  name: string;
+  image_url: string | null;
+  price: number;
+  sale_unit: string;
+  barcode: string | null;
+  sku: string | null;
+  category_id: number | null;
+  is_active: boolean;
+  moderation_status: string;
+  suggested_item: {
+    name: string;
+    unit: WarehouseUnit | string;
+    image_url: string | null;
+    barcode: string | null;
+    existing_match: {
+      id: number;
+      name: string;
+      unit: string;
+      current_quantity: number;
+      image_url: string | null;
+    } | null;
+  };
+}
+
+export interface ProductsWithoutIngredientsResponseDto {
+  items: ProductWithoutIngredientsDto[];
+  pagination: {
+    current_page: number;
+    total_pages: number;
+    total_items: number;
+    limit: number;
+    has_next: boolean;
+  };
+}
+
+export interface AutoWarehouseItemOverridePayload {
+  product_id: number;
+  name?: string;
+  image_url?: string;
+  quantity?: number;
+  price?: number | null;
+  unit?: WarehouseUnit;
+  min_stock?: number;
+  existing_item_id?: number | null;
+}
+
+export interface AutoCreateWarehouseItemsPayload {
+  product_ids?: number[];
+  all?: boolean;
+  defaults?: {
+    quantity?: number;
+    price?: number | null;
+    unit?: WarehouseUnit | null;
+    min_stock?: number;
+  };
+  overrides?: AutoWarehouseItemOverridePayload[];
+}
+
+export interface AutoCreateWarehouseItemsResultDto {
+  processed: number;
+  created_count: number;
+  linked_count: number;
+  skipped_count: number;
+  failed_count: number;
+  remaining: number;
+  results: Array<{
+    product_id: number;
+    status: 'created' | 'linked' | 'skipped' | 'failed';
+    warehouse_item: WarehouseItemLink | null;
+    error: { code: string; message: string } | null;
+  }>;
 }
 
 export const warehouseApi = {
@@ -299,13 +407,77 @@ export const warehouseApi = {
     });
   },
 
-  getLegacyWarehouseItems(storeId: number): Promise<LegacyWarehouseItemDto[]> {
-    return apiDirect<LegacyWarehouseItemDto[]>('/api/v1/commerce/seller/warehouse-items', {
-      query: { store_id: storeId },
+  async getWarehouseItemsPage(
+    storeId: number | string,
+    params?: WarehouseItemsQueryParams
+  ): Promise<WarehouseItemsPageDto> {
+    const raw = await apiDirect<unknown>('/api/v1/commerce/seller/warehouse-items', {
+      query: {
+        store_id: storeId,
+        ...params,
+      },
     });
+    return extractWarehouseItemsPage(raw);
+  },
+
+  async getLegacyWarehouseItems(
+    storeId: number | string,
+    params?: Omit<WarehouseItemsQueryParams, 'current_page'>
+  ): Promise<LegacyWarehouseItemDto[]> {
+    const limit = params?.limit ?? 200;
+    const collected: LegacyWarehouseItemDto[] = [];
+    let currentPage = 1;
+    const maxLoopPages = 10;
+
+    for (let i = 0; i < maxLoopPages; i += 1) {
+      const page = await this.getWarehouseItemsPage(storeId, {
+        ...params,
+        current_page: currentPage,
+        limit,
+      });
+      if (page.items.length > 0) {
+        collected.push(...page.items);
+      }
+      if (!page.next_page || page.next_page <= currentPage || page.items.length === 0) {
+        break;
+      }
+      currentPage = page.next_page;
+    }
+
+    return collected;
   },
 
   getItemInsights(storeId: number | string, itemId: number | string): Promise<Record<string, unknown>> {
     return apiEnvelope(`/api/v1/stores/${storeId}/warehouse/items/${itemId}/insights`);
+  },
+
+  getProductsWithoutIngredients(
+    storeId: number | string,
+    params?: {
+      search?: string;
+      include_inactive?: boolean;
+      page?: number;
+      limit?: number;
+    }
+  ): Promise<ProductsWithoutIngredientsResponseDto> {
+    return apiEnvelope<ProductsWithoutIngredientsResponseDto>(
+      `/api/v1/stores/${storeId}/warehouse/products-without-ingredients`,
+      { query: params }
+    );
+  },
+
+  autoCreateItems(
+    storeId: number | string,
+    payload: AutoCreateWarehouseItemsPayload,
+    idempotencyKey = generateIdempotencyKey()
+  ): Promise<AutoCreateWarehouseItemsResultDto> {
+    return apiEnvelope<AutoCreateWarehouseItemsResultDto>(
+      `/api/v1/stores/${storeId}/warehouse/auto-items`,
+      {
+        method: 'POST',
+        idempotencyKey,
+        body: payload,
+      }
+    );
   },
 };

@@ -1,11 +1,9 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { AppShell } from '../components/AppShell';
 import { SafeImage } from '../components/SafeImage';
 import { useApp } from '../context/AppContext';
+import { warehouseApi } from '../services/warehouseApi';
 import { WarehouseUnit } from '../types';
-
-const DEFAULT_WAREHOUSE_IMAGE =
-  'https://lh3.googleusercontent.com/aida-public/AB6AXuDDrbbmWaULcbzbF7SCo9Hr6Hz_lEJ0Mw4GKXK0iHY_vkCjTG3bGcY1wyosxa8p2ofiYh7H5zPOWOA1klN1y3SuOHycxezUAxS5T0PSK1RNlLz-GmxaTHAOF-r-vi8YdgEHjPFBoTs6cql3RgjFL1wfyrgQ_xCRz7G7FezzCisHYoWmiTvq7ESZYaK1nKfX8faMn_93hIelUsaHv47rP32Lc-Ph5d5JTHifryYaMnw';
 
 const UNITS: WarehouseUnit[] = ['Dona', 'Kg', 'Litr', 'Blok'];
 
@@ -27,19 +25,70 @@ export const WarehouseProductScreen: React.FC = () => {
     : null;
   const isEditing = Boolean(existingItem);
 
-  const [imageUrl, setImageUrl] = useState<string>(
-    existingItem?.imageUrl ?? DEFAULT_WAREHOUSE_IMAGE
-  );
+  const [imageUrl, setImageUrl] = useState<string>(existingItem?.imageUrl ?? '');
   const [name, setName] = useState<string>(existingItem?.name ?? '');
   const [unit, setUnit] = useState<WarehouseUnit>(existingItem?.unit ?? 'Dona');
   const [quantity, setQuantity] = useState<number>(existingItem?.quantity ?? 0);
-  const [minQuantity, setMinQuantity] = useState<number>(
-    existingItem?.minQuantity ?? 20
+  const [minQuantity, setMinQuantity] = useState<number>(existingItem?.minQuantity ?? 20);
+  const [costPrice, setCostPrice] = useState<string>(
+    existingItem?.lastUnitPrice !== undefined ? String(existingItem.lastUnitPrice) : ''
+  );
+  const [sellingPrice, setSellingPrice] = useState<string>(
+    existingItem?.sellingPrice !== undefined
+      ? String(existingItem.sellingPrice)
+      : existingItem?.lastUnitPrice !== undefined
+      ? String(existingItem.lastUnitPrice)
+      : ''
   );
   const [barcode, setBarcode] = useState<string>(existingItem?.barcode ?? '');
+  const [sku, setSku] = useState<string>(existingItem?.sku ?? '');
+  const [saving, setSaving] = useState(false);
   const [deleteConfirmOpen, setDeleteConfirmOpen] = useState(false);
+  const [directMappingWarning, setDirectMappingWarning] = useState(false);
 
   const unitLower = unit.toLowerCase();
+
+  useEffect(() => {
+    if (!existingItem || !selectedStoreId) {
+      setDirectMappingWarning(false);
+      return;
+    }
+    if (existingItem.linkedProductId) {
+      setDirectMappingWarning(false);
+      return;
+    }
+    if (existingItem.linkedProductIds && existingItem.linkedProductIds.length > 1) {
+      setDirectMappingWarning(true);
+      return;
+    }
+    let cancelled = false;
+    void warehouseApi
+      .getItemInsights(selectedStoreId, existingItem.id)
+      .then((raw) => {
+        if (cancelled) return;
+        const rawLinked = Array.isArray((raw as { linked_products?: unknown[] }).linked_products)
+          ? ((raw as { linked_products: unknown[] }).linked_products)
+          : Array.isArray((raw as { products?: unknown[] }).products)
+          ? ((raw as { products: unknown[] }).products)
+          : [];
+        if (rawLinked.length !== 1) {
+          setDirectMappingWarning(true);
+        } else {
+          setDirectMappingWarning(false);
+          const first = rawLinked[0] as Record<string, unknown>;
+          const sp = Number(first?.selling_price ?? first?.price);
+          if (!sellingPrice && Number.isFinite(sp) && sp > 0) {
+            setSellingPrice(String(sp));
+          }
+        }
+      })
+      .catch(() => {
+        if (!cancelled) setDirectMappingWarning(false);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [existingItem, selectedStoreId]);
 
   const handleImageUpload = (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
@@ -58,42 +107,69 @@ export const WarehouseProductScreen: React.FC = () => {
   const handleGenerateBarcode = () => {
     const generated = `47800${Math.floor(10000000 + Math.random() * 89999999)}`;
     setBarcode(generated);
-    showToast(`Shtrix-kod skanerlandi: ${generated}`, 'qr_code_scanner');
+    showToast(`Shtrix-kod yaratildi: ${generated}`, 'qr_code_scanner');
   };
 
-  const handleSave = (e: React.FormEvent) => {
+  const handleSave = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!name.trim()) {
       showToast('Iltimos, mahsulot nomini kiriting', 'error');
       return;
     }
 
-    if (existingItem) {
-      updateWarehouseItem(existingItem.id, {
-        name: name.trim(),
-        unit,
-        quantity: Math.max(0, quantity),
-        minQuantity: Math.max(1, minQuantity),
-        barcode: barcode.trim() || undefined,
-        imageUrl,
-      });
-    } else {
-      addWarehouseItem({
-        storeId: selectedStoreId,
-        name: name.trim(),
-        unit,
-        quantity: Math.max(0, quantity),
-        minQuantity: Math.max(1, minQuantity),
-        barcode: barcode.trim() || undefined,
-        imageUrl,
-      });
+    const parsedCost = Number(costPrice.replace(/\s+/g, '') || '0');
+    const parsedSelling = Number(sellingPrice.replace(/\s+/g, '') || '0');
+    if (!Number.isFinite(parsedCost) || parsedCost < 0) {
+      showToast('Tannarx 0 dan kichik bo‘lishi mumkin emas', 'error');
+      return;
     }
-    navigate('warehouse', { storeId: selectedStoreId });
+    if (!isEditing && (!Number.isFinite(parsedSelling) || parsedSelling <= 0)) {
+      showToast('Sotuv narxini 0 dan katta kiriting', 'error');
+      return;
+    }
+
+    setSaving(true);
+    try {
+      if (existingItem) {
+        const ok = await updateWarehouseItem(existingItem.id, {
+          name: name.trim(),
+          unit,
+          quantity: Math.max(0, quantity),
+          minQuantity: Math.max(0, minQuantity),
+          barcode: barcode.trim() || undefined,
+          sku: sku.trim() || undefined,
+          imageUrl,
+          costPrice: parsedCost,
+          ...(sellingPrice.trim() ? { sellingPrice: Math.max(0, parsedSelling) } : {}),
+        });
+        if (ok) {
+          navigate('warehouse', { storeId: selectedStoreId });
+        }
+      } else {
+        const created = await addWarehouseItem({
+          storeId: selectedStoreId,
+          name: name.trim(),
+          unit,
+          quantity: Math.max(0, quantity),
+          minQuantity: Math.max(0, minQuantity),
+          barcode: barcode.trim() || undefined,
+          sku: sku.trim() || undefined,
+          imageUrl,
+          costPrice: parsedCost,
+          sellingPrice: parsedSelling,
+        });
+        if (created) {
+          navigate('warehouse', { storeId: selectedStoreId });
+        }
+      }
+    } finally {
+      setSaving(false);
+    }
   };
 
   const handleDelete = () => {
     if (!existingItem) return;
-    deleteWarehouseItem(existingItem.id);
+    void deleteWarehouseItem(existingItem.id);
     setDeleteConfirmOpen(false);
     navigate('warehouse', { storeId: selectedStoreId });
   };
@@ -122,19 +198,31 @@ export const WarehouseProductScreen: React.FC = () => {
               type="button"
               aria-label="O'chirish"
               onClick={() => setDeleteConfirmOpen(true)}
-              className="w-11 h-11 rounded-full flex items-center justify-center text-error hover:bg-error-container/40 active:scale-95 transition-transform cursor-pointer"
+              className="w-10 h-10 rounded-xl flex items-center justify-center text-error hover:bg-error-container/40 transition-colors cursor-pointer"
             >
-              <span className="material-symbols-outlined text-[22px]">delete</span>
+              <span className="material-symbols-outlined text-[20px]">delete</span>
             </button>
           </div>
         ) : undefined
       }
     >
-      <form onSubmit={handleSave} className="max-w-lg mx-auto space-y-4 pb-28">
+      <form onSubmit={handleSave} className="max-w-2xl mx-auto space-y-4 pb-28">
+        {isEditing && directMappingWarning && (
+          <div className="p-3.5 rounded-xl bg-amber-50 dark:bg-amber-950/35 border border-amber-200 dark:border-amber-900 flex items-start gap-2.5 text-xs text-amber-900 dark:text-amber-200">
+            <span className="material-symbols-outlined text-[18px] text-amber-600 dark:text-amber-400 shrink-0">
+              info
+            </span>
+            <span>
+              Ushbu ombor elementi bitta tezkor mahsulotga 1:1 bog‘lanmagan. Uni tahrirlash yoki
+              o‘chirish o‘rniga «Tahlil» yoki «Kirim» amallaridan foydalaning.
+            </span>
+          </div>
+        )}
+
         {/* 1. Image Upload Card */}
-        <section className="bg-surface-container-lowest dark:bg-slate-900 rounded-xl p-4 shadow-sm border border-outline-variant/40 dark:border-slate-800">
+        <section className="bg-surface-container-lowest dark:bg-slate-900 rounded-xl p-4 border border-outline-variant/40 dark:border-slate-800">
           <div className="flex items-center gap-4">
-            <div className="relative w-24 h-24 rounded-xl overflow-hidden bg-surface-container-low dark:bg-slate-800 border border-outline-variant/40 dark:border-slate-700 shrink-0">
+            <div className="relative w-20 h-20 rounded-xl overflow-hidden bg-surface-container-low dark:bg-slate-800 border border-outline-variant/40 dark:border-slate-700 shrink-0">
               <SafeImage
                 src={imageUrl}
                 alt={name || 'Ombor mahsuloti'}
@@ -143,15 +231,15 @@ export const WarehouseProductScreen: React.FC = () => {
               />
             </div>
             <div className="flex-1 min-w-0">
-              <p className="text-sm font-semibold text-on-surface dark:text-white mb-1">
+              <p className="text-sm font-semibold text-on-surface dark:text-white mb-0.5">
                 Mahsulot rasmi
               </p>
-              <p className="text-xs text-on-surface-variant dark:text-slate-400 mb-3">
+              <p className="text-xs text-on-surface-variant dark:text-slate-400 mb-2.5">
                 Kvadrat formatda (1:1), JPG yoki PNG
               </p>
-              <label className="inline-flex items-center gap-2 px-3.5 h-10 rounded-lg bg-surface-container-low dark:bg-slate-800 text-primary dark:text-emerald-400 text-xs font-semibold border border-outline-variant/50 dark:border-slate-700 hover:bg-secondary-container/40 active:scale-95 transition-all cursor-pointer">
-                <span className="material-symbols-outlined text-[18px]">photo_camera</span>
-                <span>Rasm yuklash / o&apos;zgartirish</span>
+              <label className="inline-flex items-center gap-2 px-3.5 h-9 rounded-lg bg-surface-container-low dark:bg-slate-800 text-primary dark:text-emerald-400 text-xs font-semibold border border-outline-variant/50 dark:border-slate-700 hover:bg-secondary-container/40 transition-colors cursor-pointer">
+                <span className="material-symbols-outlined text-[17px]">photo_camera</span>
+                <span>Rasm tanlash</span>
                 <input
                   type="file"
                   accept="image/*"
@@ -163,8 +251,8 @@ export const WarehouseProductScreen: React.FC = () => {
           </div>
         </section>
 
-        {/* 2. Product Name & Unit Selector Card */}
-        <section className="bg-surface-container-lowest dark:bg-slate-900 rounded-xl p-4 shadow-sm border border-outline-variant/40 dark:border-slate-800 space-y-4">
+        {/* 2. Product Name & Unit Selector */}
+        <section className="bg-surface-container-lowest dark:bg-slate-900 rounded-xl p-4 border border-outline-variant/40 dark:border-slate-800 space-y-4">
           <div>
             <label
               htmlFor="warehouse-product-name"
@@ -179,7 +267,7 @@ export const WarehouseProductScreen: React.FC = () => {
               value={name}
               onChange={(e) => setName(e.target.value)}
               placeholder="Masalan: Cola 1.5L"
-              className="w-full h-12 px-4 rounded-lg bg-surface-container-lowest dark:bg-slate-800 border border-outline-variant dark:border-slate-700 text-sm text-on-surface dark:text-white placeholder:text-outline focus:outline-none focus:border-primary focus:ring-1 focus:ring-primary transition-colors"
+              className="w-full h-11 px-3.5 rounded-xl bg-surface-container-low/60 dark:bg-slate-800 border border-outline-variant/60 dark:border-slate-700 text-sm text-on-surface dark:text-white placeholder:text-outline focus:outline-none focus:border-primary"
             />
           </div>
 
@@ -187,7 +275,7 @@ export const WarehouseProductScreen: React.FC = () => {
             <span className="block text-xs font-semibold text-on-surface-variant dark:text-slate-300 mb-2">
               O&apos;lchov birligi
             </span>
-            <div className="grid grid-cols-4 gap-2 p-1 rounded-xl bg-surface-container-low dark:bg-slate-800 border border-outline-variant/40 dark:border-slate-700">
+            <div className="grid grid-cols-4 gap-1.5 p-1 rounded-xl bg-surface-container-low dark:bg-slate-800 border border-outline-variant/40 dark:border-slate-700">
               {UNITS.map((u) => {
                 const selected = unit === u;
                 return (
@@ -195,9 +283,9 @@ export const WarehouseProductScreen: React.FC = () => {
                     key={u}
                     type="button"
                     onClick={() => setUnit(u)}
-                    className={`h-10 rounded-lg text-sm transition-all cursor-pointer ${
+                    className={`h-10 rounded-lg text-sm transition-colors cursor-pointer ${
                       selected
-                        ? 'bg-primary text-on-primary font-semibold shadow-sm'
+                        ? 'bg-primary text-on-primary font-semibold'
                         : 'text-on-surface-variant dark:text-slate-300 font-medium hover:bg-surface-container-lowest/60 dark:hover:bg-slate-700'
                     }`}
                   >
@@ -209,8 +297,49 @@ export const WarehouseProductScreen: React.FC = () => {
           </div>
         </section>
 
-        {/* 3. Stock & Minimum Quantity Threshold Card */}
-        <section className="bg-surface-container-lowest dark:bg-slate-900 rounded-xl p-4 shadow-sm border border-outline-variant/40 dark:border-slate-800 space-y-3">
+        {/* 3. Pricing, Stock & Minimum Quantity Threshold */}
+        <section className="bg-surface-container-lowest dark:bg-slate-900 rounded-xl p-4 border border-outline-variant/40 dark:border-slate-800 space-y-3.5">
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            <div>
+              <label
+                htmlFor="warehouse-cost-price"
+                className="block text-xs font-semibold text-on-surface-variant dark:text-slate-300 mb-1.5"
+              >
+                Tannarx (UZS) <span className="text-error">*</span>
+              </label>
+              <input
+                id="warehouse-cost-price"
+                type="number"
+                min={0}
+                step="any"
+                required={!isEditing}
+                value={costPrice}
+                onChange={(e) => setCostPrice(e.target.value)}
+                placeholder="12000"
+                className="w-full h-11 px-3.5 rounded-xl bg-surface-container-low/60 dark:bg-slate-800 border border-outline-variant/60 dark:border-slate-700 text-sm font-semibold text-on-surface dark:text-white focus:outline-none focus:border-primary tabular-nums"
+              />
+            </div>
+            <div>
+              <label
+                htmlFor="warehouse-selling-price"
+                className="block text-xs font-semibold text-on-surface-variant dark:text-slate-300 mb-1.5"
+              >
+                Sotuv narxi (UZS) {!isEditing && <span className="text-error">*</span>}
+              </label>
+              <input
+                id="warehouse-selling-price"
+                type="number"
+                min={0}
+                step="any"
+                required={!isEditing}
+                value={sellingPrice}
+                onChange={(e) => setSellingPrice(e.target.value)}
+                placeholder="16000"
+                className="w-full h-11 px-3.5 rounded-xl bg-surface-container-low/60 dark:bg-slate-800 border border-outline-variant/60 dark:border-slate-700 text-sm font-semibold text-on-surface dark:text-white focus:outline-none focus:border-primary tabular-nums"
+              />
+            </div>
+          </div>
+
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
             <div>
               <label
@@ -224,12 +353,13 @@ export const WarehouseProductScreen: React.FC = () => {
                   id="current-quantity"
                   type="number"
                   min={0}
-                  inputMode="numeric"
+                  step="any"
+                  inputMode="decimal"
                   value={quantity}
                   onChange={(e) => setQuantity(Math.max(0, Number(e.target.value) || 0))}
-                  className="w-full h-12 px-4 pr-16 rounded-lg bg-surface-container-lowest dark:bg-slate-800 border border-outline-variant dark:border-slate-700 text-base font-semibold text-on-surface dark:text-white focus:outline-none focus:border-primary focus:ring-1 focus:ring-primary tabular-nums"
+                  className="w-full h-11 px-3.5 pr-14 rounded-xl bg-surface-container-low/60 dark:bg-slate-800 border border-outline-variant/60 dark:border-slate-700 text-sm font-semibold text-on-surface dark:text-white focus:outline-none focus:border-primary tabular-nums"
                 />
-                <span className="absolute right-4 top-1/2 -translate-y-1/2 text-xs font-semibold text-on-surface-variant dark:text-slate-400">
+                <span className="absolute right-3.5 top-1/2 -translate-y-1/2 text-xs font-semibold text-on-surface-variant dark:text-slate-400">
                   {unitLower}
                 </span>
               </div>
@@ -240,82 +370,96 @@ export const WarehouseProductScreen: React.FC = () => {
                 htmlFor="min-quantity"
                 className="block text-xs font-semibold text-on-surface-variant dark:text-slate-300 mb-1.5"
               >
-                Minimal chegara (min_quantity) <span className="text-error">*</span>
+                Minimal chegara <span className="text-error">*</span>
               </label>
               <div className="relative">
                 <input
                   id="min-quantity"
                   type="number"
-                  min={1}
-                  inputMode="numeric"
+                  min={0}
+                  step="any"
+                  inputMode="decimal"
                   required
                   value={minQuantity}
-                  onChange={(e) => setMinQuantity(Math.max(1, Number(e.target.value) || 1))}
-                  className="w-full h-12 px-4 pr-16 rounded-lg bg-surface-container-lowest dark:bg-slate-800 border border-outline-variant dark:border-slate-700 text-base font-semibold text-on-surface dark:text-white focus:outline-none focus:border-primary focus:ring-1 focus:ring-primary tabular-nums"
+                  onChange={(e) => setMinQuantity(Math.max(0, Number(e.target.value) || 0))}
+                  className="w-full h-11 px-3.5 pr-14 rounded-xl bg-surface-container-low/60 dark:bg-slate-800 border border-outline-variant/60 dark:border-slate-700 text-sm font-semibold text-on-surface dark:text-white focus:outline-none focus:border-primary tabular-nums"
                 />
-                <span className="absolute right-4 top-1/2 -translate-y-1/2 text-xs font-semibold text-on-surface-variant dark:text-slate-400">
+                <span className="absolute right-3.5 top-1/2 -translate-y-1/2 text-xs font-semibold text-on-surface-variant dark:text-slate-400">
                   {unitLower}
                 </span>
               </div>
             </div>
           </div>
 
-          <div className="flex items-start gap-2.5 p-3 rounded-lg bg-secondary-container/40 dark:bg-emerald-950/40 border border-primary/20">
-            <span className="material-symbols-outlined text-primary text-[20px] shrink-0 mt-0.5">
-              notifications_active
-            </span>
-            <p className="text-xs text-on-secondary-container dark:text-emerald-200 leading-relaxed">
-              Qoldiq {minQuantity} {unitLower}dan kamaysa, sizga avtomatik bildirishnoma
-              (notification) yuboriladi.
-            </p>
-          </div>
+          <p className="text-xs text-on-surface-variant dark:text-slate-400">
+            Qoldiq {minQuantity} {unitLower}dan kamaysa, ombor ro‘yxatida ogohlantirish ko‘rsatiladi.
+          </p>
         </section>
 
-        {/* 4. Optional Barcode Card */}
-        <section className="bg-surface-container-lowest dark:bg-slate-900 rounded-xl p-4 shadow-sm border border-outline-variant/40 dark:border-slate-800">
-          <label
-            htmlFor="warehouse-barcode"
-            className="block text-xs font-semibold text-on-surface-variant dark:text-slate-300 mb-1.5"
-          >
-            Shtrix-kod (Barcode){' '}
-            <span className="font-normal text-outline">(ixtiyoriy)</span>
-          </label>
-          <div className="relative flex items-center">
-            <input
-              id="warehouse-barcode"
-              type="text"
-              inputMode="numeric"
-              value={barcode}
-              onChange={(e) => setBarcode(e.target.value)}
-              placeholder="Shtrix-kodni kiriting yoki skanerlang"
-              className="w-full h-12 pl-4 pr-14 rounded-lg bg-surface-container-lowest dark:bg-slate-800 border border-outline-variant dark:border-slate-700 text-sm text-on-surface dark:text-white placeholder:text-outline focus:outline-none focus:border-primary focus:ring-1 focus:ring-primary font-mono"
-            />
-            <button
-              type="button"
-              aria-label="Shtrix-kodni skanerlash"
-              onClick={handleGenerateBarcode}
-              className="absolute right-1.5 flex items-center justify-center w-10 h-10 rounded-lg text-primary hover:bg-surface-container-low dark:hover:bg-slate-700 active:scale-95 transition-all cursor-pointer"
+        {/* 4. Barcode & SKU */}
+        <section className="bg-surface-container-lowest dark:bg-slate-900 rounded-xl p-4 border border-outline-variant/40 dark:border-slate-800 grid grid-cols-1 sm:grid-cols-2 gap-3">
+          <div>
+            <label
+              htmlFor="warehouse-barcode"
+              className="block text-xs font-semibold text-on-surface-variant dark:text-slate-300 mb-1.5"
             >
-              <span className="material-symbols-outlined">qr_code_scanner</span>
-            </button>
+              Shtrix-kod (ixtiyoriy)
+            </label>
+            <div className="relative flex items-center">
+              <input
+                id="warehouse-barcode"
+                type="text"
+                inputMode="numeric"
+                value={barcode}
+                onChange={(e) => setBarcode(e.target.value)}
+                placeholder="47800..."
+                className="w-full h-11 pl-3.5 pr-12 rounded-xl bg-surface-container-low/60 dark:bg-slate-800 border border-outline-variant/60 dark:border-slate-700 text-sm text-on-surface dark:text-white focus:outline-none focus:border-primary font-mono"
+              />
+              <button
+                type="button"
+                aria-label="Shtrix-kod yaratish"
+                onClick={handleGenerateBarcode}
+                className="absolute right-1.5 flex items-center justify-center w-9 h-9 rounded-lg text-primary hover:bg-surface-container-low dark:hover:bg-slate-700 cursor-pointer"
+              >
+                <span className="material-symbols-outlined text-[19px]">qr_code_scanner</span>
+              </button>
+            </div>
+          </div>
+
+          <div>
+            <label
+              htmlFor="warehouse-sku"
+              className="block text-xs font-semibold text-on-surface-variant dark:text-slate-300 mb-1.5"
+            >
+              Artikul / SKU (ixtiyoriy)
+            </label>
+            <input
+              id="warehouse-sku"
+              type="text"
+              value={sku}
+              onChange={(e) => setSku(e.target.value)}
+              placeholder="COLA-15L"
+              className="w-full h-11 px-3.5 rounded-xl bg-surface-container-low/60 dark:bg-slate-800 border border-outline-variant/60 dark:border-slate-700 text-sm text-on-surface dark:text-white focus:outline-none focus:border-primary font-mono"
+            />
           </div>
         </section>
 
         {/* Sticky Bottom Action Container */}
         <div className="fixed bottom-0 inset-x-0 lg:left-72 z-40 bg-surface-container-lowest/95 dark:bg-slate-900/95 backdrop-blur-md border-t border-outline-variant/30 dark:border-slate-800 px-4 py-3 pb-safe">
-          <div className="max-w-lg mx-auto flex flex-col gap-2">
-            <button
-              type="submit"
-              className="w-full h-12 rounded-xl bg-primary hover:bg-primary-container text-on-primary text-sm font-bold shadow-sm active:scale-[0.98] transition-all cursor-pointer"
-            >
-              Saqlash
-            </button>
+          <div className="max-w-2xl mx-auto flex items-center gap-2.5">
             <button
               type="button"
               onClick={goBack}
-              className="w-full h-10 rounded-xl text-on-surface-variant dark:text-slate-300 text-sm font-semibold hover:bg-surface-container-low dark:hover:bg-slate-800 active:scale-[0.98] transition-all cursor-pointer"
+              className="h-11 px-4 rounded-xl bg-surface-container dark:bg-slate-800 text-on-surface-variant dark:text-slate-300 text-sm font-semibold hover:bg-surface-container-high transition-colors cursor-pointer"
             >
               Bekor qilish
+            </button>
+            <button
+              type="submit"
+              disabled={saving}
+              className="flex-1 h-11 rounded-xl bg-primary hover:bg-primary-container text-on-primary text-sm font-bold transition-colors cursor-pointer disabled:opacity-50"
+            >
+              {saving ? 'Saqlanmoqda...' : 'Saqlash'}
             </button>
           </div>
         </div>
@@ -324,9 +468,9 @@ export const WarehouseProductScreen: React.FC = () => {
       {/* Delete Confirmation Modal */}
       {deleteConfirmOpen && existingItem && (
         <div className="fixed inset-0 z-50 bg-inverse-surface/50 backdrop-blur-sm flex items-center justify-center p-4">
-          <div className="w-full max-w-sm bg-surface-container-lowest dark:bg-slate-900 rounded-3xl p-5 shadow-2xl space-y-4">
+          <div className="w-full max-w-sm bg-surface-container-lowest dark:bg-slate-900 rounded-2xl p-5 shadow-2xl space-y-4">
             <div className="flex items-center gap-3">
-              <div className="w-11 h-11 rounded-full bg-error-container text-error flex items-center justify-center shrink-0">
+              <div className="w-11 h-11 rounded-xl bg-error-container text-error flex items-center justify-center shrink-0">
                 <span className="material-symbols-outlined text-[24px]">delete</span>
               </div>
               <div>

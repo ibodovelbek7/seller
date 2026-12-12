@@ -4,7 +4,15 @@ import { AppShell } from '../components/AppShell';
 import { useApp } from '../context/AppContext';
 import { formatSum } from '../data/seedData';
 import { staffApi } from '../services/staffApi';
-import { formatIsoDateShortUz } from '../utils/staffHelpers';
+import {
+  buildSalaryConfigPayload,
+  formatIsoDateShortUz,
+  formatMonthLabelUz,
+  getCurrentMonthFirstIso,
+  getNextMonthFirstIso,
+  getTashkentTodayIso,
+  normalizeSalaryEffectiveDate,
+} from '../utils/staffHelpers';
 
 type SalaryType = 'fixed' | 'percent' | 'fixed_plus_percent';
 
@@ -14,6 +22,7 @@ export const SalarySettingsScreen: React.FC = () => {
     selectedStoreId,
     staffMembers,
     selectedStaffId,
+    payrollRecords,
     salaryAuditLogs,
     updateStaffSalary,
     navigate,
@@ -48,7 +57,14 @@ export const SalarySettingsScreen: React.FC = () => {
     staffMembers.find((m) => m.id === selectedStaffId) ||
     staffMembers[0];
 
-  const todayIso = new Date().toISOString().slice(0, 10);
+  const todayIso = getTashkentTodayIso();
+  const currentMonthFirstIso = getCurrentMonthFirstIso(todayIso);
+  const nextMonthFirstIso = getNextMonthFirstIso(todayIso);
+  const isCurrentMonthLocked = Boolean(
+    store &&
+      member &&
+      payrollRecords.find((r) => r.storeId === store.id && r.staffId === member.id)?.isLocked
+  );
 
   const [salaryType, setSalaryType] = useState<SalaryType>(member?.salaryType || 'fixed');
   const [salaryInput, setSalaryInput] = useState<string>(
@@ -56,18 +72,23 @@ export const SalarySettingsScreen: React.FC = () => {
   );
   const [salesPercentInput, setSalesPercentInput] = useState<string>('0');
   const [includeOnlineOrders, setIncludeOnlineOrders] = useState<boolean>(false);
-  const [effectiveFromIso, setEffectiveFromIso] = useState<string>(todayIso);
+  const [effectiveFromIso, setEffectiveFromIso] = useState<string>(
+    normalizeSalaryEffectiveDate(null, { todayIso, isCurrentMonthLocked })
+  );
   const [paymentDay, setPaymentDay] = useState<number>(member?.paymentDay || 5);
   const [reason, setReason] = useState<string>('');
   const [configLoading, setConfigLoading] = useState<boolean>(false);
   const [saving, setSaving] = useState<boolean>(false);
+  const [saveError, setSaveError] = useState<string | null>(null);
 
   useEffect(() => {
     if (!store || !member) return;
     const staffIdNum = Number(member.id);
+    setSaveError(null);
     if (!Number.isFinite(staffIdNum) || staffIdNum <= 0) return;
 
     let cancelled = false;
+    const freshToday = getTashkentTodayIso();
     setConfigLoading(true);
     staffApi
       .getSalaryConfig(store.id, staffIdNum)
@@ -79,14 +100,24 @@ export const SalarySettingsScreen: React.FC = () => {
           setSalesPercentInput(String(cfg.sales_percent ?? 0));
           setPaymentDay(cfg.payment_day || 5);
           setIncludeOnlineOrders(Boolean(cfg.include_online_orders));
-          setEffectiveFromIso(cfg.effective_from || todayIso);
+          setEffectiveFromIso(
+            normalizeSalaryEffectiveDate(cfg.effective_from, {
+              todayIso: freshToday,
+              isCurrentMonthLocked,
+            })
+          );
         } else {
           setSalaryType(member.salaryType || 'fixed');
           setSalaryInput(String(member.monthlySalary || 0));
           setSalesPercentInput('0');
           setPaymentDay(member.paymentDay || 5);
           setIncludeOnlineOrders(false);
-          setEffectiveFromIso(todayIso);
+          setEffectiveFromIso(
+            normalizeSalaryEffectiveDate(null, {
+              todayIso: freshToday,
+              isCurrentMonthLocked,
+            })
+          );
         }
       })
       .catch(() => {
@@ -94,6 +125,12 @@ export const SalarySettingsScreen: React.FC = () => {
         setSalaryType(member.salaryType || 'fixed');
         setSalaryInput(String(member.monthlySalary || 0));
         setPaymentDay(member.paymentDay || 5);
+        setEffectiveFromIso(
+          normalizeSalaryEffectiveDate(null, {
+            todayIso: freshToday,
+            isCurrentMonthLocked,
+          })
+        );
       })
       .finally(() => {
         if (!cancelled) setConfigLoading(false);
@@ -102,7 +139,7 @@ export const SalarySettingsScreen: React.FC = () => {
     return () => {
       cancelled = true;
     };
-  }, [store?.id, member?.id]);
+  }, [store?.id, member?.id, isCurrentMonthLocked]);
 
   const memberLogs = useMemo(
     () => salaryAuditLogs.filter((l) => l.staffId === member?.id),
@@ -139,29 +176,48 @@ export const SalarySettingsScreen: React.FC = () => {
 
   const handleSave = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (salaryType !== 'percent' && fixedAmount <= 0) {
-      showToast('Fiks oylik stavka 0 dan katta bo‘lishi kerak', 'error');
+    setSaveError(null);
+    const freshToday = getTashkentTodayIso();
+    const { payload, error } = buildSalaryConfigPayload(
+      {
+        salaryType,
+        fixedAmountRaw: salaryInput,
+        salesPercentRaw: salesPercentInput,
+        paymentDayRaw: paymentDay,
+        includeOnlineOrders,
+        effectiveFrom: effectiveFromIso,
+      },
+      freshToday
+    );
+    if (!payload || error) {
+      const msg = error || 'Maosh ma’lumotlarini tekshiring';
+      setSaveError(msg);
+      showToast(msg, 'error');
       return;
     }
-    if (salaryType !== 'fixed' && (salesPercent <= 0 || salesPercent > 100)) {
-      showToast('Savdo foizi 0 dan 100 gacha bo‘lishi kerak', 'error');
-      return;
-    }
+
     setSaving(true);
     try {
+      let apiError: string | null = null;
       const ok = await updateStaffSalary({
+        storeId: store.id,
         staffId: member.id,
-        salaryType,
-        newSalary: salaryType === 'percent' ? 0 : fixedAmount,
-        salesPercent: salaryType === 'fixed' ? 0 : salesPercent,
-        includeOnlineOrders,
-        effectiveFromIso: effectiveFromIso || undefined,
-        effectiveDateLabel: formatIsoDateShortUz(effectiveFromIso),
-        paymentDay,
+        salaryType: payload.salary_type,
+        newSalary: payload.fixed_amount,
+        salesPercent: payload.sales_percent,
+        includeOnlineOrders: payload.include_online_orders,
+        effectiveFromIso: payload.effective_from,
+        effectiveDateLabel: formatIsoDateShortUz(payload.effective_from),
+        paymentDay: payload.payment_day,
         reason: reason.trim() || 'Maosh stavkasi yangilandi',
+        onError: (msg) => {
+          apiError = msg;
+        },
       });
       if (ok) {
         goBack();
+      } else if (apiError) {
+        setSaveError(apiError);
       }
     } finally {
       setSaving(false);
@@ -178,7 +234,18 @@ export const SalarySettingsScreen: React.FC = () => {
         </span>
       }
     >
-      <form onSubmit={handleSave} className="flex flex-col gap-4 pb-24 max-w-3xl mx-auto">
+      <form noValidate onSubmit={handleSave} className="flex flex-col gap-4 pb-24 max-w-3xl mx-auto">
+        {saveError && (
+          <div
+            role="alert"
+            className="rounded-2xl border border-error/30 bg-error-container/70 dark:bg-red-950/50 p-3.5 flex items-start gap-2.5 text-xs text-on-error-container dark:text-red-200"
+          >
+            <span className="material-symbols-outlined text-[18px] text-error shrink-0 mt-0.5">
+              error
+            </span>
+            <span className="font-medium leading-relaxed">{saveError}</span>
+          </div>
+        )}
         {/* Employee Switcher */}
         {storeStaff.length > 1 && (
           <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar pb-0.5">
@@ -335,11 +402,14 @@ export const SalarySettingsScreen: React.FC = () => {
             <div className="relative">
               <input
                 type="number"
-                step="0.5"
+                step="any"
                 min="0"
                 max="100"
                 value={salesPercentInput}
-                onChange={(e) => setSalesPercentInput(e.target.value)}
+                onChange={(e) => {
+                  setSalesPercentInput(e.target.value);
+                  setSaveError(null);
+                }}
                 placeholder="5"
                 className="w-full h-12 px-4 pr-12 rounded-xl bg-surface-container-low dark:bg-slate-800 text-lg font-bold text-on-surface dark:text-white tabular-nums focus:outline-none focus:ring-2 focus:ring-primary"
               />
@@ -378,15 +448,50 @@ export const SalarySettingsScreen: React.FC = () => {
         <section className="bg-surface-container-lowest dark:bg-slate-900 rounded-2xl p-4 sm:p-5 border border-surface-container/70 dark:border-slate-800 space-y-4">
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
             <div>
-              <label className="text-xs font-semibold text-outline block mb-1">
-                Kuchga kirish sanasi (YYYY-MM-DD)
-              </label>
+              <div className="flex items-center justify-between gap-2 mb-1">
+                <label className="text-xs font-semibold text-outline">
+                  Kuchga kirish oyi (oyning 1-kuni)
+                </label>
+                <div className="flex items-center gap-2">
+                  {!isCurrentMonthLocked && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setEffectiveFromIso(currentMonthFirstIso);
+                        setSaveError(null);
+                      }}
+                      className="text-[11px] font-semibold text-primary hover:underline cursor-pointer"
+                    >
+                      Joriy oy
+                    </button>
+                  )}
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setEffectiveFromIso(nextMonthFirstIso);
+                      setSaveError(null);
+                    }}
+                    className="text-[11px] font-semibold text-primary hover:underline cursor-pointer"
+                  >
+                    Keyingi oy
+                  </button>
+                </div>
+              </div>
               <input
-                type="date"
-                value={effectiveFromIso}
-                onChange={(e) => setEffectiveFromIso(e.target.value)}
+                type="month"
+                min={currentMonthFirstIso.slice(0, 7)}
+                value={effectiveFromIso.slice(0, 7)}
+                onChange={(e) => {
+                  setEffectiveFromIso(
+                    e.target.value ? `${e.target.value}-01` : currentMonthFirstIso
+                  );
+                  setSaveError(null);
+                }}
                 className="w-full h-11 px-3 rounded-xl bg-surface-container-low dark:bg-slate-800 text-sm text-on-surface dark:text-white focus:outline-none focus:ring-2 focus:ring-primary"
               />
+              <div className="text-[11px] text-outline mt-1 tabular-nums">
+                Sana: <strong>{effectiveFromIso}</strong> ({formatMonthLabelUz(effectiveFromIso.slice(0, 7))})
+              </div>
             </div>
 
             <div>

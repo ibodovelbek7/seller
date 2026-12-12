@@ -1,129 +1,428 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { AppShell } from '../components/AppShell';
 import { SafeImage } from '../components/SafeImage';
+import { AutoWarehouseItemSection } from '../components/products/AutoWarehouseItemSection';
+import { ProductCatalogSection } from '../components/products/ProductCatalogSection';
 import { useApp } from '../context/AppContext';
 import { formatSum } from '../data/seedData';
+import { getReadableErrorMessage, resolveMediaUrl } from '../services/apiClient';
+import {
+  AttributeDefinitionDto,
+  AvailabilityModeDto,
+  CategoryDto,
+  CommissionOverrideTypeDto,
+  MasterProductDto,
+  MenuCategoryDto,
+  ProductTypeDto,
+  SaleUnitDto,
+  SizeCategoryDto,
+  TemperatureRequirementDto,
+  productsApi,
+} from '../services/productsApi';
+import { LegacyWarehouseItemDto, warehouseApi } from '../services/warehouseApi';
 import { Language } from '../types';
+import {
+  AutoWarehouseItemDraft,
+  ProductIngredientDraft,
+  ProductVariationDraft,
+  buildCreateProductFormData,
+  createDefaultAutoWarehouseDraft,
+  draftToWarehouseItemSpec,
+  saleUnitToWarehouseUnit,
+} from '../utils/productHelpers';
+import { extractLocalizedText } from '../utils/reportNormalizers';
 
-const DEFAULT_PRIMARY_IMG =
-  'https://lh3.googleusercontent.com/aida-public/AB6AXuDr9LuoFW3tRRltYxeysBTEfHzDRyWQmyR0cmEbLqhlcGHMwMsBELFHlxASN7DFvnmuEO4fk4rnOu4GKoVugzLRtxwtBpBZhMH75tNGAkIYoTsR-o8pe0rjyhRJXLfMX1JnLaCUL4IGwpHYqlPQ82nIHy06Ag5Rhmr0Khm7dm6pbHHmd_tuS1qtd04TdurrORL45NZgpZhz8JuiF2TfasWekiOyXs_vEyXN8s6tMoY';
-
-const DEFAULT_EXTRA_IMG =
-  'https://lh3.googleusercontent.com/aida-public/AB6AXuDj7ovsGu3fxCZcwBaQowNAxKnvyyQ9yGpmQcmpETL_QVLhJlrLMT6NFbJHEwsaYlkBhvu1k8Bim1f5vC3ztNdLuCQag2qyJTXA2oZZF4w9LqECzAEQqaEtKgqy8FYEjVP_i0M8g0DXOJ9wN6lDB3YzUck07jtjJ6LSONz4rywYnh8v-QVfCVPXnS0PepZOSeM8_qBcYelfk5CuZ5RJkF5vmrofCj-yb3m1-yO996M';
-
-const CATEGORY_MAP: Record<string, { label: string; categoryKey: string }> = {
-  fastfood: { label: 'Lavash & Fast Food', categoryKey: 'lavash' },
-  burgers: { label: 'Burgerlar', categoryKey: 'burgers' },
-  ichimlik: { label: 'Ichimliklar', categoryKey: 'drinks' },
-  shirinlik: { label: 'Desertlar va shirinliklar', categoryKey: 'desserts' },
-};
+interface LocalImageSlot {
+  file: File;
+  previewUrl: string;
+}
 
 export const AddProductScreen: React.FC = () => {
-  const { selectedStoreId, addProduct, navigate, showToast } = useApp();
+  const {
+    stores,
+    selectedStoreId,
+    addProduct,
+    refreshProducts,
+    refreshWarehouse,
+    navigate,
+    showToast,
+  } = useApp();
 
-  const [images, setImages] = useState<string[]>([DEFAULT_PRIMARY_IMG, DEFAULT_EXTRA_IMG]);
+  const currentStore = stores.find((s) => s.id === selectedStoreId) || stores[0];
+  const isRestaurant = Boolean(currentStore?.isRestaurant);
+
+  // Remote catalog metadata
+  const [categories, setCategories] = useState<CategoryDto[]>([]);
+  const [menuCategories, setMenuCategories] = useState<MenuCategoryDto[]>([]);
+  const [attributeDefinitions, setAttributeDefinitions] = useState<AttributeDefinitionDto[]>([]);
+  const [warehouseItems, setWarehouseItems] = useState<LegacyWarehouseItemDto[]>([]);
+
+  // Media
+  const [primaryImage, setPrimaryImage] = useState<LocalImageSlot | null>(null);
+  const [extraImages, setExtraImages] = useState<LocalImageSlot[]>([]);
+  const [videoFile, setVideoFile] = useState<File | null>(null);
+
+  // Basic multilingual
   const [activeLang, setActiveLang] = useState<Language>('uz');
-  const [names, setNames] = useState({
-    uz: 'Pishloqli Tandir Lavash',
-    ru: 'Сырный тандырный лаваш',
-    en: 'Cheese Tandoor Lavash',
-  });
-  const [descriptions, setDescriptions] = useState({
-    uz: "Mazali tandir noni, mol go'shti, sersuv pomidor va golland pishlog'i. Maxsus sous bilan tayyorlanadi.",
-    ru: 'Хрустящий лаваш из тандыра, отборная говядина, спелые помидоры и сыр гауда с фирменным соусом.',
-    en: 'Fresh tandoor wrap loaded with juicy seasoned beef, melted Dutch cheese, and ripe fresh tomatoes.',
-  });
-  const [catOption, setCatOption] = useState('fastfood');
-  const [subcategory, setSubcategory] = useState('Lavashlar (Katta, Kichik, Tandir)');
-  const [price, setPrice] = useState(38000);
-  const [discountPercent, setDiscountPercent] = useState(0);
-  const [stock, setStock] = useState(50);
-  const [threshold, setThreshold] = useState(5);
-  const [sku, setSku] = useState('LV-9945');
-  const [prepTime, setPrepTime] = useState(15);
-  const [isActive, setIsActive] = useState(true);
-  const [draftSavedAt, setDraftSavedAt] = useState('Avtomatik qoralama saqlandi');
+  const [names, setNames] = useState({ uz: '', ru: '', en: '' });
+  const [descriptions, setDescriptions] = useState({ uz: '', ru: '', en: '' });
 
+  // Category & pricing
+  const [categoryId, setCategoryId] = useState<number | null>(null);
+  const [menuCategoryId, setMenuCategoryId] = useState<number | null>(null);
+  const [masterProductId, setMasterProductId] = useState<number | null>(null);
+  const [matchedMaster, setMatchedMaster] = useState<MasterProductDto | null>(null);
+  const [barcodeLookingUp, setBarcodeLookingUp] = useState(false);
+
+  const [priceInput, setPriceInput] = useState<string>('');
+  const [discountPercent, setDiscountPercent] = useState<number>(0);
+
+  // Units, codes & logistics
+  const [saleUnit, setSaleUnit] = useState<SaleUnitDto>('piece');
+  const [quantityStep, setQuantityStep] = useState<number>(1);
+  const [minQuantity, setMinQuantity] = useState<number>(1);
+  const [unitLabel, setUnitLabel] = useState<string>('g');
+  const [weight, setWeight] = useState<string>('');
+  const [barcode, setBarcode] = useState<string>('');
+  const [mxikCode, setMxikCode] = useState<string>('');
+  const [prepTime, setPrepTime] = useState<string>(isRestaurant ? '15' : '');
+  const [productType, setProductType] = useState<ProductTypeDto>('normal');
+  const [temperatureRequirement, setTemperatureRequirement] =
+    useState<TemperatureRequirementDto>(isRestaurant ? 'hot' : 'ambient');
+  const [sizeCategory, setSizeCategory] = useState<SizeCategoryDto>('small');
+  const [isFragile, setIsFragile] = useState(false);
+  const [requiresDrinkHolder, setRequiresDrinkHolder] = useState(false);
+  const [maxDeliveryTime, setMaxDeliveryTime] = useState('');
+  const [availabilityMode, setAvailabilityMode] = useState<AvailabilityModeDto>('ready');
+  const [preorderLeadTime, setPreorderLeadTime] = useState('');
+  const [availableFrom, setAvailableFrom] = useState('');
+  const [availabilityNoteUz, setAvailabilityNoteUz] = useState('');
+  const [commissionType, setCommissionType] = useState<CommissionOverrideTypeDto>('inherit');
+  const [commissionValue, setCommissionValue] = useState('');
+
+  // Attributes, ingredients, variations & auto warehouse item
+  const [selectedAttributeTermIds, setSelectedAttributeTermIds] = useState<number[]>([]);
+  const [ingredients, setIngredients] = useState<ProductIngredientDraft[]>([]);
+  const [variations, setVariations] = useState<ProductVariationDraft[]>([]);
+  const [autoWarehouseDraft, setAutoWarehouseDraft] = useState<AutoWarehouseItemDraft>(() =>
+    createDefaultAutoWarehouseDraft('dona')
+  );
+  const [warehouseUnitManual, setWarehouseUnitManual] = useState(false);
+
+  const [submitting, setSubmitting] = useState(false);
+  const [formError, setFormError] = useState<string | null>(null);
+
+  useEffect(() => {
+    let cancelled = false;
+    const storeIdNum = Number(currentStore?.id);
+
+    Promise.all([
+      productsApi
+        .getCategories({
+          all_flat: true,
+          ...(isRestaurant ? { is_restaurant: true } : { is_shops: true }),
+        })
+        .then(async (cats) => {
+          const list = Array.isArray(cats) ? cats : [];
+          if (list.length === 0) {
+            return productsApi.getCategories({ is_root: true }).catch(() => []);
+          }
+          const hasRoots = list.some((c) => c.parent_id === null || c.parent_id === undefined);
+          if (!hasRoots) {
+            const roots = await productsApi.getCategories({ is_root: true }).catch(() => []);
+            return [...roots, ...list];
+          }
+          return list;
+        })
+        .catch(() => productsApi.getCategories({ is_root: true }).catch(() => [])),
+      productsApi.getMenuCategories({ is_active: true }).catch(() => []),
+      productsApi.getAttributeDefinitions().catch(() => []),
+      Number.isFinite(storeIdNum) && storeIdNum > 0
+        ? warehouseApi.getLegacyWarehouseItems(storeIdNum).catch(() => [])
+        : Promise.resolve([]),
+    ]).then(([cats, menus, attrs, wh]) => {
+      if (cancelled) return;
+      setCategories(Array.isArray(cats) ? cats : []);
+      setMenuCategories(Array.isArray(menus) ? menus : []);
+      setAttributeDefinitions(Array.isArray(attrs) ? attrs : []);
+      setWarehouseItems(Array.isArray(wh) ? wh : []);
+    });
+
+    return () => {
+      cancelled = true;
+    };
+  }, [currentStore?.id, isRestaurant]);
+
+  const numericPrice = Number(priceInput) || 0;
   const finalPrice =
-    discountPercent > 0 ? Math.round(price - price * (discountPercent / 100)) : price;
+    discountPercent > 0
+      ? Math.round(numericPrice * (1 - discountPercent / 100))
+      : numericPrice;
 
-  const handleImageUpload = (e: React.ChangeEvent<HTMLInputElement>, replacePrimary = false) => {
+  const totalImageCount = (primaryImage ? 1 : 0) + extraImages.length;
+
+  const handlePrimaryUpload = (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     if (!file) return;
-    const reader = new FileReader();
-    reader.onload = () => {
-      if (typeof reader.result === 'string') {
-        if (replacePrimary) {
-          setImages((prev) => [reader.result as string, ...prev.slice(1)]);
-        } else {
-          setImages((prev) => (prev.length < 5 ? [...prev, reader.result as string] : prev));
-        }
-        showToast('Surat yuklandi', 'add_a_photo');
-      }
-    };
-    reader.readAsDataURL(file);
+    if (!primaryImage && totalImageCount >= 10) {
+      showToast('Ko‘pi bilan 10 ta rasm yuklash mumkin', 'error');
+      return;
+    }
+    if (primaryImage) URL.revokeObjectURL(primaryImage.previewUrl);
+    setPrimaryImage({ file, previewUrl: URL.createObjectURL(file) });
+    e.target.value = '';
+  };
+
+  const handleExtraUpload = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const files = Array.from(e.target.files || []);
+    if (files.length === 0) return;
+    const remaining = 10 - totalImageCount;
+    if (remaining <= 0) {
+      showToast('Jami 10 tadan ortiq rasm yuklab bo‘lmaydi', 'error');
+      return;
+    }
+    const accepted = files.slice(0, remaining).map((file) => ({
+      file,
+      previewUrl: URL.createObjectURL(file),
+    }));
+    setExtraImages((prev) => [...prev, ...accepted]);
     e.target.value = '';
   };
 
   const removeExtraImage = (idx: number) => {
-    setImages((prev) => prev.filter((_, i) => i !== idx));
+    setExtraImages((prev) => {
+      const target = prev[idx];
+      if (target) URL.revokeObjectURL(target.previewUrl);
+      return prev.filter((_, i) => i !== idx);
+    });
   };
 
-  const handleSubmit = (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!names.uz.trim()) {
-      showToast('Iltimos, mahsulot nomini kiriting', 'error');
+  const handleLookupBarcode = async (code: string) => {
+    setBarcodeLookingUp(true);
+    setFormError(null);
+    try {
+      const master = await productsApi.getMasterProductByBarcode(code);
+      setMatchedMaster(master);
+      setMasterProductId(master.id);
+      if (!names.uz && !names.ru) {
+        setNames({
+          uz: master.raw_name?.uz || extractLocalizedText(master.name, ''),
+          ru: master.raw_name?.ru || '',
+          en: master.raw_name?.en || '',
+        });
+      }
+      if (!descriptions.uz && (master.raw_description || master.description)) {
+        setDescriptions({
+          uz: master.raw_description?.uz || extractLocalizedText(master.description, ''),
+          ru: master.raw_description?.ru || '',
+          en: master.raw_description?.en || '',
+        });
+      }
+      if (master.category_id && !categoryId) setCategoryId(master.category_id);
+      if (master.menu_category_id && !menuCategoryId) setMenuCategoryId(master.menu_category_id);
+      if (master.mxikCode && !mxikCode) setMxikCode(master.mxikCode);
+      if (master.weight && !weight) setWeight(String(master.weight));
+      if (master.unit) setUnitLabel(master.unit);
+      showToast(`Master katalogdan topildi: ${extractLocalizedText(master.name)}`, 'verified');
+    } catch (err) {
+      setMatchedMaster(null);
+      showToast(getReadableErrorMessage(err, 'Master katalogda bunday shtrix-kod topilmadi'), 'info');
+    } finally {
+      setBarcodeLookingUp(false);
+    }
+  };
+
+  const handleSaleUnitChange = (nextSaleUnit: SaleUnitDto) => {
+    setSaleUnit(nextSaleUnit);
+    if (!warehouseUnitManual && autoWarehouseDraft.mode === 'auto') {
+      setAutoWarehouseDraft((prev) => ({
+        ...prev,
+        unit: saleUnitToWarehouseUnit(nextSaleUnit),
+      }));
+    }
+  };
+
+  const handleQuickAddFromMaster = async () => {
+    if (!matchedMaster || !currentStore) return;
+    if (numericPrice <= 0) {
+      setFormError('Master katalogdan qo‘shish uchun sotuv narxini kiriting');
       return;
     }
-    const cat = CATEGORY_MAP[catOption] || CATEGORY_MAP.fastfood;
-    const formattedSku = sku.startsWith('#') ? sku : `#${sku}`;
-    addProduct({
-      storeId: selectedStoreId,
-      sku: formattedSku,
-      barcode: `47800${Math.floor(10000000 + Math.random() * 89999999)}`,
-      category: cat.label,
-      categoryKey: cat.categoryKey,
-      subcategory,
-      unit: 'dona',
-      name: names,
-      description: descriptions,
-      price: Math.max(0, price),
-      discountPercent: Math.min(90, Math.max(0, discountPercent)),
-      stock: Math.max(0, stock),
-      threshold: Math.max(1, threshold),
-      prepTimeMinutes: prepTime,
-      isActive,
-      images,
-    });
-    navigate('products');
+    setSubmitting(true);
+    setFormError(null);
+    try {
+      const warehouseSpec =
+        productType === 'normal' ? draftToWarehouseItemSpec(autoWarehouseDraft) : undefined;
+      const created = await productsApi.createFromMaster({
+        master_product_id: matchedMaster.id,
+        store_id: Number(currentStore.id),
+        price: numericPrice,
+        discount: discountPercent,
+        menu_category_id: menuCategoryId,
+        prep_average_time: prepTime ? Number(prepTime) : null,
+        mxikCode: mxikCode.trim() || undefined,
+        in_stock: true,
+        ...(warehouseSpec ? { warehouse_item: warehouseSpec } : {}),
+      });
+      const whStatus = created?.warehouse_item?.status;
+      showToast(
+        whStatus === 'created'
+          ? 'Master katalogdan mahsulot va yangi ombor elementi qo‘shildi'
+          : whStatus === 'linked'
+          ? 'Master katalogdan mahsulot qo‘shildi va mavjud ombor elementiga bog‘landi'
+          : 'Master katalogdan mahsulot darhol qo‘shildi (tasdiq talab qilinmaydi)',
+        'check_circle'
+      );
+      await Promise.all([
+        refreshProducts(currentStore.id),
+        warehouseSpec?.create ? refreshWarehouse(currentStore.id) : Promise.resolve(),
+      ]);
+      navigate('products');
+    } catch (err) {
+      setFormError(getReadableErrorMessage(err, 'Master katalogdan qo‘shib bo‘lmadi'));
+    } finally {
+      setSubmitting(false);
+    }
+  };
+
+  const handleSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!currentStore) {
+      setFormError('Do‘kon tanlanmagan');
+      return;
+    }
+    setFormError(null);
+    try {
+      const warehouseSpec =
+        productType === 'normal' ? draftToWarehouseItemSpec(autoWarehouseDraft) : undefined;
+      const useAutoWarehouse = Boolean(warehouseSpec?.create);
+      const fd = buildCreateProductFormData({
+        storeId: currentStore.id,
+        name: names,
+        description: descriptions,
+        price: numericPrice,
+        discount: discountPercent,
+        categoryId,
+        menuCategoryId,
+        masterProductId,
+        saleUnit,
+        quantityStep,
+        minQuantity,
+        commissionOverrideType: commissionType,
+        commissionOverrideValue:
+          commissionType === 'inherit' ? null : Number(commissionValue || 0),
+        prepAverageTime: prepTime ? Number(prepTime) : null,
+        mxikCode,
+        barcode,
+        weight: weight ? Number(weight) : null,
+        unit: unitLabel,
+        temperatureRequirement,
+        sizeCategory,
+        isFragile,
+        requiresDrinkHolder,
+        maxDeliveryTime: maxDeliveryTime ? Number(maxDeliveryTime) : null,
+        availabilityMode,
+        preorderLeadTime: preorderLeadTime ? Number(preorderLeadTime) : null,
+        availableFrom: availableFrom || null,
+        availabilityNote: availabilityNoteUz ? { uz: availabilityNoteUz } : null,
+        productType,
+        ingredients: useAutoWarehouse ? undefined : ingredients,
+        attributeTermIds: selectedAttributeTermIds,
+        variations,
+        primaryImageFile: primaryImage?.file ?? null,
+        extraImageFiles: extraImages.map((x) => x.file),
+        videoFile,
+        warehouseItem: warehouseSpec,
+        warehouseItemImageFile:
+          useAutoWarehouse ? autoWarehouseDraft.customImageFile ?? null : null,
+      });
+
+      setSubmitting(true);
+      const created = await addProduct(fd);
+      if (useAutoWarehouse) {
+        void refreshWarehouse(currentStore.id);
+      }
+      if (created && productType === 'set') {
+        showToast('SET mahsulot yaratildi — endi kombo tanlov guruhlarini qo‘shing', 'bento');
+        navigate('edit-product', { productId: created.id });
+      } else {
+        navigate('products');
+      }
+    } catch (err) {
+      setFormError(getReadableErrorMessage(err, 'Mahsulotni saqlab bo‘lmadi'));
+    } finally {
+      setSubmitting(false);
+    }
   };
 
   return (
-    <AppShell mode="stack" title="Yangi mahsulot qo‘shish" useCloseIcon>
-      <form onSubmit={handleSubmit} className="flex flex-col gap-5 pb-12 max-w-3xl mx-auto">
-        {/* Draft Header */}
-        <div className="flex items-center justify-between">
-          <div className="flex items-center gap-1.5 text-on-surface-variant dark:text-slate-400">
-            <span className="material-symbols-outlined material-symbols-filled text-[18px] text-primary">
-              cloud_done
+    <AppShell
+      mode="stack"
+      title="Yangi mahsulot qo‘shish"
+      subtitle={currentStore?.name || 'Do‘kon'}
+      useCloseIcon
+    >
+      <form noValidate onSubmit={handleSubmit} className="flex flex-col gap-5 pb-28 max-w-3xl mx-auto">
+        {/* Moderation Info Strip */}
+        <div className="px-4 py-3 rounded-2xl bg-amber-50 dark:bg-amber-950/30 border border-amber-200 dark:border-amber-800/60 flex items-center justify-between gap-3 text-xs text-amber-900 dark:text-amber-200">
+          <div className="flex items-center gap-2">
+            <span className="material-symbols-outlined text-[18px] text-amber-600 shrink-0">
+              hourglass_top
             </span>
-            <span className="text-xs font-semibold">{draftSavedAt}</span>
+            <span>
+              Qo‘lda yaratilgan mahsulot moderatsiyaga yuboriladi. Tayyor bazadan tez qo‘shish uchun{' '}
+              <strong>Master katalog</strong> dan foydalanishingiz mumkin.
+            </span>
           </div>
           <button
             type="button"
-            onClick={() => {
-              setDraftSavedAt('Qoralama saqlandi (hozir)');
-              showToast('Mahsulot qoralama sifatida saqlandi', 'bookmark');
-            }}
-            className="px-3.5 py-1.5 rounded-full bg-surface-container-high dark:bg-slate-800 text-on-surface dark:text-slate-200 hover:bg-surface-container-highest transition-colors text-xs font-semibold flex items-center gap-1 cursor-pointer"
+            onClick={() => navigate('master-catalog', { storeId: currentStore?.id })}
+            className="px-3 py-1.5 rounded-lg bg-amber-600 text-white font-bold shrink-0 cursor-pointer"
           >
-            <span className="material-symbols-outlined text-[16px]">bookmark_border</span>
-            <span>Qoralama</span>
+            Master katalog
           </button>
         </div>
 
+        {formError && (
+          <div
+            role="alert"
+            className="p-3.5 rounded-2xl bg-error-container text-on-error-container text-xs font-semibold flex items-center gap-2"
+          >
+            <span className="material-symbols-outlined text-[18px] text-error shrink-0">error</span>
+            <span>{formError}</span>
+          </div>
+        )}
+
+        {matchedMaster && (
+          <div className="p-4 rounded-2xl bg-emerald-50 dark:bg-emerald-950/30 border border-emerald-200 dark:border-emerald-800 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+            <div className="flex items-center gap-3 min-w-0">
+              <SafeImage
+                src={resolveMediaUrl(matchedMaster.image_url)}
+                alt={extractLocalizedText(matchedMaster.name)}
+                className="w-12 h-12 rounded-xl object-cover shrink-0 bg-white"
+              />
+              <div className="min-w-0">
+                <div className="text-xs font-bold text-emerald-800 dark:text-emerald-300">
+                  Master katalogda topildi (ID #{matchedMaster.id})
+                </div>
+                <div className="text-sm font-bold text-on-surface dark:text-white truncate">
+                  {extractLocalizedText(matchedMaster.name)}
+                </div>
+              </div>
+            </div>
+            <button
+              type="button"
+              disabled={submitting}
+              onClick={() => void handleQuickAddFromMaster()}
+              className="h-10 px-4 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold shrink-0 cursor-pointer disabled:opacity-60"
+            >
+              Moderatsiyasiz darhol qo‘shish
+            </button>
+          </div>
+        )}
+
         {/* Section 1: Media */}
-        <section className="bg-surface-container-lowest dark:bg-slate-900 rounded-2xl p-4 shadow-sm space-y-3">
+        <section className="bg-surface-container-lowest dark:bg-slate-900 rounded-2xl p-4 shadow-sm space-y-3 border border-surface-container/60 dark:border-slate-800">
           <div className="flex items-center justify-between">
             <div className="flex items-center gap-2">
               <span className="w-2 h-4 rounded-full bg-primary" />
@@ -132,117 +431,118 @@ export const AddProductScreen: React.FC = () => {
               </h2>
             </div>
             <span className="text-[11px] font-semibold text-on-surface-variant dark:text-slate-300 bg-surface-container-low dark:bg-slate-800 px-2.5 py-0.5 rounded-full tabular-nums">
-              {images.length}/5 rasm
+              {totalImageCount}/10 rasm
             </span>
           </div>
-          <p className="text-xs text-on-surface-variant dark:text-slate-400">
-            Mijozlar birinchi navbatda mahsulot fotosiga qaraydi. Jonli, yuqori sifatli rasm qo‘shing.
-          </p>
 
-          <div className="relative w-full aspect-square max-h-60 bg-surface-container-low dark:bg-slate-800 rounded-xl overflow-hidden shadow-sm">
-            <SafeImage
-              src={images[0]}
-              alt={names.uz}
-              className="w-full h-full object-cover"
-              fallbackIcon="add_a_photo"
-            />
-            <div className="absolute inset-0 bg-gradient-to-t from-inverse-surface/80 via-inverse-surface/25 to-transparent flex flex-col justify-end p-4">
-              <div className="flex items-center justify-between gap-2">
-                <div>
-                  <span className="inline-flex items-center gap-1 bg-primary text-on-primary text-[11px] font-semibold px-2 py-0.5 rounded-md mb-1">
-                    <span className="material-symbols-outlined material-symbols-filled text-[14px]">
-                      star
-                    </span>
-                    Asosiy muqova
-                  </span>
-                  <p className="text-sm font-semibold text-white">Asosiy rasm qo‘shildi</p>
-                  <p className="text-xs text-white/80">Tavsiya: 1:1 kvadrat, 800x800px</p>
-                </div>
-                <label className="w-10 h-10 rounded-full bg-surface-container-lowest text-on-surface flex items-center justify-center shadow-md cursor-pointer active:scale-95 transition-transform">
-                  <span className="material-symbols-outlined text-[20px] text-primary">
-                    add_a_photo
-                  </span>
-                  <input
-                    type="file"
-                    accept="image/*"
-                    className="hidden"
-                    onChange={(e) => handleImageUpload(e, true)}
-                  />
-                </label>
+          <div className="flex items-center gap-3 flex-wrap">
+            {primaryImage ? (
+              <div className="relative w-28 h-28 rounded-xl overflow-hidden bg-surface-container border border-primary/40">
+                <img
+                  src={primaryImage.previewUrl}
+                  alt="Asosiy rasm"
+                  className="w-full h-full object-cover"
+                />
+                <span className="absolute top-1 left-1 px-1.5 py-0.5 rounded bg-primary text-on-primary text-[10px] font-bold">
+                  Asosiy
+                </span>
+                <button
+                  type="button"
+                  onClick={() => {
+                    URL.revokeObjectURL(primaryImage.previewUrl);
+                    setPrimaryImage(null);
+                  }}
+                  className="absolute top-1 right-1 w-6 h-6 rounded-full bg-error text-on-error flex items-center justify-center cursor-pointer"
+                >
+                  <span className="material-symbols-outlined text-[14px]">close</span>
+                </button>
               </div>
-            </div>
+            ) : (
+              <label className="w-28 h-28 rounded-xl bg-surface-container-low dark:bg-slate-800 border-2 border-dashed border-primary/40 hover:bg-surface-container flex flex-col items-center justify-center gap-1 text-primary cursor-pointer">
+                <span className="material-symbols-outlined text-[24px]">add_a_photo</span>
+                <span className="text-[11px] font-bold">Asosiy rasm</span>
+                <input
+                  type="file"
+                  accept="image/*"
+                  className="hidden"
+                  onChange={handlePrimaryUpload}
+                />
+              </label>
+            )}
+
+            {extraImages.map((img, i) => (
+              <div
+                key={`${img.previewUrl}-${i}`}
+                className="relative w-24 h-24 rounded-xl overflow-hidden bg-surface-container"
+              >
+                <img src={img.previewUrl} alt="Galereya" className="w-full h-full object-cover" />
+                <button
+                  type="button"
+                  onClick={() => removeExtraImage(i)}
+                  className="absolute top-1 right-1 w-5 h-5 rounded-full bg-error text-on-error flex items-center justify-center cursor-pointer"
+                >
+                  <span className="material-symbols-outlined text-[13px]">close</span>
+                </button>
+              </div>
+            ))}
+
+            {totalImageCount < 10 && (
+              <label className="w-24 h-24 rounded-xl bg-surface-container-low dark:bg-slate-800 hover:bg-surface-container flex flex-col items-center justify-center text-outline cursor-pointer">
+                <span className="material-symbols-outlined text-[22px] text-primary">
+                  add_photo_alternate
+                </span>
+                <span className="text-[11px] font-semibold mt-0.5">+ Galereya</span>
+                <input
+                  type="file"
+                  accept="image/*"
+                  multiple
+                  className="hidden"
+                  onChange={handleExtraUpload}
+                />
+              </label>
+            )}
           </div>
 
-          <div>
-            <div className="flex items-center justify-between mb-1.5">
-              <span className="text-xs font-semibold text-on-surface dark:text-slate-200">
-                Qo‘shimcha suratlar
-              </span>
-              <span className="text-[11px] text-on-surface-variant dark:text-slate-400">
-                4 tagacha
-              </span>
-            </div>
-            <div className="flex items-center gap-2 overflow-x-auto pb-1">
-              {images.slice(1).map((img, i) => (
-                <div
-                  key={i}
-                  className="relative w-20 h-20 rounded-xl overflow-hidden shrink-0 bg-surface-container shadow-sm"
-                >
-                  <SafeImage src={img} alt="Qo‘shimcha" className="w-full h-full object-cover" />
-                  <button
-                    type="button"
-                    aria-label="O‘chirish"
-                    onClick={() => removeExtraImage(i + 1)}
-                    className="absolute top-1 right-1 w-5 h-5 rounded-full bg-error text-on-error flex items-center justify-center shadow cursor-pointer"
-                  >
-                    <span className="material-symbols-outlined text-[13px]">close</span>
-                  </button>
-                </div>
-              ))}
-              {images.length < 5 &&
-                Array.from({ length: 5 - images.length }).map((_, slotIdx) => (
-                  <label
-                    key={slotIdx}
-                    className="w-20 h-20 rounded-xl bg-surface-container-low dark:bg-slate-800 hover:bg-surface-container transition-colors flex flex-col items-center justify-center text-on-surface-variant dark:text-slate-400 cursor-pointer shrink-0"
-                  >
-                    <span className="material-symbols-outlined text-[22px] text-primary">
-                      add_photo_alternate
-                    </span>
-                    <span className="text-[11px] font-semibold mt-0.5">
-                      Surat {images.length + slotIdx + 1}
-                    </span>
-                    <input
-                      type="file"
-                      accept="image/*"
-                      className="hidden"
-                      onChange={(e) => handleImageUpload(e, false)}
-                    />
-                  </label>
-                ))}
-            </div>
+          <div className="flex items-center justify-between gap-2 pt-1 text-xs">
+            <label className="inline-flex items-center gap-2 px-3 py-1.5 rounded-lg bg-surface-container-low dark:bg-slate-800 text-on-surface-variant dark:text-slate-300 font-semibold cursor-pointer">
+              <span className="material-symbols-outlined text-[16px]">videocam</span>
+              <span>{videoFile ? videoFile.name : 'Video yuklash (ixtiyoriy)'}</span>
+              <input
+                type="file"
+                accept="video/*"
+                className="hidden"
+                onChange={(e) => setVideoFile(e.target.files?.[0] || null)}
+              />
+            </label>
+            {videoFile && (
+              <button
+                type="button"
+                onClick={() => setVideoFile(null)}
+                className="text-error font-semibold cursor-pointer"
+              >
+                Videoni olib tashlash
+              </button>
+            )}
           </div>
         </section>
 
-        {/* Section 2: Multilingual Basic Details */}
-        <section className="bg-surface-container-lowest dark:bg-slate-900 rounded-2xl p-4 shadow-sm space-y-4">
-          <div>
-            <div className="flex items-center gap-2 mb-1">
-              <span className="w-2 h-4 rounded-full bg-primary" />
-              <h2 className="text-base font-bold text-on-surface dark:text-white">
-                Asosiy ma'lumotlar
-              </h2>
-            </div>
-            <p className="text-xs text-on-surface-variant dark:text-slate-400">
-              Har bir til uchun alohida nom va tavsif kiriting
-            </p>
+        {/* Section 2: Multilingual Name & Description */}
+        <section className="bg-surface-container-lowest dark:bg-slate-900 rounded-2xl p-4 shadow-sm space-y-4 border border-surface-container/60 dark:border-slate-800">
+          <div className="flex items-center gap-2">
+            <span className="w-2 h-4 rounded-full bg-primary" />
+            <h2 className="text-base font-bold text-on-surface dark:text-white">
+              Asosiy ma’lumotlar
+            </h2>
           </div>
 
           <div className="grid grid-cols-3 bg-surface-container-low dark:bg-slate-800 p-1 rounded-xl gap-1">
-            {[
-              { id: 'uz' as Language, label: 'O‘zbekcha' },
-              { id: 'ru' as Language, label: 'Русский' },
-              { id: 'en' as Language, label: 'English' },
-            ].map((tab) => (
+            {(
+              [
+                { id: 'uz' as Language, label: 'O‘zbekcha' },
+                { id: 'ru' as Language, label: 'Русский' },
+                { id: 'en' as Language, label: 'English' },
+              ] as const
+            ).map((tab) => (
               <button
                 key={tab.id}
                 type="button"
@@ -250,7 +550,7 @@ export const AddProductScreen: React.FC = () => {
                 className={`py-2 rounded-lg text-xs font-semibold transition-all cursor-pointer ${
                   activeLang === tab.id
                     ? 'bg-primary text-on-primary shadow-sm'
-                    : 'text-on-surface-variant dark:text-slate-400 hover:text-on-surface'
+                    : 'text-on-surface-variant dark:text-slate-400'
                 }`}
               >
                 {tab.label}
@@ -261,99 +561,42 @@ export const AddProductScreen: React.FC = () => {
           <div className="space-y-1.5">
             <label className="text-xs font-semibold text-on-surface dark:text-slate-200 flex items-center justify-between">
               <span>
-                Mahsulot nomi <span className="text-error font-bold">*</span>
+                Mahsulot nomi ({activeLang.toUpperCase()}){' '}
+                {activeLang === 'uz' && <span className="text-error font-bold">*</span>}
               </span>
-              <span className="text-[11px] text-on-surface-variant tabular-nums">
-                {names[activeLang].length} / 80
+              <span className="text-[11px] text-outline tabular-nums">
+                {names[activeLang].length} / 120
               </span>
             </label>
             <input
               type="text"
-              maxLength={80}
+              maxLength={120}
               value={names[activeLang]}
               onChange={(e) => setNames((prev) => ({ ...prev, [activeLang]: e.target.value }))}
-              placeholder="Masalan: Pishloqli Tandir Lavash"
-              className="w-full h-12 px-4 rounded-xl bg-surface-container-low dark:bg-slate-800 text-on-surface dark:text-white text-sm focus:outline-none focus:ring-2 focus:ring-primary"
+              placeholder="Masalan: Sut 1L yoki Tandir Lavash"
+              className="w-full h-11 px-3.5 rounded-xl bg-surface-container-low dark:bg-slate-800 text-on-surface dark:text-white text-sm focus:outline-none focus:ring-2 focus:ring-primary"
             />
           </div>
 
           <div className="space-y-1.5">
-            <label className="text-xs font-semibold text-on-surface dark:text-slate-200 flex items-center justify-between">
-              <span>Tavsifi</span>
-              <span className="text-[11px] text-on-surface-variant tabular-nums">
-                {descriptions[activeLang].length} / 300
-              </span>
+            <label className="text-xs font-semibold text-on-surface dark:text-slate-200 block">
+              Tavsifi ({activeLang.toUpperCase()})
             </label>
             <textarea
               rows={3}
-              maxLength={300}
+              maxLength={500}
               value={descriptions[activeLang]}
               onChange={(e) =>
                 setDescriptions((prev) => ({ ...prev, [activeLang]: e.target.value }))
               }
-              className="w-full p-4 rounded-xl bg-surface-container-low dark:bg-slate-800 text-on-surface dark:text-white text-sm focus:outline-none focus:ring-2 focus:ring-primary resize-none"
+              placeholder="Tarkibi, xususiyatlari haqida qisqacha..."
+              className="w-full p-3.5 rounded-xl bg-surface-container-low dark:bg-slate-800 text-on-surface dark:text-white text-sm focus:outline-none focus:ring-2 focus:ring-primary resize-none"
             />
           </div>
         </section>
 
-        {/* Section 3: Categories */}
-        <section className="bg-surface-container-lowest dark:bg-slate-900 rounded-2xl p-4 shadow-sm space-y-4">
-          <div className="flex items-center gap-2">
-            <span className="w-2 h-4 rounded-full bg-primary" />
-            <h2 className="text-base font-bold text-on-surface dark:text-white">
-              Kategoriya va turlar
-            </h2>
-          </div>
-
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-            <div className="space-y-1.5">
-              <label className="text-xs font-semibold text-on-surface dark:text-slate-200">
-                Kategoriyani tanlang <span className="text-error font-bold">*</span>
-              </label>
-              <div className="relative">
-                <select
-                  value={catOption}
-                  onChange={(e) => setCatOption(e.target.value)}
-                  className="w-full h-12 pl-4 pr-10 rounded-xl bg-surface-container-low dark:bg-slate-800 text-on-surface dark:text-white text-sm appearance-none focus:outline-none focus:ring-2 focus:ring-primary"
-                >
-                  <option value="fastfood">Fast Food &amp; Lavash</option>
-                  <option value="burgers">Burgerlar</option>
-                  <option value="ichimlik">Ichimliklar va sharbatlar</option>
-                  <option value="shirinlik">Desertlar va shirinliklar</option>
-                </select>
-                <span className="material-symbols-outlined absolute right-3 top-1/2 -translate-y-1/2 pointer-events-none text-on-surface-variant">
-                  expand_more
-                </span>
-              </div>
-            </div>
-
-            <div className="space-y-1.5">
-              <label className="text-xs font-semibold text-on-surface dark:text-slate-200">
-                Kichik kategoriya
-              </label>
-              <div className="relative">
-                <select
-                  value={subcategory}
-                  onChange={(e) => setSubcategory(e.target.value)}
-                  className="w-full h-12 pl-4 pr-10 rounded-xl bg-surface-container-low dark:bg-slate-800 text-on-surface dark:text-white text-sm appearance-none focus:outline-none focus:ring-2 focus:ring-primary"
-                >
-                  <option value="Lavashlar (Katta, Kichik, Tandir)">
-                    Lavashlar (Katta, Kichik, Tandir)
-                  </option>
-                  <option value="Burger va Sendvichlar">Burger va Sendvichlar</option>
-                  <option value="Hot-doglar">Hot-doglar</option>
-                  <option value="Doner va Shaurma">Doner va Shaurma</option>
-                </select>
-                <span className="material-symbols-outlined absolute right-3 top-1/2 -translate-y-1/2 pointer-events-none text-on-surface-variant">
-                  expand_more
-                </span>
-              </div>
-            </div>
-          </div>
-        </section>
-
-        {/* Section 4: Price & Discount */}
-        <section className="bg-surface-container-lowest dark:bg-slate-900 rounded-2xl p-4 shadow-sm space-y-4">
+        {/* Section 3: Price & Discount */}
+        <section className="bg-surface-container-lowest dark:bg-slate-900 rounded-2xl p-4 shadow-sm space-y-4 border border-surface-container/60 dark:border-slate-800">
           <div className="flex items-center gap-2">
             <span className="w-2 h-4 rounded-full bg-primary" />
             <h2 className="text-base font-bold text-on-surface dark:text-white">
@@ -369,228 +612,126 @@ export const AddProductScreen: React.FC = () => {
               <input
                 type="number"
                 min={0}
-                value={price}
-                onChange={(e) => setPrice(Math.max(0, Number(e.target.value) || 0))}
-                className="w-full h-12 px-4 rounded-xl bg-surface-container-low dark:bg-slate-800 text-on-surface dark:text-white text-base font-semibold focus:outline-none focus:ring-2 focus:ring-primary tabular-nums"
+                value={priceInput}
+                onChange={(e) => setPriceInput(e.target.value)}
+                placeholder="18000"
+                className="w-full h-11 px-3.5 rounded-xl bg-surface-container-low dark:bg-slate-800 text-on-surface dark:text-white text-base font-bold tabular-nums focus:outline-none focus:ring-2 focus:ring-primary"
               />
             </div>
+
             <div className="space-y-1.5">
               <label className="text-xs font-semibold text-on-surface dark:text-slate-200">
                 Chegirma (%)
               </label>
-              <div className="relative">
-                <input
-                  type="number"
-                  min={0}
-                  max={90}
-                  value={discountPercent}
-                  onChange={(e) =>
-                    setDiscountPercent(Math.min(90, Math.max(0, Number(e.target.value) || 0)))
-                  }
-                  className="w-full h-12 pl-4 pr-8 rounded-xl bg-surface-container-low dark:bg-slate-800 text-on-surface dark:text-white text-base font-semibold focus:outline-none focus:ring-2 focus:ring-primary tabular-nums"
-                />
-                <span className="absolute right-3 top-1/2 -translate-y-1/2 text-xs font-semibold text-on-surface-variant">
-                  %
-                </span>
-              </div>
-            </div>
-          </div>
-
-          <div className="flex items-center gap-2 flex-wrap">
-            <span className="text-[11px] font-semibold text-on-surface-variant dark:text-slate-400 mr-1">
-              Tezkor aksiya:
-            </span>
-            {[0, 10, 15, 20].map((val) => (
-              <button
-                key={val}
-                type="button"
-                onClick={() => setDiscountPercent(val)}
-                className={`px-3 py-1 rounded-full text-xs font-semibold transition-colors cursor-pointer ${
-                  discountPercent === val
-                    ? 'bg-primary text-on-primary'
-                    : 'bg-surface-container dark:bg-slate-800 text-on-surface dark:text-slate-200 hover:bg-surface-container-high'
-                }`}
-              >
-                {val === 0 ? '0%' : `-${val}%`}
-              </button>
-            ))}
-          </div>
-
-          <div className="p-4 rounded-xl bg-secondary-container/40 dark:bg-emerald-950/50 flex items-center justify-between">
-            <div className="flex items-center gap-3">
-              <div className="w-10 h-10 rounded-full bg-secondary-container flex items-center justify-center text-on-secondary-container">
-                <span className="material-symbols-outlined material-symbols-filled text-[20px]">
-                  payments
-                </span>
-              </div>
-              <div>
-                <p className="text-xs text-on-secondary-container dark:text-emerald-300">
-                  Mijoz ko‘radigan narx
-                </p>
-                <p className="text-lg font-bold text-on-secondary-container dark:text-emerald-100 tabular-nums">
-                  {formatSum(finalPrice)} so‘m
-                </p>
-              </div>
-            </div>
-            {discountPercent > 0 && (
-              <span className="px-2.5 py-1 rounded-md bg-error text-on-error text-xs font-bold">
-                -{discountPercent}%
-              </span>
-            )}
-          </div>
-        </section>
-
-        {/* Section 5: Inventory & SKU */}
-        <section className="bg-surface-container-lowest dark:bg-slate-900 rounded-2xl p-4 shadow-sm space-y-4">
-          <div className="flex items-center gap-2">
-            <span className="w-2 h-4 rounded-full bg-primary" />
-            <h2 className="text-base font-bold text-on-surface dark:text-white">
-              Ombor va zaxira hisobi
-            </h2>
-          </div>
-
-          <div className="grid grid-cols-2 gap-3">
-            <div className="space-y-1.5">
-              <label className="text-xs font-semibold text-on-surface dark:text-slate-200">
-                Boshlang‘ich qoldiq <span className="text-error font-bold">*</span>
-              </label>
-              <div className="relative">
-                <input
-                  type="number"
-                  min={0}
-                  value={stock}
-                  onChange={(e) => setStock(Math.max(0, Number(e.target.value) || 0))}
-                  className="w-full h-12 pl-4 pr-12 rounded-xl bg-surface-container-low dark:bg-slate-800 text-on-surface dark:text-white text-base font-semibold focus:outline-none focus:ring-2 focus:ring-primary tabular-nums"
-                />
-                <span className="absolute right-3 top-1/2 -translate-y-1/2 text-xs text-on-surface-variant">
-                  dona
-                </span>
-              </div>
-            </div>
-
-            <div className="space-y-1.5">
-              <label className="text-xs font-semibold text-on-surface dark:text-slate-200">
-                Ogohlantirish
-              </label>
-              <div className="relative">
-                <input
-                  type="number"
-                  min={1}
-                  value={threshold}
-                  onChange={(e) => setThreshold(Math.max(1, Number(e.target.value) || 1))}
-                  className="w-full h-12 pl-4 pr-12 rounded-xl bg-surface-container-low dark:bg-slate-800 text-on-surface dark:text-white text-base font-semibold focus:outline-none focus:ring-2 focus:ring-primary tabular-nums"
-                />
-                <span className="absolute right-3 top-1/2 -translate-y-1/2 text-xs text-on-surface-variant">
-                  dona
-                </span>
-              </div>
-            </div>
-          </div>
-
-          <div className="space-y-1.5">
-            <label className="text-xs font-semibold text-on-surface dark:text-slate-200">
-              Artikul / SKU yoki Shtrix-kod
-            </label>
-            <div className="flex items-center gap-2">
-              <div className="relative flex-1">
-                <span className="material-symbols-outlined absolute left-3 top-1/2 -translate-y-1/2 text-on-surface-variant text-[20px]">
-                  qr_code_2
-                </span>
-                <input
-                  type="text"
-                  value={sku}
-                  onChange={(e) => setSku(e.target.value.toUpperCase())}
-                  className="w-full h-12 pl-10 pr-4 rounded-xl bg-surface-container-low dark:bg-slate-800 text-on-surface dark:text-white text-sm font-semibold tracking-wider uppercase focus:outline-none focus:ring-2 focus:ring-primary"
-                />
-              </div>
-              <button
-                type="button"
-                aria-label="Shtrix-kodni generatsiya qilish"
-                onClick={() => {
-                  const gen = `LV-${Math.floor(1000 + Math.random() * 9000)}`;
-                  setSku(gen);
-                  showToast(`Yangi SKU yaratildi: #${gen}`, 'barcode_scanner');
-                }}
-                className="h-12 w-12 rounded-xl bg-primary text-on-primary flex items-center justify-center shadow-sm active:scale-95 transition-transform cursor-pointer"
-              >
-                <span className="material-symbols-outlined text-[24px]">barcode_scanner</span>
-              </button>
-            </div>
-            <p className="text-xs text-on-surface-variant dark:text-slate-400">
-              Zaxiradagi mahsulot {threshold} tadan kam qolganda bildirishnoma yuboriladi.
-            </p>
-          </div>
-        </section>
-
-        {/* Section 6: Prep Time & Status */}
-        <section className="bg-surface-container-lowest dark:bg-slate-900 rounded-2xl p-4 shadow-sm space-y-4">
-          <div className="flex items-center gap-2">
-            <span className="w-2 h-4 rounded-full bg-primary" />
-            <h2 className="text-base font-bold text-on-surface dark:text-white">
-              Qo‘shimcha parametrlar &amp; Oshxona
-            </h2>
-          </div>
-
-          <div className="space-y-1.5">
-            <label className="text-xs font-semibold text-on-surface dark:text-slate-200">
-              Tayyorlash vaqti (daqiqa)
-            </label>
-            <div className="grid grid-cols-4 gap-2">
-              {[10, 15, 25, 35].map((mins) => (
-                <button
-                  key={mins}
-                  type="button"
-                  onClick={() => setPrepTime(mins)}
-                  className={`py-2.5 rounded-xl text-xs font-semibold transition-all cursor-pointer ${
-                    prepTime === mins
-                      ? 'bg-primary text-on-primary shadow-sm'
-                      : 'bg-surface-container-low dark:bg-slate-800 text-on-surface dark:text-slate-200 hover:bg-surface-container'
-                  }`}
-                >
-                  {mins} daq
-                </button>
-              ))}
-            </div>
-          </div>
-
-          <label className="flex items-center justify-between p-4 rounded-xl bg-surface-container-low dark:bg-slate-800 cursor-pointer select-none">
-            <div className="pr-3">
-              <div className="text-sm font-semibold text-on-surface dark:text-white">
-                Sotuvda faol
-              </div>
-              <div className="text-xs text-on-surface-variant dark:text-slate-400">
-                Ilovada va menyuda mijozlarga darhol ko‘rinadi
-              </div>
-            </div>
-            <input
-              type="checkbox"
-              checked={isActive}
-              onChange={(e) => setIsActive(e.target.checked)}
-              className="sr-only"
-            />
-            <span
-              className={`relative w-12 h-7 rounded-full transition-colors p-0.5 shrink-0 ${
-                isActive ? 'bg-primary' : 'bg-surface-container-highest dark:bg-slate-700'
-              }`}
-            >
-              <span
-                className={`block w-6 h-6 bg-white rounded-full shadow transition-transform ${
-                  isActive ? 'translate-x-5' : 'translate-x-0'
-                }`}
+              <input
+                type="number"
+                min={0}
+                max={95}
+                value={discountPercent}
+                onChange={(e) =>
+                  setDiscountPercent(Math.min(95, Math.max(0, Number(e.target.value) || 0)))
+                }
+                className="w-full h-11 px-3.5 rounded-xl bg-surface-container-low dark:bg-slate-800 text-on-surface dark:text-white text-base font-bold tabular-nums focus:outline-none focus:ring-2 focus:ring-primary"
               />
+            </div>
+          </div>
+
+          <div className="p-3.5 rounded-xl bg-secondary-container/40 dark:bg-emerald-950/40 flex items-center justify-between">
+            <span className="text-xs font-semibold text-on-secondary-container dark:text-emerald-300">
+              Mijoz ko‘radigan yakuniy narx:
             </span>
-          </label>
+            <span className="text-base font-bold text-on-secondary-container dark:text-emerald-100 tabular-nums">
+              {formatSum(finalPrice)} so‘m
+            </span>
+          </div>
         </section>
+
+        {/* Section 4: Auto Warehouse Item */}
+        <AutoWarehouseItemSection
+          draft={autoWarehouseDraft}
+          onChange={setAutoWarehouseDraft}
+          onUnitManualChange={() => setWarehouseUnitManual(true)}
+          warehouseItems={warehouseItems}
+          defaultNamePlaceholder={names[activeLang] || names.uz || 'Mahsulot nomidan olinadi'}
+          defaultImagePreviewUrl={primaryImage?.previewUrl || (matchedMaster?.image_url ? resolveMediaUrl(matchedMaster.image_url) : null)}
+          allowImageUpload
+          isSetProduct={productType === 'set'}
+        />
+
+        {/* Section 5+: Categories, Units, Attributes, Variations, Ingredients & Logistics */}
+        <ProductCatalogSection
+          isRestaurant={isRestaurant}
+          categories={categories}
+          menuCategories={menuCategories}
+          attributeDefinitions={attributeDefinitions}
+          onAttributeDefinitionsChange={setAttributeDefinitions}
+          warehouseItems={warehouseItems}
+          categoryId={categoryId}
+          onCategoryIdChange={setCategoryId}
+          menuCategoryId={menuCategoryId}
+          onMenuCategoryIdChange={setMenuCategoryId}
+          saleUnit={saleUnit}
+          onSaleUnitChange={handleSaleUnitChange}
+          quantityStep={quantityStep}
+          onQuantityStepChange={setQuantityStep}
+          minQuantity={minQuantity}
+          onMinQuantityChange={setMinQuantity}
+          unitLabel={unitLabel}
+          onUnitLabelChange={setUnitLabel}
+          weight={weight}
+          onWeightChange={setWeight}
+          barcode={barcode}
+          onBarcodeChange={setBarcode}
+          mxikCode={mxikCode}
+          onMxikCodeChange={setMxikCode}
+          prepTime={prepTime}
+          onPrepTimeChange={setPrepTime}
+          productType={productType}
+          onProductTypeChange={setProductType}
+          temperatureRequirement={temperatureRequirement}
+          onTemperatureRequirementChange={setTemperatureRequirement}
+          sizeCategory={sizeCategory}
+          onSizeCategoryChange={setSizeCategory}
+          isFragile={isFragile}
+          onIsFragileChange={setIsFragile}
+          requiresDrinkHolder={requiresDrinkHolder}
+          onRequiresDrinkHolderChange={setRequiresDrinkHolder}
+          maxDeliveryTime={maxDeliveryTime}
+          onMaxDeliveryTimeChange={setMaxDeliveryTime}
+          availabilityMode={availabilityMode}
+          onAvailabilityModeChange={setAvailabilityMode}
+          preorderLeadTime={preorderLeadTime}
+          onPreorderLeadTimeChange={setPreorderLeadTime}
+          availableFrom={availableFrom}
+          onAvailableFromChange={setAvailableFrom}
+          availabilityNoteUz={availabilityNoteUz}
+          onAvailabilityNoteUzChange={setAvailabilityNoteUz}
+          commissionType={commissionType}
+          onCommissionTypeChange={setCommissionType}
+          commissionValue={commissionValue}
+          onCommissionValueChange={setCommissionValue}
+          selectedAttributeTermIds={selectedAttributeTermIds}
+          onSelectedAttributeTermIdsChange={setSelectedAttributeTermIds}
+          ingredients={ingredients}
+          onIngredientsChange={setIngredients}
+          variations={variations}
+          onVariationsChange={setVariations}
+          onLookupBarcode={handleLookupBarcode}
+          barcodeLookingUp={barcodeLookingUp}
+          autoWarehouseEnabled={autoWarehouseDraft.enabled}
+          showToast={showToast}
+        />
 
         {/* Sticky Bottom CTA */}
         <div className="fixed bottom-0 inset-x-0 lg:left-72 z-40 bg-surface-container-lowest/95 dark:bg-slate-900/95 backdrop-blur-md px-4 py-3 shadow-[0_-4px_16px_rgba(0,0,0,0.06)] pb-safe">
           <div className="max-w-3xl mx-auto">
             <button
               type="submit"
-              className="w-full h-12 bg-primary hover:bg-primary-container text-on-primary text-base font-bold rounded-xl flex items-center justify-center gap-2 shadow-md active:scale-[0.98] transition-all cursor-pointer"
+              disabled={submitting}
+              className="w-full h-12 bg-primary hover:bg-primary-container disabled:opacity-60 text-on-primary text-sm sm:text-base font-bold rounded-xl flex items-center justify-center gap-2 shadow-md active:scale-[0.98] transition-all cursor-pointer"
             >
-              <span className="material-symbols-outlined text-[22px]">check_circle</span>
-              <span>Mahsulotni saqlash va chiqarish</span>
+              <span className="material-symbols-outlined text-[20px]">check_circle</span>
+              <span>{submitting ? 'Yuborilmoqda...' : 'Mahsulotni saqlash va yuborish'}</span>
             </button>
           </div>
         </div>

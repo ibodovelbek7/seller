@@ -1,30 +1,41 @@
-import React, { useMemo, useState } from 'react';
+import React, { useMemo, useRef, useState } from 'react';
+import { ErrorRetryBanner } from '../components/ApiStateNotice';
 import { AppShell } from '../components/AppShell';
 import { SafeImage } from '../components/SafeImage';
+import { CardGridSkeleton } from '../components/Skeleton';
 import { DEFAULT_FILTERS, useApp } from '../context/AppContext';
 import { formatSum } from '../data/seedData';
+import { getReadableErrorMessage } from '../services/apiClient';
+import { productsApi } from '../services/productsApi';
 import { Product } from '../types';
 import { isProductLowStock, isProductOutOfStock } from '../utils/productAnalyticsHelpers';
+import { getModerationBadgeMeta } from '../utils/productHelpers';
 
 type QuickChip =
   | 'all'
   | 'active'
   | 'low_stock'
   | 'out_of_stock'
+  | 'pending'
   | 'inactive'
-  | 'fastfood'
-  | 'drinks';
+  | `cat:${string}`;
 
 export const ProductsScreen: React.FC = () => {
   const {
     stores,
+    storesLoading,
+    storesError,
     selectedStoreId,
     selectStore,
     products,
+    productsLoading,
+    productsError,
     filters,
     setFilterSheetOpen,
     openQuickStock,
     toggleProductActive,
+    toggleProductInStock,
+    refreshProducts,
     navigate,
     showToast,
   } = useApp();
@@ -34,29 +45,45 @@ export const ProductsScreen: React.FC = () => {
   const [activeChip, setActiveChip] = useState<QuickChip>('all');
   const [auditMode, setAuditMode] = useState(false);
   const [scannerModalOpen, setScannerModalOpen] = useState(false);
+  const [csvUploading, setCsvUploading] = useState(false);
+  const [csvDownloading, setCsvDownloading] = useState(false);
+  const [togglingStockId, setTogglingStockId] = useState<string | null>(null);
+  const csvInputRef = useRef<HTMLInputElement>(null);
 
   const storeProducts = useMemo(
     () => (currentStore ? products.filter((p) => p.storeId === currentStore.id) : []),
     [products, currentStore]
   );
 
+  const dynamicCategories = useMemo(() => {
+    const map = new Map<string, { key: string; label: string; count: number }>();
+    for (const p of storeProducts) {
+      if (!p.categoryKey || !p.category) continue;
+      const existing = map.get(p.categoryKey);
+      if (existing) {
+        existing.count += 1;
+      } else {
+        map.set(p.categoryKey, { key: p.categoryKey, label: p.category, count: 1 });
+      }
+    }
+    return Array.from(map.values()).slice(0, 8);
+  }, [storeProducts]);
+
   const counts = useMemo(() => {
     const active = storeProducts.filter((p) => p.isActive && !isProductOutOfStock(p)).length;
     const lowStock = storeProducts.filter((p) => isProductLowStock(p)).length;
     const outOfStock = storeProducts.filter((p) => isProductOutOfStock(p)).length;
-    const inactive = storeProducts.filter((p) => !p.isActive).length;
-    const fastfood = storeProducts.filter(
-      (p) => p.categoryKey === 'lavash' || p.categoryKey === 'burgers' || p.categoryKey === 'pizza'
+    const pending = storeProducts.filter(
+      (p) => p.moderationStatus === 'pending' || p.moderationStatus === 'rejected'
     ).length;
-    const drinks = storeProducts.filter((p) => p.categoryKey === 'drinks').length;
+    const inactive = storeProducts.filter((p) => !p.isActive).length;
     return {
       all: storeProducts.length,
       active,
       lowStock,
       outOfStock,
+      pending,
       inactive,
-      fastfood,
-      drinks,
     };
   }, [storeProducts]);
 
@@ -73,7 +100,11 @@ export const ProductsScreen: React.FC = () => {
   }, [filters]);
 
   const getFinalPrice = (p: Product) =>
-    p.discountPercent > 0 ? Math.round(p.price * (1 - p.discountPercent / 100)) : p.price;
+    p.finalPrice !== undefined
+      ? p.finalPrice
+      : p.discountPercent > 0
+      ? Math.round(p.price * (1 - p.discountPercent / 100))
+      : p.price;
 
   const filteredProducts = useMemo(() => {
     const q = search.trim().toLowerCase();
@@ -88,19 +119,22 @@ export const ProductsScreen: React.FC = () => {
         if (!matchesQuery) return false;
       }
 
-      // Horizontal chip filter
       if (activeChip === 'active' && !(p.isActive && !isProductOutOfStock(p))) return false;
       if (activeChip === 'low_stock' && !isProductLowStock(p)) return false;
       if (activeChip === 'out_of_stock' && !isProductOutOfStock(p)) return false;
-      if (activeChip === 'inactive' && p.isActive) return false;
       if (
-        activeChip === 'fastfood' &&
-        !['lavash', 'burgers', 'pizza'].includes(p.categoryKey)
-      )
+        activeChip === 'pending' &&
+        p.moderationStatus !== 'pending' &&
+        p.moderationStatus !== 'rejected'
+      ) {
         return false;
-      if (activeChip === 'drinks' && p.categoryKey !== 'drinks') return false;
+      }
+      if (activeChip === 'inactive' && p.isActive) return false;
+      if (activeChip.startsWith('cat:')) {
+        const targetKey = activeChip.slice(4);
+        if (p.categoryKey !== targetKey) return false;
+      }
 
-      // Sheet filters
       if (!filters.categories.includes('all') && !filters.categories.includes(p.categoryKey)) {
         return false;
       }
@@ -112,7 +146,10 @@ export const ProductsScreen: React.FC = () => {
       if (filters.stockLevel === 'out_of_stock' && !isProductOutOfStock(p)) return false;
 
       const finalPrice = getFinalPrice(p);
-      if (finalPrice < filters.minPrice || finalPrice > filters.maxPrice) return false;
+      if (finalPrice < filters.minPrice) return false;
+      if (filters.maxPrice !== DEFAULT_FILTERS.maxPrice && finalPrice > filters.maxPrice) {
+        return false;
+      }
       if (filters.discountOnly && p.discountPercent <= 0) return false;
 
       return true;
@@ -160,14 +197,29 @@ export const ProductsScreen: React.FC = () => {
     },
     {
       id: 'out_of_stock',
-      label: 'Tugagan',
+      label: 'Stop-list / Tugagan',
       count: counts.outOfStock,
       dotColor: 'bg-error',
       badgeTone: 'error',
     },
+    ...(counts.pending > 0
+      ? [
+          {
+            id: 'pending' as QuickChip,
+            label: 'Moderatsiya',
+            count: counts.pending,
+            dotColor: 'bg-amber-500',
+            badgeTone: 'amber' as const,
+          },
+        ]
+      : []),
     { id: 'inactive', label: 'Nofaol', count: counts.inactive },
-    { id: 'fastfood', label: 'Fast Food', count: counts.fastfood, icon: 'lunch_dining' },
-    { id: 'drinks', label: 'Ichimliklar', count: counts.drinks, icon: 'local_drink' },
+    ...dynamicCategories.map((cat) => ({
+      id: `cat:${cat.key}` as QuickChip,
+      label: cat.label,
+      count: cat.count,
+      icon: 'category',
+    })),
   ];
 
   const handleToggleAudit = () => {
@@ -179,6 +231,58 @@ export const ProductsScreen: React.FC = () => {
         : 'Taftish rejimi yakunlandi',
       'inventory'
     );
+  };
+
+  const handleCsvExport = async () => {
+    if (!currentStore) return;
+    setCsvDownloading(true);
+    try {
+      await productsApi.downloadCsv(Number(currentStore.id));
+      showToast('CSV fayl yuklab olindi', 'download');
+    } catch (err) {
+      showToast(getReadableErrorMessage(err, 'CSV eksportda xatolik'), 'error');
+    } finally {
+      setCsvDownloading(false);
+    }
+  };
+
+  const handleCsvUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    if (!file || !currentStore) return;
+    if (!file.name.toLowerCase().endsWith('.csv')) {
+      showToast('Faqat .csv formatidagi fayl yuklash mumkin', 'error');
+      return;
+    }
+    setCsvUploading(true);
+    try {
+      const res = await productsApi.uploadCsv(Number(currentStore.id), file);
+      const okCount = Number(res?.success_count ?? 0);
+      const errCount = Number(res?.error_count ?? 0);
+      if (errCount > 0) {
+        const firstErr = Array.isArray(res?.errors) && res.errors[0] ? ` (${res.errors[0]})` : '';
+        showToast(
+          `CSV import: ${okCount} ta qo‘shildi, ${errCount} ta xato${firstErr}`,
+          'warning'
+        );
+      } else {
+        showToast(`CSV import: ${okCount} ta mahsulot qo‘shildi`, 'check_circle');
+      }
+      await refreshProducts(currentStore.id);
+    } catch (err) {
+      showToast(getReadableErrorMessage(err, 'CSV faylni yuklab bo‘lmadi'), 'error');
+    } finally {
+      setCsvUploading(false);
+    }
+  };
+
+  const handleQuickToggleInStock = async (product: Product) => {
+    setTogglingStockId(product.id);
+    try {
+      await toggleProductInStock(product.id, !product.inStock);
+    } finally {
+      setTogglingStockId(null);
+    }
   };
 
   return (
@@ -196,7 +300,7 @@ export const ProductsScreen: React.FC = () => {
         </button>
       }
     >
-      <div className="flex flex-col gap-4 pb-8">
+      <div className="flex flex-col gap-4 pb-24">
         {/* Search & Barcode Scan Header */}
         <div className="flex items-center gap-2">
           <div className="relative flex-1">
@@ -233,7 +337,7 @@ export const ProductsScreen: React.FC = () => {
           </button>
         </div>
 
-        {/* Horizontally Scrollable Status Chips */}
+        {/* Horizontally Scrollable Status & Dynamic Category Chips */}
         <div className="flex items-center gap-2 overflow-x-auto no-scrollbar py-0.5 -mx-4 px-4 lg:mx-0 lg:px-0">
           {chips.map((chip) => {
             const isSelected = activeChip === chip.id;
@@ -283,7 +387,7 @@ export const ProductsScreen: React.FC = () => {
           })}
         </div>
 
-        {/* Store Summary Banner & Store Switcher */}
+        {/* Store Summary Banner & Actions */}
         <div className="flex flex-wrap items-center justify-between gap-3 px-4 py-3 rounded-2xl bg-gradient-to-r from-surface-container-low to-secondary-container/20 dark:from-slate-900 dark:to-emerald-950/40 shadow-sm border border-surface-container/60 dark:border-slate-800">
           <div className="flex items-center gap-2.5 min-w-0">
             <div className="w-9 h-9 rounded-xl bg-primary/10 flex items-center justify-center text-primary shrink-0">
@@ -293,7 +397,7 @@ export const ProductsScreen: React.FC = () => {
               <div className="flex items-center gap-1.5 flex-wrap">
                 <select
                   aria-label="Do‘konni tanlang"
-                  value={currentStore.id}
+                  value={currentStore?.id || ''}
                   onChange={(e) => selectStore(e.target.value)}
                   className="bg-transparent font-bold text-sm text-on-surface dark:text-white focus:outline-none cursor-pointer pr-1"
                 >
@@ -303,15 +407,17 @@ export const ProductsScreen: React.FC = () => {
                     </option>
                   ))}
                 </select>
-                <span
-                  className={`px-2 py-0.5 rounded-full text-[10px] font-bold ${
-                    currentStore.isPaused
-                      ? 'bg-error-container text-on-error-container'
-                      : 'bg-primary/15 text-primary dark:bg-emerald-900/50 dark:text-emerald-300'
-                  }`}
-                >
-                  {currentStore.isPaused ? 'Pauzada' : 'Ochiq'}
-                </span>
+                {currentStore && (
+                  <span
+                    className={`px-2 py-0.5 rounded-full text-[10px] font-bold ${
+                      currentStore.isPaused
+                        ? 'bg-error-container text-on-error-container'
+                        : 'bg-primary/15 text-primary dark:bg-emerald-900/50 dark:text-emerald-300'
+                    }`}
+                  >
+                    {currentStore.isPaused ? 'Pauzada' : 'Ochiq'}
+                  </span>
+                )}
               </div>
               <span className="text-xs text-on-surface-variant dark:text-slate-400">
                 Jami {counts.all} ta mahsulot ·{' '}
@@ -340,6 +446,49 @@ export const ProductsScreen: React.FC = () => {
             >
               <span className="material-symbols-outlined text-[16px]">warehouse</span>
               <span>Ombor</span>
+            </button>
+
+            <input
+              ref={csvInputRef}
+              type="file"
+              accept=".csv,text/csv"
+              className="hidden"
+              onChange={(e) => void handleCsvUpload(e)}
+            />
+            <button
+              type="button"
+              disabled={csvUploading}
+              onClick={() => csvInputRef.current?.click()}
+              className="px-3 py-1.5 rounded-xl text-xs font-semibold shadow-sm active:scale-95 transition-all flex items-center gap-1 cursor-pointer bg-surface-container-lowest dark:bg-slate-800 text-on-surface dark:text-slate-200 hover:bg-white disabled:opacity-50"
+            >
+              <span className="material-symbols-outlined text-[16px]">upload_file</span>
+              <span>{csvUploading ? 'Yuklanmoqda...' : 'CSV Import'}</span>
+            </button>
+
+            <button
+              type="button"
+              disabled={csvDownloading}
+              onClick={() => void handleCsvExport()}
+              className="px-3 py-1.5 rounded-xl text-xs font-semibold shadow-sm active:scale-95 transition-all flex items-center gap-1 cursor-pointer bg-surface-container-lowest dark:bg-slate-800 text-on-surface dark:text-slate-200 hover:bg-white disabled:opacity-50"
+            >
+              <span className="material-symbols-outlined text-[16px]">download</span>
+              <span>{csvDownloading ? 'Yuklanmoqda...' : 'CSV Eksport'}</span>
+            </button>
+
+            <button
+              type="button"
+              disabled={productsLoading || !currentStore}
+              onClick={() => void refreshProducts(currentStore?.id)}
+              className="px-3 py-1.5 rounded-xl text-xs font-semibold shadow-sm active:scale-95 transition-all flex items-center gap-1 cursor-pointer bg-surface-container-lowest dark:bg-slate-800 text-on-surface dark:text-slate-200 hover:bg-white disabled:opacity-50"
+            >
+              <span
+                className={`material-symbols-outlined text-[16px] ${
+                  productsLoading ? 'animate-spin' : ''
+                }`}
+              >
+                refresh
+              </span>
+              <span>{productsLoading ? 'Yangilanmoqda...' : 'Yangilash'}</span>
             </button>
 
             <button
@@ -378,31 +527,52 @@ export const ProductsScreen: React.FC = () => {
           </div>
         )}
 
+        {(productsError || storesError) && (
+          <ErrorRetryBanner
+            message={productsError || storesError || 'Mahsulotlarni yuklashda xatolik'}
+            onRetry={() => void refreshProducts(currentStore?.id)}
+          />
+        )}
+
         {/* Products Feed */}
-        {filteredProducts.length === 0 ? (
+        {(productsLoading || storesLoading) && storeProducts.length === 0 ? (
+          <CardGridSkeleton count={4} />
+        ) : filteredProducts.length === 0 ? (
           <div className="bg-surface-container-lowest dark:bg-slate-900 rounded-2xl p-8 text-center shadow-sm flex flex-col items-center gap-3">
             <div className="w-14 h-14 rounded-full bg-surface-container dark:bg-slate-800 flex items-center justify-center text-outline">
               <span className="material-symbols-outlined text-[28px]">inventory_2</span>
             </div>
             <div>
               <h3 className="text-base font-bold text-on-surface dark:text-white">
-                Mos mahsulot topilmadi
+                {storeProducts.length === 0 ? 'Mahsulotlar topilmadi' : 'Mos mahsulot topilmadi'}
               </h3>
               <p className="text-xs text-on-surface-variant dark:text-slate-400 mt-1">
-                Qidiruv so‘zini o‘zgartiring yoki filtrlarni tozalang.
+                {storeProducts.length === 0
+                  ? 'Tanlangan do‘kon uchun mahsulotlar yuklanmadi yoki hali qo‘shilmagan.'
+                  : 'Qidiruv so‘zini o‘zgartiring yoki filtrlarni tozalang.'}
               </p>
             </div>
             <div className="flex items-center gap-2 mt-1">
-              <button
-                type="button"
-                onClick={() => {
-                  setSearch('');
-                  setActiveChip('all');
-                }}
-                className="px-4 py-2 rounded-xl bg-surface-container dark:bg-slate-800 text-on-surface dark:text-slate-200 text-xs font-semibold cursor-pointer"
-              >
-                Tozalash
-              </button>
+              {storeProducts.length === 0 ? (
+                <button
+                  type="button"
+                  onClick={() => void refreshProducts(currentStore?.id)}
+                  className="px-4 py-2 rounded-xl bg-surface-container dark:bg-slate-800 text-on-surface dark:text-slate-200 text-xs font-semibold cursor-pointer"
+                >
+                  Yangilash
+                </button>
+              ) : (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setSearch('');
+                    setActiveChip('all');
+                  }}
+                  className="px-4 py-2 rounded-xl bg-surface-container dark:bg-slate-800 text-on-surface dark:text-slate-200 text-xs font-semibold cursor-pointer"
+                >
+                  Tozalash
+                </button>
+              )}
               <button
                 type="button"
                 onClick={() => navigate('add-product')}
@@ -418,6 +588,8 @@ export const ProductsScreen: React.FC = () => {
               const isOut = isProductOutOfStock(product);
               const isLow = isProductLowStock(product);
               const finalPrice = getFinalPrice(product);
+              const modBadge = getModerationBadgeMeta(product.moderationStatus);
+              const isStopListed = !product.inStock;
 
               return (
                 <div
@@ -447,7 +619,7 @@ export const ProductsScreen: React.FC = () => {
                       {isOut ? (
                         <div className="absolute inset-0 bg-inverse-surface/45 flex items-center justify-center">
                           <span className="text-[10px] text-white font-bold bg-error/90 px-1.5 py-0.5 rounded">
-                            Tugadi
+                            {isStopListed ? 'Stop-list' : 'Tugadi'}
                           </span>
                         </div>
                       ) : (
@@ -465,13 +637,35 @@ export const ProductsScreen: React.FC = () => {
 
                     <div className="flex flex-col flex-1 min-w-0 justify-between">
                       <div>
-                        <div className="flex items-center justify-between gap-1">
+                        <div className="flex items-center justify-between gap-1.5 flex-wrap">
                           <span className="text-[11px] font-semibold text-outline dark:text-slate-400 uppercase tracking-wider truncate">
                             {product.category}
                           </span>
-                          <span className="text-[11px] font-semibold text-outline dark:text-slate-400 shrink-0">
-                            SKU: {product.sku}
-                          </span>
+                          <div className="flex items-center gap-1 shrink-0">
+                            {product.productType === 'set' && (
+                              <span className="px-1.5 py-0.5 rounded bg-primary/10 text-primary text-[10px] font-bold">
+                                SET
+                              </span>
+                            )}
+                            {product.hasVariations && (product.variationsCount ?? 0) > 0 && (
+                              <span className="px-1.5 py-0.5 rounded bg-secondary-container/70 text-on-secondary-container text-[10px] font-semibold">
+                                {product.variationsCount} var.
+                              </span>
+                            )}
+                            {product.moderationStatus !== 'approved' && (
+                              <span
+                                className={`px-1.5 py-0.5 rounded text-[10px] font-bold ${
+                                  modBadge.tone === 'red'
+                                    ? 'bg-error-container text-on-error-container'
+                                    : modBadge.tone === 'amber'
+                                    ? 'bg-amber-100 text-amber-800 dark:bg-amber-900/40 dark:text-amber-300'
+                                    : 'bg-surface-container text-on-surface-variant'
+                                }`}
+                              >
+                                {modBadge.label}
+                              </span>
+                            )}
+                          </div>
                         </div>
                         <h3
                           onClick={() => navigate('edit-product', { productId: product.id })}
@@ -479,6 +673,11 @@ export const ProductsScreen: React.FC = () => {
                         >
                           {product.name.uz}
                         </h3>
+                        {product.moderationStatus === 'rejected' && product.rejectionReason && (
+                          <p className="text-[11px] text-error truncate mt-0.5">
+                            Sabab: {product.rejectionReason}
+                          </p>
+                        )}
                       </div>
 
                       <div className="flex items-baseline justify-between gap-2 mt-1">
@@ -515,17 +714,27 @@ export const ProductsScreen: React.FC = () => {
                       <div className="flex items-center gap-1.5">
                         <span className="w-2 h-2 rounded-full bg-error" />
                         <span className="text-xs font-bold text-error dark:text-red-400 tabular-nums">
-                          0 {product.unit}
+                          {product.isStockTracked ? `0 ${product.unit}` : 'Stop-list'}
                         </span>
                         <span className="text-[11px] text-on-error-container dark:text-red-200 bg-error-container dark:bg-red-900/60 px-2 py-0.5 rounded-full font-semibold">
-                          Tugagan
+                          {isStopListed ? 'Vaqtincha tugagan' : 'Tugagan'}
                         </span>
                       </div>
 
-                      <div className="flex items-center gap-2.5">
+                      <div className="flex items-center gap-2">
+                        {isStopListed && (
+                          <button
+                            type="button"
+                            disabled={togglingStockId === product.id}
+                            onClick={() => void handleQuickToggleInStock(product)}
+                            className="px-2.5 py-1.5 rounded-lg bg-primary text-on-primary text-xs font-semibold hover:bg-primary-container active:scale-95 transition-all cursor-pointer disabled:opacity-50"
+                          >
+                            Sotuvga qaytarish
+                          </button>
+                        )}
                         <label className="flex items-center gap-1.5 cursor-pointer select-none">
                           <span className="text-[11px] font-semibold text-outline dark:text-slate-400">
-                            Ko‘rsatish:
+                            Faol:
                           </span>
                           <button
                             type="button"
@@ -567,7 +776,16 @@ export const ProductsScreen: React.FC = () => {
                           Zaxira kam
                         </span>
                       </div>
-                      <div className="flex items-center gap-2 shrink-0">
+                      <div className="flex items-center gap-1.5 shrink-0">
+                        <button
+                          type="button"
+                          disabled={togglingStockId === product.id}
+                          onClick={() => void handleQuickToggleInStock(product)}
+                          title="Stop-listga olish"
+                          className="px-2.5 py-1.5 rounded-lg bg-surface-container-lowest dark:bg-slate-800 text-error text-xs font-semibold shadow-xs cursor-pointer disabled:opacity-50"
+                        >
+                          Stop
+                        </button>
                         <button
                           type="button"
                           onClick={() => openQuickStock(product.id)}
@@ -607,7 +825,16 @@ export const ProductsScreen: React.FC = () => {
                           {product.isActive ? 'Faol' : 'Nofaol'}
                         </span>
                       </div>
-                      <div className="flex items-center gap-2">
+                      <div className="flex items-center gap-1.5">
+                        <button
+                          type="button"
+                          disabled={togglingStockId === product.id}
+                          onClick={() => void handleQuickToggleInStock(product)}
+                          title="Vaqtincha stop-listga olish"
+                          className="px-2.5 py-1.5 rounded-lg bg-surface-container dark:bg-slate-700 text-error text-xs font-semibold hover:bg-error-container/40 active:scale-95 transition-all cursor-pointer disabled:opacity-50"
+                        >
+                          Stop-list
+                        </button>
                         <button
                           type="button"
                           onClick={() => openQuickStock(product.id)}
@@ -675,7 +902,7 @@ export const ProductsScreen: React.FC = () => {
               Tezkor tekshiruv uchun mahsulot shtrix-kodini tanlang yoki qidiruvga kiriting:
             </p>
             <div className="space-y-2 max-h-64 overflow-y-auto">
-              {storeProducts.map((p) => (
+              {storeProducts.filter((p) => p.barcode).map((p) => (
                 <button
                   key={p.id}
                   type="button"

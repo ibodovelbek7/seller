@@ -1,5 +1,23 @@
 import { apiEnvelope } from './apiClient';
 
+export type ServerPaymentMethod =
+  | 'cash'
+  | 'card'
+  | 'bank_transfer'
+  | 'click'
+  | 'payme'
+  | 'other';
+
+export type RecurringFrequency = 'daily' | 'weekly' | 'monthly' | 'yearly';
+
+export interface ExpensePaginationDto {
+  current_page: number;
+  total_pages: number;
+  total_items: number;
+  limit: number;
+  has_next: boolean;
+}
+
 export interface ExpenseCategoryDto {
   id: number;
   name: string;
@@ -12,14 +30,14 @@ export interface ExpenseDto {
   title: string;
   amount: number;
   category: ExpenseCategoryDto | null;
-  payment_method: 'cash' | 'card' | 'bank_transfer' | 'click' | 'payme' | 'other' | null;
+  payment_method: ServerPaymentMethod | null;
   expense_date: string;
   is_recurring: boolean;
   recurring_id: number | null;
-  created_by: string | null;
-  created_by_id: number | null;
-  receipt_url: string | null;
+  created_by: string;
+  created_by_id: number;
   note: string | null;
+  receipt_url: string | null;
   created_at: string;
   updated_at: string | null;
 }
@@ -27,19 +45,29 @@ export interface ExpenseDto {
 export interface ExpensesListResponseDto {
   summary: {
     total_expense_amount: number;
+    transactions_count: number;
     this_month_amount: number;
     recurring_monthly_total: number;
-    transactions_count: number;
     currency: string;
   };
   items: ExpenseDto[];
-  pagination: {
-    current_page: number;
-    total_pages: number;
-    total_items: number;
-    limit: number;
-    has_next: boolean;
-  };
+  pagination: ExpensePaginationDto;
+}
+
+export interface ExpenseAuditEntryDto {
+  id: number;
+  action: 'create' | 'update' | 'delete' | 'activate' | 'deactivate' | 'pay' | 'cancel';
+  changes: Record<string, { old: string | number | boolean | null; new: string | number | boolean | null }>;
+  reason: string | null;
+  effective_date: string | null;
+  changed_by: string | null;
+  changed_by_id: number | null;
+  created_at: string;
+}
+
+export interface ExpenseHistoryResponseDto {
+  items: ExpenseAuditEntryDto[];
+  pagination: ExpensePaginationDto;
 }
 
 export interface RecurringExpenseDto {
@@ -47,17 +75,26 @@ export interface RecurringExpenseDto {
   title: string;
   amount: number;
   category_id: number;
-  payment_method: 'cash' | 'card' | 'bank_transfer' | 'click' | 'payme' | 'other';
-  frequency: 'daily' | 'weekly' | 'monthly' | 'yearly';
+  payment_method: ServerPaymentMethod;
+  frequency: RecurringFrequency;
   next_due_date: string;
+  end_date: string | null;
   auto_create: boolean;
   is_active: boolean;
   note: string | null;
   created_at: string;
 }
 
+export interface RecurringHistoryResponseDto {
+  recurring: RecurringExpenseDto;
+  occurrences: ExpenseDto[];
+  occurrences_total: number;
+  audit: ExpenseAuditEntryDto[];
+  pagination: ExpensePaginationDto;
+}
+
 export interface ExpenseAnalyticsDto {
-  period: string;
+  period: 'today' | 'week' | 'month' | 'year';
   from: string;
   to: string;
   previous_from: string;
@@ -78,13 +115,33 @@ export interface ExpenseAnalyticsDto {
   }>;
 }
 
+export interface ExpenseMonthDto {
+  year: number;
+  month: number;
+  total_amount: number;
+  transactions_count: number;
+  is_current: boolean;
+}
+
+export interface ExpenseMonthsResponseDto {
+  items: ExpenseMonthDto[];
+  current: { year: number; month: number };
+}
+
+export interface ExpenseObligationsResponseDto {
+  month: string;
+  today: string;
+  items: Array<Record<string, unknown>>;
+  summary: Record<string, unknown>;
+}
+
 export const expensesApi = {
   getExpenses(
     storeId: number | string,
     params?: {
       search?: string;
       category_id?: number | 'all';
-      payment_method?: 'all' | 'cash' | 'card' | 'bank_transfer' | 'click' | 'payme' | 'other';
+      payment_method?: 'all' | ServerPaymentMethod;
       from?: string;
       to?: string;
       page?: number;
@@ -100,9 +157,9 @@ export const expensesApi = {
     storeId: number | string,
     payload: {
       title: string;
-      amount: number;
+      amount: number | string;
       category_id: number;
-      payment_method: 'cash' | 'card' | 'bank_transfer' | 'click' | 'payme' | 'other';
+      payment_method: ServerPaymentMethod;
       expense_date: string;
       note?: string | null;
       receipt_url?: string | null;
@@ -124,9 +181,9 @@ export const expensesApi = {
     expenseId: number,
     payload: Partial<{
       title: string;
-      amount: number;
+      amount: number | string;
       category_id: number;
-      payment_method: 'cash' | 'card' | 'bank_transfer' | 'click' | 'payme' | 'other';
+      payment_method: ServerPaymentMethod;
       expense_date: string;
       note: string | null;
       receipt_url: string | null;
@@ -143,6 +200,17 @@ export const expensesApi = {
     return apiEnvelope<void>(`/api/v1/stores/${storeId}/expenses/${expenseId}`, {
       method: 'DELETE',
     });
+  },
+
+  getExpenseHistory(
+    storeId: number | string,
+    expenseId: number,
+    params?: { page?: number; limit?: number }
+  ): Promise<ExpenseHistoryResponseDto> {
+    return apiEnvelope<ExpenseHistoryResponseDto>(
+      `/api/v1/stores/${storeId}/expenses/${expenseId}/history`,
+      { query: params }
+    );
   },
 
   getCategories(storeId: number | string): Promise<{ items: ExpenseCategoryDto[] }> {
@@ -191,11 +259,12 @@ export const expensesApi = {
     storeId: number | string,
     payload: {
       title: string;
-      amount: number;
+      amount: number | string;
       category_id: number;
-      payment_method: 'cash' | 'card' | 'bank_transfer' | 'click' | 'payme' | 'other';
-      frequency: 'daily' | 'weekly' | 'monthly' | 'yearly';
+      payment_method: ServerPaymentMethod;
+      frequency?: RecurringFrequency;
       next_due_date: string;
+      end_date?: string | null;
       auto_create?: boolean;
       note?: string | null;
     }
@@ -204,6 +273,33 @@ export const expensesApi = {
       method: 'POST',
       body: payload,
     });
+  },
+
+  updateRecurringExpense(
+    storeId: number | string,
+    recurringId: number,
+    payload: Partial<{
+      title: string;
+      amount: number | string;
+      category_id: number;
+      payment_method: ServerPaymentMethod;
+      frequency: RecurringFrequency;
+      next_due_date: string;
+      end_date: string | null;
+      auto_create: boolean;
+      note: string | null;
+      is_active: boolean;
+      clear_end_date: boolean;
+      reason: string | null;
+    }>
+  ): Promise<RecurringExpenseDto> {
+    return apiEnvelope<RecurringExpenseDto>(
+      `/api/v1/stores/${storeId}/expenses/recurring/${recurringId}`,
+      {
+        method: 'PATCH',
+        body: payload,
+      }
+    );
   },
 
   toggleRecurringExpense(
@@ -220,6 +316,41 @@ export const expensesApi = {
     );
   },
 
+  deleteRecurringExpense(
+    storeId: number | string,
+    recurringId: number
+  ): Promise<{ deleted: boolean; cancelled: boolean }> {
+    return apiEnvelope<{ deleted: boolean; cancelled: boolean }>(
+      `/api/v1/stores/${storeId}/expenses/recurring/${recurringId}`,
+      {
+        method: 'DELETE',
+      }
+    );
+  },
+
+  payRecurring(
+    storeId: number | string,
+    recurringId: number
+  ): Promise<{ expense_id: number; next_due_date: string }> {
+    return apiEnvelope<{ expense_id: number; next_due_date: string }>(
+      `/api/v1/stores/${storeId}/expenses/recurring/${recurringId}/pay`,
+      {
+        method: 'POST',
+      }
+    );
+  },
+
+  getRecurringHistory(
+    storeId: number | string,
+    recurringId: number,
+    params?: { page?: number; limit?: number }
+  ): Promise<RecurringHistoryResponseDto> {
+    return apiEnvelope<RecurringHistoryResponseDto>(
+      `/api/v1/stores/${storeId}/expenses/recurring/${recurringId}/history`,
+      { query: params }
+    );
+  },
+
   getAnalytics(
     storeId: number | string,
     params?: {
@@ -233,31 +364,17 @@ export const expensesApi = {
     });
   },
 
-  getMonths(storeId: number | string): Promise<{ months?: string[]; items?: unknown[] }> {
-    return apiEnvelope(`/api/v1/stores/${storeId}/expenses/months`);
+  getMonths(storeId: number | string): Promise<ExpenseMonthsResponseDto> {
+    return apiEnvelope<ExpenseMonthsResponseDto>(`/api/v1/stores/${storeId}/expenses/months`);
   },
 
   getObligations(
     storeId: number | string,
-    params?: { status?: string; page?: number; limit?: number }
-  ): Promise<{ items?: unknown[]; summary?: Record<string, unknown>; [key: string]: unknown }> {
-    return apiEnvelope(`/api/v1/stores/${storeId}/expenses/obligations`, {
-      query: params,
-    });
-  },
-
-  payRecurring(
-    storeId: number | string,
-    recurringId: number,
-    payload?: {
-      amount?: number;
-      payment_method?: 'cash' | 'card' | 'bank_transfer' | 'click' | 'payme' | 'other';
-      note?: string | null;
-    }
-  ): Promise<Record<string, unknown>> {
-    return apiEnvelope(`/api/v1/stores/${storeId}/expenses/recurring/${recurringId}/pay`, {
-      method: 'POST',
-      body: payload ?? {},
-    });
+    params?: { month?: string }
+  ): Promise<ExpenseObligationsResponseDto> {
+    return apiEnvelope<ExpenseObligationsResponseDto>(
+      `/api/v1/stores/${storeId}/expenses/obligations`,
+      { query: params }
+    );
   },
 };

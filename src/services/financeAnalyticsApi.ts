@@ -289,19 +289,28 @@ export const financeAnalyticsApi = {
 
   getProfitLoss(
     storeId: number | string,
-    params?: { year?: number; month?: number | 'all'; from?: string; to?: string }
+    params: { from: string; to: string }
   ): Promise<Record<string, unknown>> {
     return apiEnvelope(`/api/v1/stores/${storeId}/finance/profit-loss`, {
-      query: params,
+      query: {
+        from: params.from,
+        to: params.to,
+      },
     });
   },
 
   getProfitLossLines(
     storeId: number | string,
-    params?: { year?: number; month?: number | 'all'; from?: string; to?: string; page?: number; limit?: number }
+    params: { from: string; to: string; kind?: string; page?: number; limit?: number }
   ): Promise<Record<string, unknown>> {
     return apiEnvelope(`/api/v1/stores/${storeId}/finance/profit-loss/lines`, {
-      query: params,
+      query: {
+        from: params.from,
+        to: params.to,
+        kind: params.kind,
+        page: params.page,
+        limit: params.limit,
+      },
     });
   },
 };

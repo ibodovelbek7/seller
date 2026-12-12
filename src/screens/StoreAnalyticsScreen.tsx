@@ -1,11 +1,14 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import { EmptyStateCard, ErrorRetryBanner } from '../components/ApiStateNotice';
 import { AppShell } from '../components/AppShell';
+import { DailyFinanceChart } from '../components/DailyFinanceChart';
 import { KpiRowSkeleton, ListRowSkeleton } from '../components/Skeleton';
 import { useApp } from '../context/AppContext';
 import { formatSum } from '../data/seedData';
 import { getReadableErrorMessage } from '../services/apiClient';
 import { financeAnalyticsApi, StoreAnalyticsDto } from '../services/financeAnalyticsApi';
+import { enrichDailyChartWithPosPayments } from '../services/financeChartLoader';
+import { DailyChartPoint } from '../utils/chartHelpers';
 
 type AnalyticsPeriod = 'today' | 'week' | 'month' | 'year';
 
@@ -22,20 +25,36 @@ export const StoreAnalyticsScreen: React.FC = () => {
 
   const [period, setPeriod] = useState<AnalyticsPeriod>('month');
   const [data, setData] = useState<StoreAnalyticsDto | null>(null);
+  const [dailyChart, setDailyChart] = useState<DailyChartPoint[]>([]);
   const [loading, setLoading] = useState<boolean>(true);
   const [error, setError] = useState<string | null>(null);
+  const requestSeqRef = React.useRef<number>(0);
 
   const loadAnalytics = useCallback(async () => {
     if (!store) return;
+    const reqId = ++requestSeqRef.current;
     setLoading(true);
     setError(null);
     try {
       const res = await financeAnalyticsApi.getStoreAnalytics(store.id, { period });
+      if (reqId !== requestSeqRef.current) return;
       setData(res);
+      setDailyChart(res?.daily_chart ?? []);
+      if (res?.daily_chart?.length) {
+        void enrichDailyChartWithPosPayments(store.id, res).then((enriched) => {
+          if (reqId === requestSeqRef.current) {
+            setDailyChart(enriched);
+          }
+        });
+      }
     } catch (err) {
-      setError(getReadableErrorMessage(err, 'Do‘kon tahlilini yuklab bo‘lmadi'));
+      if (reqId === requestSeqRef.current) {
+        setError(getReadableErrorMessage(err, 'Do‘kon tahlilini yuklab bo‘lmadi'));
+      }
     } finally {
-      setLoading(false);
+      if (reqId === requestSeqRef.current) {
+        setLoading(false);
+      }
     }
   }, [store, period]);
 
@@ -57,8 +76,6 @@ export const StoreAnalyticsScreen: React.FC = () => {
     );
   }
 
-  const daily = data?.daily_chart ?? [];
-  const maxDailyRev = Math.max(1, ...daily.map((d) => d.pos_revenue + d.online_revenue));
   const peakHours = data?.hourly_peak_hours ?? [];
   const maxPeakOrders = Math.max(1, ...peakHours.map((h) => h.orders_count));
 
@@ -217,55 +234,13 @@ export const StoreAnalyticsScreen: React.FC = () => {
 
             {/* Daily Chart & Revenue Sources */}
             <div className="grid grid-cols-1 lg:grid-cols-12 gap-4">
-              <div className="lg:col-span-7 bg-surface-container-lowest dark:bg-slate-900 rounded-2xl p-5 border border-surface-container/80 dark:border-slate-800 space-y-4">
-                <div className="flex items-center justify-between">
-                  <h3 className="text-sm font-bold text-on-surface dark:text-white">
-                    Kunlik savdo grafigi
-                  </h3>
-                  <div className="flex items-center gap-3 text-[11px] font-semibold">
-                    <span className="inline-flex items-center gap-1 text-emerald-600 dark:text-emerald-400">
-                      <span className="w-2 h-2 rounded-full bg-emerald-500" />
-                      POS
-                    </span>
-                    <span className="inline-flex items-center gap-1 text-blue-600 dark:text-blue-400">
-                      <span className="w-2 h-2 rounded-full bg-blue-500" />
-                      Online
-                    </span>
-                  </div>
-                </div>
-
-                {daily.length === 0 ? (
-                  <div className="py-10 text-center text-xs text-on-surface-variant dark:text-slate-400">
-                    Ushbu davr uchun kunlik savdo yozuvlari yo‘q.
-                  </div>
-                ) : (
-                  <div className="grid grid-flow-col auto-cols-fr items-end gap-1.5 h-48 pt-2 overflow-x-auto">
-                    {daily.slice(-14).map((d) => {
-                      const total = d.pos_revenue + d.online_revenue;
-                      const barPct = total > 0 ? Math.max(5, Math.round((total / maxDailyRev) * 100)) : 2;
-                      const posRatio = total > 0 ? Math.round((d.pos_revenue / total) * 100) : 0;
-                      return (
-                        <div key={d.date} className="flex flex-col items-center gap-1.5 min-w-[26px]">
-                          <div className="w-full h-36 flex items-end justify-center">
-                            <div
-                              title={`${d.date}: POS ${formatSum(d.pos_revenue)} | Online ${formatSum(d.online_revenue)}`}
-                              className="w-4 rounded-t-md overflow-hidden flex flex-col justify-end bg-blue-500"
-                              style={{ height: `${barPct}%` }}
-                            >
-                              <div
-                                className="w-full bg-emerald-500"
-                                style={{ height: `${posRatio}%` }}
-                              />
-                            </div>
-                          </div>
-                          <span className="text-[10px] text-on-surface-variant dark:text-slate-400 tabular-nums">
-                            {d.date.slice(5)}
-                          </span>
-                        </div>
-                      );
-                    })}
-                  </div>
-                )}
+              <div className="lg:col-span-7">
+                <DailyFinanceChart
+                  data={dailyChart}
+                  currency={data.kpi.currency}
+                  title="Kunlik to‘lovlar grafigi"
+                  emptyText="Ushbu davr uchun kunlik savdo yozuvlari yo‘q."
+                />
               </div>
 
               <div className="lg:col-span-5 bg-surface-container-lowest dark:bg-slate-900 rounded-2xl p-5 border border-surface-container/80 dark:border-slate-800 space-y-3.5">

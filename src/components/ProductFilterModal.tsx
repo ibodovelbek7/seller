@@ -2,16 +2,7 @@ import React, { useEffect, useMemo, useState } from 'react';
 import { DEFAULT_FILTERS, useApp } from '../context/AppContext';
 import { formatSum } from '../data/seedData';
 import { ProductFilterState } from '../types';
-
-const CATEGORY_OPTIONS = [
-  { key: 'all', label: 'Barchasi' },
-  { key: 'lavash', label: 'Lavash & Fast Food' },
-  { key: 'burgers', label: 'Burgerlar' },
-  { key: 'pizza', label: 'Pitsa' },
-  { key: 'drinks', label: 'Ichimliklar' },
-  { key: 'desserts', label: 'Desertlar' },
-  { key: 'sauces', label: 'Souslar' },
-];
+import { isProductLowStock, isProductOutOfStock } from '../utils/productAnalyticsHelpers';
 
 const SORT_OPTIONS: {
   id: ProductFilterState['sortBy'];
@@ -50,6 +41,19 @@ export const ProductFilterModal: React.FC = () => {
     [products, selectedStoreId]
   );
 
+  const categoryOptions = useMemo(() => {
+    const map = new Map<string, string>();
+    for (const p of storeProducts) {
+      if (p.categoryKey && p.category && !map.has(p.categoryKey)) {
+        map.set(p.categoryKey, p.category);
+      }
+    }
+    return [
+      { key: 'all', label: 'Barchasi' },
+      ...Array.from(map.entries()).map(([key, label]) => ({ key, label })),
+    ];
+  }, [storeProducts]);
+
   const matchingCount = useMemo(() => {
     return storeProducts.filter((p) => {
       if (!draft.categories.includes('all') && !draft.categories.includes(p.categoryKey)) {
@@ -57,14 +61,19 @@ export const ProductFilterModal: React.FC = () => {
       }
       if (draft.status === 'active' && !p.isActive) return false;
       if (draft.status === 'inactive' && p.isActive) return false;
-      if (draft.stockLevel === 'in_stock' && p.stock <= p.threshold) return false;
-      if (draft.stockLevel === 'low_stock' && !(p.stock > 0 && p.stock <= p.threshold))
+      if (draft.stockLevel === 'in_stock' && (isProductOutOfStock(p) || isProductLowStock(p)))
         return false;
-      if (draft.stockLevel === 'out_of_stock' && p.stock !== 0) return false;
+      if (draft.stockLevel === 'low_stock' && !isProductLowStock(p)) return false;
+      if (draft.stockLevel === 'out_of_stock' && !isProductOutOfStock(p)) return false;
 
       const finalPrice =
-        p.discountPercent > 0 ? Math.round(p.price * (1 - p.discountPercent / 100)) : p.price;
-      if (finalPrice < draft.minPrice || finalPrice > draft.maxPrice) return false;
+        p.finalPrice !== undefined
+          ? p.finalPrice
+          : p.discountPercent > 0
+          ? Math.round(p.price * (1 - p.discountPercent / 100))
+          : p.price;
+      if (finalPrice < draft.minPrice) return false;
+      if (draft.maxPrice !== DEFAULT_FILTERS.maxPrice && finalPrice > draft.maxPrice) return false;
       if (draft.discountOnly && p.discountPercent <= 0) return false;
       return true;
     }).length;
@@ -75,7 +84,7 @@ export const ProductFilterModal: React.FC = () => {
     if (!(draft.categories.length === 1 && draft.categories[0] === 'all')) count++;
     if (draft.status !== 'all') count++;
     if (draft.stockLevel !== 'all') count++;
-    if (draft.minPrice > 0 || draft.maxPrice < 150000) count++;
+    if (draft.minPrice > 0 || draft.maxPrice < DEFAULT_FILTERS.maxPrice) count++;
     if (draft.discountOnly) count++;
     if (draft.sortBy !== 'popular') count++;
     return count;
@@ -179,7 +188,7 @@ export const ProductFilterModal: React.FC = () => {
               </span>
             </div>
             <div className="flex flex-wrap gap-2">
-              {CATEGORY_OPTIONS.map((cat) => {
+              {categoryOptions.map((cat) => {
                 const active = draft.categories.includes(cat.key);
                 return (
                   <button

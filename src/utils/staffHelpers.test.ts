@@ -1,9 +1,14 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
+  buildSalaryConfigPayload,
+  extractIsoDateOnly,
   formatMonthLabelUz,
+  getCurrentMonthFirstIso,
+  getNextMonthFirstIso,
   getPermissionGroupMetaUz,
   getPermissionLabelUz,
+  getTashkentTodayIso,
   mapActivityLogsToAuditEvents,
   mapInvitationDtoToModel,
   mapInvitationStatusFromBackend,
@@ -11,6 +16,7 @@ import {
   mapRoleDtoToCustomRole,
   mapSalaryTypeLabelUz,
   normalizePhoneUzE164,
+  normalizeSalaryEffectiveDate,
   normalizeStaffListResponse,
   stepMonthKey,
 } from './staffHelpers.ts';
@@ -270,3 +276,103 @@ test('Uzbek labels for salary types and permission keys/groups work reliably', (
   assert.equal(getPermissionLabelUz('orders.view'), 'Buyurtmalarni ko‘rish');
   assert.equal(getPermissionLabelUz('custom.export'), 'Custom: export');
 });
+
+test('getTashkentTodayIso, getNextMonthFirstIso, and normalizeSalaryEffectiveDate always resolve YYYY-MM-01', () => {
+  // 2026-12-11T20:00:00Z is already 2026-12-12 01:00:00 in Tashkent (UTC+5)
+  assert.equal(getTashkentTodayIso(Date.parse('2026-12-11T20:00:00Z')), '2026-12-12');
+  assert.equal(getCurrentMonthFirstIso('2026-12-12'), '2026-12-01');
+  assert.equal(getNextMonthFirstIso('2026-12-12'), '2027-01-01');
+  assert.equal(extractIsoDateOnly('2026-12-01T00:00:00Z'), '2026-12-01');
+
+  // Unlocked current month keeps/normalizes to 2026-12-01 (even if loaded as 2026-12-12 or past 2026-11-01)
+  assert.equal(
+    normalizeSalaryEffectiveDate('2026-11-01', { todayIso: '2026-12-12', isCurrentMonthLocked: false }),
+    '2026-12-01'
+  );
+  assert.equal(
+    normalizeSalaryEffectiveDate('2026-12-12', { todayIso: '2026-12-12', isCurrentMonthLocked: false }),
+    '2026-12-01'
+  );
+  // Locked current month gets bumped to next month 1st (2027-01-01)
+  assert.equal(
+    normalizeSalaryEffectiveDate('2026-12-01', { todayIso: '2026-12-12', isCurrentMonthLocked: true }),
+    '2027-01-01'
+  );
+  // Future month is preserved as YYYY-MM-01
+  assert.equal(
+    normalizeSalaryEffectiveDate('2027-02-15', { todayIso: '2026-12-12', isCurrentMonthLocked: true }),
+    '2027-02-01'
+  );
+});
+
+test('buildSalaryConfigPayload forces YYYY-MM-01, validates decimal percentages, and rejects past months', () => {
+  const fixedRes = buildSalaryConfigPayload(
+    {
+      salaryType: 'fixed',
+      fixedAmountRaw: '3 000 000',
+      salesPercentRaw: '5',
+      paymentDayRaw: '5',
+      includeOnlineOrders: true,
+      effectiveFrom: '2026-12-12',
+    },
+    '2026-12-12'
+  );
+  assert.deepEqual(fixedRes.payload, {
+    salary_type: 'fixed',
+    fixed_amount: 3000000,
+    sales_percent: 0,
+    payment_day: 5,
+    include_online_orders: false,
+    effective_from: '2026-12-01',
+  });
+
+  // Decimal percent like 2.25 works (previously blocked by HTML5 step="0.5")
+  const mixedRes = buildSalaryConfigPayload(
+    {
+      salaryType: 'fixed_plus_percent',
+      fixedAmountRaw: '2000000',
+      salesPercentRaw: '2,25',
+      paymentDayRaw: 15,
+      includeOnlineOrders: true,
+      effectiveFrom: '2027-01',
+    },
+    '2026-12-12'
+  );
+  assert.deepEqual(mixedRes.payload, {
+    salary_type: 'fixed_plus_percent',
+    fixed_amount: 2000000,
+    sales_percent: 2.25,
+    payment_day: 15,
+    include_online_orders: true,
+    effective_from: '2027-01-01',
+  });
+
+  // Past month rejected cleanly
+  const pastRes = buildSalaryConfigPayload(
+    {
+      salaryType: 'fixed',
+      fixedAmountRaw: '2000000',
+      salesPercentRaw: '0',
+      paymentDayRaw: '5',
+      includeOnlineOrders: false,
+      effectiveFrom: '2026-11-01',
+    },
+    '2026-12-12'
+  );
+  assert.ok(pastRes.error && pastRes.error.includes('2026-11-01'));
+
+  // Invalid payment day rejected
+  const badDay = buildSalaryConfigPayload(
+    {
+      salaryType: 'percent',
+      fixedAmountRaw: '0',
+      salesPercentRaw: '4',
+      paymentDayRaw: '35',
+      includeOnlineOrders: false,
+      effectiveFrom: '2026-12-01',
+    },
+    '2026-12-12'
+  );
+  assert.ok(badDay.error);
+});
+

@@ -463,11 +463,11 @@ export const PosScreen: React.FC = () => {
               )}
               <button
                 type="button"
-                disabled={syncBusy || apiSync.isSyncing}
+                disabled={syncBusy || apiSync.status === 'syncing'}
                 onClick={handleSyncNow}
                 className="px-2.5 py-1 rounded-lg bg-surface-container-low dark:bg-slate-800 font-bold text-primary hover:bg-surface-container cursor-pointer disabled:opacity-50"
               >
-                {syncBusy || apiSync.isSyncing ? 'Yangilanmoqda...' : 'Katalogni yangilash'}
+                {syncBusy || apiSync.status === 'syncing' ? 'Yangilanmoqda...' : 'Katalogni yangilash'}
               </button>
             </div>
           </div>

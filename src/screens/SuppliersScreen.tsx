@@ -1,53 +1,159 @@
-import React, { useMemo, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { EmptyStateCard, ErrorRetryBanner } from '../components/ApiStateNotice';
 import { AppShell } from '../components/AppShell';
+import { KpiRowSkeleton, ListRowSkeleton } from '../components/Skeleton';
+import { InvoiceDetailModal } from '../components/warehouse/InvoiceDetailModal';
 import { useApp } from '../context/AppContext';
-import { formatSum } from '../data/seedData';
+import { formatDateShort, formatSum } from '../data/seedData';
+import { getReadableErrorMessage } from '../services/apiClient';
+import { SupplierDto, warehouseApi } from '../services/warehouseApi';
 import { Supplier } from '../types';
+import { PAYMENT_METHOD_OPTIONS, WarehousePaymentMethod } from '../utils/warehouseHelpers';
+
+type DebtFilter = 'all' | 'true' | 'false';
+
+function mapSupplierItemDto(dto: SupplierDto, storeId: string): Supplier {
+  return {
+    id: String(dto.id),
+    storeId,
+    name: dto.name,
+    phone: dto.phone,
+    company: dto.contact_person || dto.address || undefined,
+    contactPerson: dto.contact_person || undefined,
+    address: dto.address || undefined,
+    note: dto.note || undefined,
+    isActive: dto.is_active,
+    totalSuppliedAmount: Number(dto.total_supplied_amount ?? 0),
+    totalPaidAmount: dto.total_paid_amount ?? null,
+    recordedInvoicePaidAmount: dto.recorded_invoice_paid_amount,
+    invoiceDebtAmount: Number(dto.invoice_debt_amount ?? 0),
+    debtReconciliationDifference: Number(dto.debt_reconciliation_difference ?? 0),
+    reconciliationRequired: Boolean(dto.reconciliation_required),
+    debtAmount: Number(dto.current_debt ?? 0),
+    lastDeliveryLabel: dto.last_delivery_at ? formatDateShort(dto.last_delivery_at) : undefined,
+  };
+}
 
 export const SuppliersScreen: React.FC = () => {
   const {
     stores,
     selectedStoreId,
     suppliers,
+    warehouseIntakes,
+    warehouseLoading,
+    warehouseError,
+    refreshWarehouse,
     addSupplier,
     updateSupplier,
+    deleteSupplier,
     paySupplierDebt,
+    navigate,
     showToast,
   } = useApp();
 
   const currentStore = stores.find((s) => s.id === selectedStoreId) || stores[0];
   const [search, setSearch] = useState('');
+  const [debtFilter, setDebtFilter] = useState<DebtFilter>('all');
+  const [page, setPage] = useState(1);
+  const [serverSuppliers, setServerSuppliers] = useState<Supplier[] | null>(null);
+  const [serverPagination, setServerPagination] = useState<{
+    current_page: number;
+    total_pages: number;
+    total_items: number;
+    has_next: boolean;
+  } | null>(null);
+  const [loadingList, setLoadingList] = useState(false);
+  const [listError, setListError] = useState<string | null>(null);
+
+  // Create / Edit Form State
   const [editingSupplier, setEditingSupplier] = useState<Supplier | null>(null);
   const [name, setName] = useState('');
   const [phone, setPhone] = useState('');
-  const [company, setCompany] = useState('');
+  const [contactPerson, setContactPerson] = useState('');
+  const [address, setAddress] = useState('');
+  const [note, setNote] = useState('');
+  const [savingSupplier, setSavingSupplier] = useState(false);
 
+  // Pay Debt Modal State
   const [payModalSupplier, setPayModalSupplier] = useState<Supplier | null>(null);
+  const [payInvoiceId, setPayInvoiceId] = useState<string>('');
   const [payAmount, setPayAmount] = useState('');
+  const [payMethod, setPayMethod] = useState<WarehousePaymentMethod>('cash');
+  const [payNote, setPayNote] = useState('');
+  const [paying, setPaying] = useState(false);
+
+  // Delete Confirmation & Invoice Detail Modal
+  const [deleteTarget, setDeleteTarget] = useState<Supplier | null>(null);
+  const [deleting, setDeleting] = useState(false);
+  const [inspectInvoiceId, setInspectInvoiceId] = useState<number | null>(null);
 
   const formSectionRef = useRef<HTMLElement>(null);
   const nameInputRef = useRef<HTMLInputElement>(null);
 
-  const storeSuppliers = useMemo(
-    () => suppliers.filter((s) => s.storeId === currentStore.id),
-    [suppliers, currentStore.id]
+  const hasCustomQuery = search.trim() !== '' || debtFilter !== 'all' || page > 1;
+
+  const loadFilteredSuppliers = useCallback(async () => {
+    if (!currentStore || !hasCustomQuery) {
+      setServerSuppliers(null);
+      setServerPagination(null);
+      setListError(null);
+      return;
+    }
+    setLoadingList(true);
+    setListError(null);
+    try {
+      const res = await warehouseApi.getSuppliers(currentStore.id, {
+        search: search.trim() || undefined,
+        has_debt: debtFilter,
+        page,
+        limit: 50,
+      });
+      setServerSuppliers((res.items || []).map((s) => mapSupplierItemDto(s, currentStore.id)));
+      setServerPagination(res.pagination);
+    } catch (err) {
+      setListError(getReadableErrorMessage(err, 'Ta’minotchilar ro‘yxatini yuklab bo‘lmadi'));
+    } finally {
+      setLoadingList(false);
+    }
+  }, [currentStore, hasCustomQuery, search, debtFilter, page]);
+
+  useEffect(() => {
+    const timer = window.setTimeout(() => {
+      void loadFilteredSuppliers();
+    }, search ? 250 : 0);
+    return () => window.clearTimeout(timer);
+  }, [loadFilteredSuppliers, search]);
+
+  const baseStoreSuppliers = useMemo(
+    () => (currentStore ? suppliers.filter((s) => s.storeId === currentStore.id) : []),
+    [suppliers, currentStore]
+  );
+
+  const displayedSuppliers = useMemo(() => {
+    if (hasCustomQuery && serverSuppliers) return serverSuppliers;
+    return baseStoreSuppliers;
+  }, [hasCustomQuery, serverSuppliers, baseStoreSuppliers]);
+
+  const totalSupplied = useMemo(
+    () => baseStoreSuppliers.reduce((acc, s) => acc + (s.totalSuppliedAmount ?? 0), 0),
+    [baseStoreSuppliers]
   );
 
   const totalDebt = useMemo(
-    () => storeSuppliers.reduce((acc, s) => acc + s.debtAmount, 0),
-    [storeSuppliers]
+    () => baseStoreSuppliers.reduce((acc, s) => acc + s.debtAmount, 0),
+    [baseStoreSuppliers]
   );
 
-  const filteredSuppliers = useMemo(() => {
-    const q = search.trim().toLowerCase();
-    if (!q) return storeSuppliers;
-    return storeSuppliers.filter(
-      (s) =>
-        s.name.toLowerCase().includes(q) ||
-        s.phone.toLowerCase().includes(q) ||
-        (s.company || '').toLowerCase().includes(q)
+  const unpaidInvoicesForModalSupplier = useMemo(() => {
+    if (!payModalSupplier || !currentStore) return [];
+    return warehouseIntakes.filter(
+      (inv) =>
+        inv.storeId === currentStore.id &&
+        inv.supplierId === payModalSupplier.id &&
+        inv.debtAmount > 0 &&
+        !Number.isNaN(Number(inv.id))
     );
-  }, [storeSuppliers, search]);
+  }, [payModalSupplier, currentStore, warehouseIntakes]);
 
   const scrollToForm = () => {
     formSectionRef.current?.scrollIntoView({ behavior: 'smooth', block: 'center' });
@@ -58,7 +164,9 @@ export const SuppliersScreen: React.FC = () => {
     setEditingSupplier(sup);
     setName(sup.name);
     setPhone(sup.phone);
-    setCompany(sup.company || '');
+    setContactPerson(sup.contactPerson || sup.company || '');
+    setAddress(sup.address || '');
+    setNote(sup.note || '');
     scrollToForm();
   };
 
@@ -66,50 +174,126 @@ export const SuppliersScreen: React.FC = () => {
     setEditingSupplier(null);
     setName('');
     setPhone('');
-    setCompany('');
+    setContactPerson('');
+    setAddress('');
+    setNote('');
   };
 
-  const handleSubmit = (e: React.FormEvent) => {
+  const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (!currentStore) return;
     if (!name.trim() || !phone.trim()) {
-      showToast("Ism va telefon raqamini kiriting", 'error');
+      showToast("Nomi va telefon raqamini kiriting", 'error');
       return;
     }
 
-    if (editingSupplier) {
-      updateSupplier(editingSupplier.id, {
-        name: name.trim(),
-        phone: phone.trim(),
-        company: company.trim() || undefined,
-      });
-      setEditingSupplier(null);
-    } else {
-      addSupplier({
-        storeId: currentStore.id,
-        name: name.trim(),
-        phone: phone.trim(),
-        company: company.trim() || undefined,
-      });
+    setSavingSupplier(true);
+    try {
+      if (editingSupplier) {
+        await updateSupplier(editingSupplier.id, {
+          name: name.trim(),
+          phone: phone.trim(),
+          contactPerson: contactPerson.trim() || undefined,
+          address: address.trim() || undefined,
+          note: note.trim() || undefined,
+        });
+        setEditingSupplier(null);
+      } else {
+        await addSupplier({
+          storeId: currentStore.id,
+          name: name.trim(),
+          phone: phone.trim(),
+          contactPerson: contactPerson.trim() || undefined,
+          address: address.trim() || undefined,
+          note: note.trim() || undefined,
+        });
+      }
+      setName('');
+      setPhone('');
+      setContactPerson('');
+      setAddress('');
+      setNote('');
+      if (hasCustomQuery) void loadFilteredSuppliers();
+    } finally {
+      setSavingSupplier(false);
     }
-    setName('');
-    setPhone('');
-    setCompany('');
   };
 
-  const handlePaySubmit = (e: React.FormEvent) => {
+  const handleOpenPayModal = (sup: Supplier) => {
+    if (!currentStore) return;
+    const unpaid = warehouseIntakes.filter(
+      (inv) =>
+        inv.storeId === currentStore.id &&
+        inv.supplierId === sup.id &&
+        inv.debtAmount > 0 &&
+        !Number.isNaN(Number(inv.id))
+    );
+    setPayModalSupplier(sup);
+    setPayInvoiceId(unpaid[0]?.id || '');
+    setPayAmount(String(unpaid[0]?.debtAmount ?? sup.debtAmount));
+    setPayMethod('cash');
+    setPayNote('');
+  };
+
+  const handlePaySubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!payModalSupplier) return;
-    const numeric = Number(payAmount.replace(/\D/g, ''));
-    if (!numeric || numeric <= 0) return;
-    paySupplierDebt(payModalSupplier.id, numeric);
-    setPayModalSupplier(null);
-    setPayAmount('');
+    const numeric = Number(payAmount);
+    if (!Number.isFinite(numeric) || numeric <= 0) return;
+
+    setPaying(true);
+    try {
+      const ok = await paySupplierDebt(
+        payModalSupplier.id,
+        numeric,
+        payMethod,
+        payNote.trim() || undefined,
+        payInvoiceId ? Number(payInvoiceId) : undefined
+      );
+      if (ok) {
+        setPayModalSupplier(null);
+        setPayAmount('');
+        setPayNote('');
+        if (hasCustomQuery) void loadFilteredSuppliers();
+      }
+    } finally {
+      setPaying(false);
+    }
   };
+
+  const handleConfirmDelete = async () => {
+    if (!deleteTarget) return;
+    setDeleting(true);
+    try {
+      const ok = await deleteSupplier(deleteTarget.id);
+      if (ok) {
+        setDeleteTarget(null);
+        if (hasCustomQuery) void loadFilteredSuppliers();
+      }
+    } finally {
+      setDeleting(false);
+    }
+  };
+
+  if (!currentStore) {
+    return (
+      <AppShell mode="stack" title="Ta'minotchilar">
+        <EmptyStateCard
+          icon="local_shipping"
+          title="Do‘kon topilmadi"
+          description="Ta’minotchilarni ko‘rish uchun avval do‘kon tanlang."
+          actionLabel="Do‘konlar ro‘yxati"
+          onAction={() => navigate('stores')}
+        />
+      </AppShell>
+    );
+  }
 
   return (
     <AppShell
       mode="stack"
       title="Ta'minotchilar"
+      subtitle={currentStore.name}
       rightAction={
         <button
           type="button"
@@ -117,241 +301,408 @@ export const SuppliersScreen: React.FC = () => {
             handleCancelEdit();
             scrollToForm();
           }}
-          className="inline-flex items-center gap-1 px-3.5 h-9 rounded-lg bg-primary hover:bg-primary-container text-on-primary text-xs font-semibold active:scale-95 transition-all cursor-pointer"
+          className="inline-flex items-center gap-1 px-3.5 h-9 rounded-xl bg-primary hover:bg-primary-container text-on-primary text-xs font-semibold transition-colors cursor-pointer whitespace-nowrap shrink-0"
         >
-          <span>+ Qo&apos;shish</span>
+          <span>+ Yangi ta&apos;minotchi</span>
         </button>
       }
     >
-      <div className="max-w-2xl mx-auto flex flex-col gap-4 pb-10">
-        {/* Top Summary Banner */}
-        <section
-          aria-label="Umumiy qarz ma'lumoti"
-          className="w-full rounded-xl bg-error-container/60 dark:bg-red-950/40 border border-error/20 px-4 py-3.5 flex items-center justify-between gap-3"
-        >
-          <div className="flex items-center gap-3">
-            <div className="w-10 h-10 rounded-lg bg-error/10 text-error flex items-center justify-center shrink-0">
-              <span className="material-symbols-outlined">account_balance_wallet</span>
-            </div>
-            <div className="flex flex-col">
-              <span className="text-xs font-semibold text-on-error-container/80 dark:text-red-200">
-                Jami ta&apos;minotchilarga qarz ({currentStore.branchId}):
-              </span>
-              <span className="text-xl font-bold text-on-error-container dark:text-red-100 tabular-nums">
-                {formatSum(totalDebt)} UZS
-              </span>
-            </div>
-          </div>
-        </section>
+      <div className="max-w-5xl mx-auto flex flex-col gap-5 pb-12">
+        {(warehouseError || listError) && (
+          <ErrorRetryBanner
+            message={listError || warehouseError || 'Xatolik yuz berdi'}
+            onRetry={() => {
+              void refreshWarehouse(currentStore.id);
+              if (hasCustomQuery) void loadFilteredSuppliers();
+            }}
+          />
+        )}
 
-        {/* Search Bar */}
-        <section aria-label="Qidiruv" className="w-full">
-          <div className="relative flex items-center">
-            <span className="material-symbols-outlined absolute left-3.5 text-on-surface-variant dark:text-slate-400 pointer-events-none">
+        {/* Top Summary KPI Grid */}
+        {warehouseLoading && baseStoreSuppliers.length === 0 ? (
+          <KpiRowSkeleton count={3} />
+        ) : (
+          <section className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+            <div className="bg-surface-container-lowest dark:bg-slate-900 rounded-xl p-4 border border-outline-variant/40 dark:border-slate-800">
+              <div className="text-xs font-medium text-on-surface-variant dark:text-slate-400">
+                Jami ta’minotchilar
+              </div>
+              <div className="mt-1.5 text-xl font-bold text-on-surface dark:text-white tabular-nums">
+                {baseStoreSuppliers.length} ta
+              </div>
+              <div className="mt-1 text-xs text-on-surface-variant dark:text-slate-400">
+                {baseStoreSuppliers.filter((s) => s.debtAmount > 0).length} tasida qarz bor
+              </div>
+            </div>
+
+            <div className="bg-surface-container-lowest dark:bg-slate-900 rounded-xl p-4 border border-outline-variant/40 dark:border-slate-800">
+              <div className="text-xs font-medium text-on-surface-variant dark:text-slate-400">
+                Jami yetkazib berilgan
+              </div>
+              <div className="mt-1.5 text-xl font-bold text-on-surface dark:text-white tabular-nums">
+                {formatSum(totalSupplied)} UZS
+              </div>
+              <div className="mt-1 text-xs text-on-surface-variant dark:text-slate-400">
+                Nakladnoylar bo‘yicha jami
+              </div>
+            </div>
+
+            <div className="bg-surface-container-lowest dark:bg-slate-900 rounded-xl p-4 border border-outline-variant/40 dark:border-slate-800">
+              <div className="text-xs font-medium text-on-surface-variant dark:text-slate-400">
+                Jami ta’minotchilarga qarz
+              </div>
+              <div
+                className={`mt-1.5 text-xl font-bold tabular-nums ${
+                  totalDebt > 0 ? 'text-error' : 'text-emerald-700 dark:text-emerald-400'
+                }`}
+              >
+                {formatSum(totalDebt)} UZS
+              </div>
+              <div className="mt-1 text-xs text-on-surface-variant dark:text-slate-400">
+                Joriy qoldiq qarzdorlik
+              </div>
+            </div>
+          </section>
+        )}
+
+        {/* Filter & Search Toolbar */}
+        <section className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+          <div className="inline-flex p-1 rounded-xl bg-surface-container-low dark:bg-slate-800 border border-outline-variant/30 dark:border-slate-700 self-start">
+            {(
+              [
+                { id: 'all', label: 'Barchasi' },
+                { id: 'true', label: 'Qarzi bor' },
+                { id: 'false', label: 'Qarzsiz' },
+              ] as { id: DebtFilter; label: string }[]
+            ).map((f) => (
+              <button
+                key={f.id}
+                type="button"
+                onClick={() => {
+                  setDebtFilter(f.id);
+                  setPage(1);
+                }}
+                className={`px-3.5 py-2 rounded-lg text-xs font-semibold transition-colors cursor-pointer whitespace-nowrap ${
+                  debtFilter === f.id
+                    ? 'bg-surface-container-lowest dark:bg-slate-900 text-primary shadow-xs'
+                    : 'text-on-surface-variant dark:text-slate-300'
+                }`}
+              >
+                {f.label}
+              </button>
+            ))}
+          </div>
+
+          <div className="relative flex items-center w-full sm:max-w-xs">
+            <span className="material-symbols-outlined absolute left-3 text-[19px] text-on-surface-variant dark:text-slate-400 pointer-events-none">
               search
             </span>
             <input
               type="search"
               value={search}
-              onChange={(e) => setSearch(e.target.value)}
-              placeholder="Ism yoki telefon raqam bo'yicha qidirish..."
-              className="w-full h-12 pl-11 pr-4 rounded-xl bg-surface-container-lowest dark:bg-slate-900 border border-outline-variant/60 dark:border-slate-700 text-on-surface dark:text-white placeholder:text-on-surface-variant/70 text-sm focus:outline-none focus:border-primary focus:ring-1 focus:ring-primary transition-colors"
+              onChange={(e) => {
+                setSearch(e.target.value);
+                setPage(1);
+              }}
+              placeholder="Nomi yoki telefon raqami..."
+              className="w-full h-11 pl-10 pr-4 rounded-xl bg-surface-container-lowest dark:bg-slate-900 border border-outline-variant/50 dark:border-slate-700 text-on-surface dark:text-white placeholder:text-on-surface-variant/70 text-sm focus:outline-none focus:border-primary"
             />
           </div>
         </section>
 
-        {/* Distributors List */}
-        <section aria-label="Ta'minotchilar ro'yxati" className="flex flex-col gap-3">
-          {filteredSuppliers.length === 0 ? (
-            <div className="bg-surface-container-lowest dark:bg-slate-900 border border-outline-variant/40 dark:border-slate-800 rounded-xl p-8 text-center">
-              <span className="material-symbols-outlined text-[32px] text-outline">
-                local_shipping
-              </span>
-              <p className="text-sm font-bold text-on-surface dark:text-white mt-2">
-                Ta&apos;minotchi topilmadi
-              </p>
-              <p className="text-xs text-outline mt-1">
-                Quyidagi forma orqali yangi ta&apos;minotchi qo&apos;shing.
-              </p>
-            </div>
-          ) : (
-            filteredSuppliers.map((sup) => (
-              <article
-                key={sup.id}
-                className="bg-surface-container-lowest dark:bg-slate-900 border border-outline-variant/50 dark:border-slate-800 rounded-xl p-4 shadow-sm flex flex-col gap-3"
-              >
-                <div className="flex items-start justify-between gap-3">
-                  <div className="flex flex-col gap-0.5 min-w-0">
-                    <h2 className="text-base font-bold text-on-surface dark:text-white truncate">
-                      {sup.name}
-                    </h2>
-                    {sup.company && (
-                      <p className="text-xs text-on-surface-variant dark:text-slate-400 flex items-center gap-1.5">
-                        <span className="material-symbols-outlined text-[16px]">business</span>
-                        <span>Kompaniya: {sup.company}</span>
-                      </p>
-                    )}
-                  </div>
-                  <button
-                    type="button"
-                    aria-label="Tahrirlash"
-                    onClick={() => handleStartEdit(sup)}
-                    className="w-10 h-10 -mt-1 -mr-1 flex items-center justify-center rounded-lg text-on-surface-variant hover:text-primary hover:bg-surface-container-low dark:hover:bg-slate-800 active:scale-95 transition-transform cursor-pointer"
-                  >
-                    <span className="material-symbols-outlined text-[20px]">edit</span>
-                  </button>
+        {/* Main 2-Column Responsive Split on Desktop: List + Create/Edit Form */}
+        <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
+          {/* Suppliers List */}
+          <section
+            aria-label="Ta'minotchilar ro'yxati"
+            className="lg:col-span-7 flex flex-col gap-3"
+          >
+            {(warehouseLoading || loadingList) && displayedSuppliers.length === 0 ? (
+              <ListRowSkeleton rows={4} />
+            ) : displayedSuppliers.length === 0 ? (
+              <EmptyStateCard
+                icon="local_shipping"
+                title="Ta'minotchi topilmadi"
+                description="Qidiruvni o‘zgartiring yoki forma orqali yangi ta’minotchi qo‘shing."
+              />
+            ) : (
+              <>
+                <div className="bg-surface-container-lowest dark:bg-slate-900 border border-outline-variant/40 dark:border-slate-800 rounded-xl divide-y divide-outline-variant/30 dark:divide-slate-800 overflow-hidden">
+                  {displayedSuppliers.map((sup) => (
+                    <article key={sup.id} className="p-4 space-y-2.5">
+                      <div className="flex items-start justify-between gap-3">
+                        <div className="min-w-0">
+                          <h2 className="text-sm sm:text-base font-bold text-on-surface dark:text-white truncate">
+                            {sup.name}
+                          </h2>
+                          <div className="mt-1 flex flex-wrap items-center gap-1.5 text-xs text-on-surface-variant dark:text-slate-400">
+                            <a
+                              href={`tel:${(sup.phone || '').replace(/\s+/g, '')}`}
+                              className="text-primary font-semibold hover:underline tabular-nums"
+                            >
+                              {sup.phone}
+                            </a>
+                            {sup.contactPerson && (
+                              <>
+                                <span aria-hidden="true">·</span>
+                                <span>Mas’ul: {sup.contactPerson}</span>
+                              </>
+                            )}
+                            {sup.address && (
+                              <>
+                                <span aria-hidden="true">·</span>
+                                <span>{sup.address}</span>
+                              </>
+                            )}
+                            {sup.lastDeliveryLabel && (
+                              <>
+                                <span aria-hidden="true">·</span>
+                                <span>Oxirgi kirim: {sup.lastDeliveryLabel}</span>
+                              </>
+                            )}
+                          </div>
+                          {sup.note && (
+                            <p className="mt-1 text-xs text-on-surface-variant dark:text-slate-400">
+                              {sup.note}
+                            </p>
+                          )}
+                        </div>
+
+                        <div className="flex items-center gap-1 shrink-0">
+                          <button
+                            type="button"
+                            aria-label="Tahrirlash"
+                            onClick={() => handleStartEdit(sup)}
+                            className="w-9 h-9 flex items-center justify-center rounded-lg text-on-surface-variant hover:text-primary hover:bg-surface-container-low dark:hover:bg-slate-800 cursor-pointer"
+                          >
+                            <span className="material-symbols-outlined text-[19px]">edit</span>
+                          </button>
+                          <button
+                            type="button"
+                            aria-label="O‘chirish"
+                            onClick={() => setDeleteTarget(sup)}
+                            className="w-9 h-9 flex items-center justify-center rounded-lg text-on-surface-variant hover:text-error hover:bg-error-container/50 cursor-pointer"
+                          >
+                            <span className="material-symbols-outlined text-[19px]">delete</span>
+                          </button>
+                        </div>
+                      </div>
+
+                      {sup.reconciliationRequired && (
+                        <div className="text-xs text-amber-700 dark:text-amber-400 flex items-center gap-1.5">
+                          <span className="material-symbols-outlined text-[15px]">warning</span>
+                          <span>
+                            To‘langan summa va nakladnoylar qoldig‘ida tafovut bor (farq:{' '}
+                            {formatSum(sup.debtReconciliationDifference ?? 0)} UZS)
+                          </span>
+                        </div>
+                      )}
+
+                      <div className="pt-2.5 border-t border-outline-variant/30 dark:border-slate-800 flex flex-wrap items-center justify-between gap-2 text-xs">
+                        <div className="flex flex-wrap items-center gap-2 text-on-surface-variant dark:text-slate-400 tabular-nums">
+                          <span>
+                            Yetkazilgan:{' '}
+                            <strong className="text-on-surface dark:text-white">
+                              {formatSum(sup.totalSuppliedAmount ?? 0)}
+                            </strong>
+                          </span>
+                          <span aria-hidden="true">·</span>
+                          <span>
+                            To‘langan:{' '}
+                            <strong className="text-emerald-700 dark:text-emerald-400">
+                              {sup.totalPaidAmount !== null && sup.totalPaidAmount !== undefined
+                                ? formatSum(sup.totalPaidAmount)
+                                : formatSum(sup.recordedInvoicePaidAmount ?? 0)}
+                            </strong>
+                          </span>
+                        </div>
+
+                        <div className="flex items-center gap-2">
+                          {sup.debtAmount > 0 ? (
+                            <>
+                              <span className="font-bold text-error tabular-nums">
+                                Qarz: {formatSum(sup.debtAmount)} UZS
+                              </span>
+                              <button
+                                type="button"
+                                onClick={() => handleOpenPayModal(sup)}
+                                className="h-8 px-3 rounded-lg bg-primary text-on-primary text-xs font-semibold hover:bg-primary-container transition-colors cursor-pointer"
+                              >
+                                To&apos;lash
+                              </button>
+                            </>
+                          ) : (
+                            <span className="inline-flex items-center gap-1 text-emerald-700 dark:text-emerald-400 font-semibold">
+                              <span className="material-symbols-outlined text-[15px]">
+                                check_circle
+                              </span>
+                              <span>Qarzi yo‘q</span>
+                            </span>
+                          )}
+                        </div>
+                      </div>
+                    </article>
+                  ))}
                 </div>
 
-                <div className="flex flex-wrap items-center gap-x-4 gap-y-1.5 text-on-surface-variant dark:text-slate-400 text-xs">
-                  <a
-                    href={`tel:${(sup.phone || '').replace(/\s+/g, '')}`}
-                    className="inline-flex items-center gap-1.5 hover:text-primary"
-                  >
-                    <span className="material-symbols-outlined text-[16px] text-primary">
-                      call
+                {serverPagination && serverPagination.total_pages > 1 && (
+                  <div className="flex items-center justify-between gap-2 pt-1 text-xs">
+                    <span className="text-on-surface-variant dark:text-slate-400 tabular-nums">
+                      Sahifa {serverPagination.current_page} / {serverPagination.total_pages}
                     </span>
-                    <span>Tel: {sup.phone}</span>
-                  </a>
-                  {sup.lastDeliveryLabel && (
-                    <span className="inline-flex items-center gap-1.5">
-                      <span className="material-symbols-outlined text-[16px]">
-                        local_shipping
-                      </span>
-                      <span>Oxirgi yetkazish: {sup.lastDeliveryLabel}</span>
-                    </span>
-                  )}
-                </div>
-
-                <div className="pt-2.5 border-t border-outline-variant/40 dark:border-slate-800 flex items-center justify-between gap-2">
-                  <span className="text-xs font-semibold text-on-surface-variant dark:text-slate-400">
-                    {sup.debtAmount > 0 ? 'Qarz (Farq):' : 'Qarz:'}
-                  </span>
-                  <div className="flex items-center gap-2">
-                    {sup.debtAmount > 0 ? (
-                      <>
-                        <span className="inline-flex items-center px-2.5 py-1 rounded-lg bg-error-container text-on-error-container text-xs font-bold tabular-nums">
-                          {formatSum(sup.debtAmount)} UZS
-                        </span>
-                        <button
-                          type="button"
-                          onClick={() => {
-                            setPayModalSupplier(sup);
-                            setPayAmount(String(sup.debtAmount));
-                          }}
-                          className="px-2.5 py-1 rounded-lg bg-primary text-on-primary text-xs font-semibold hover:bg-primary-container active:scale-95 transition-all cursor-pointer"
-                        >
-                          To&apos;lash
-                        </button>
-                      </>
-                    ) : (
-                      <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-secondary-container text-on-secondary-container text-xs font-semibold">
-                        <span className="material-symbols-outlined text-[15px]">check_circle</span>
-                        <span>0 UZS (To&apos;langan)</span>
-                      </span>
-                    )}
+                    <div className="flex items-center gap-2">
+                      <button
+                        type="button"
+                        disabled={serverPagination.current_page <= 1}
+                        onClick={() => setPage((p) => Math.max(1, p - 1))}
+                        className="h-9 px-3 rounded-lg border border-outline-variant/60 dark:border-slate-700 font-semibold disabled:opacity-40 cursor-pointer"
+                      >
+                        Oldingi
+                      </button>
+                      <button
+                        type="button"
+                        disabled={!serverPagination.has_next}
+                        onClick={() => setPage((p) => p + 1)}
+                        className="h-9 px-3 rounded-lg border border-outline-variant/60 dark:border-slate-700 font-semibold disabled:opacity-40 cursor-pointer"
+                      >
+                        Keyingi
+                      </button>
+                    </div>
                   </div>
-                </div>
-              </article>
-            ))
-          )}
-        </section>
+                )}
+              </>
+            )}
+          </section>
 
-        {/* Inline Quick Create / Edit Card */}
-        <section
-          ref={formSectionRef}
-          aria-label="Yangi ta'minotchi qo'shish"
-          className="mt-2 bg-surface-container-lowest dark:bg-slate-900 border border-outline-variant/70 dark:border-slate-800 rounded-xl p-4 shadow-md flex flex-col gap-4"
-        >
-          <div className="flex items-center justify-between gap-2">
-            <div className="flex items-center gap-2.5">
-              <div className="w-9 h-9 rounded-lg bg-secondary-container text-on-secondary-container flex items-center justify-center">
-                <span className="material-symbols-outlined text-[20px]">
-                  {editingSupplier ? 'edit' : 'person_add'}
-                </span>
-              </div>
+          {/* Create / Edit Supplier Form */}
+          <section
+            ref={formSectionRef}
+            aria-label="Ta'minotchi formasi"
+            className="lg:col-span-5 bg-surface-container-lowest dark:bg-slate-900 border border-outline-variant/40 dark:border-slate-800 rounded-xl p-4 sm:p-5 space-y-4 lg:sticky lg:top-20"
+          >
+            <div className="flex items-center justify-between gap-2">
               <h2 className="text-base font-bold text-on-surface dark:text-white">
                 {editingSupplier
                   ? "Ta'minotchini tahrirlash"
                   : "Yangi ta'minotchi qo'shish"}
               </h2>
+              {editingSupplier && (
+                <button
+                  type="button"
+                  onClick={handleCancelEdit}
+                  className="text-xs font-semibold text-outline hover:text-on-surface cursor-pointer"
+                >
+                  Bekor qilish
+                </button>
+              )}
             </div>
-            {editingSupplier && (
+
+            <form onSubmit={handleSubmit} className="space-y-3">
+              <div>
+                <label
+                  htmlFor="supplier-name"
+                  className="block text-xs font-semibold text-on-surface-variant dark:text-slate-300 mb-1"
+                >
+                  Ta&apos;minotchi nomi *
+                </label>
+                <input
+                  ref={nameInputRef}
+                  id="supplier-name"
+                  type="text"
+                  required
+                  value={name}
+                  onChange={(e) => setName(e.target.value)}
+                  placeholder="Masalan: Baraka Distrib"
+                  className="w-full h-11 px-3.5 rounded-xl bg-surface-container-low/60 dark:bg-slate-800 border border-outline-variant/60 dark:border-slate-700 text-sm text-on-surface dark:text-white focus:outline-none focus:border-primary"
+                />
+              </div>
+
+              <div>
+                <label
+                  htmlFor="supplier-phone"
+                  className="block text-xs font-semibold text-on-surface-variant dark:text-slate-300 mb-1"
+                >
+                  Telefon raqami *
+                </label>
+                <input
+                  id="supplier-phone"
+                  type="tel"
+                  required
+                  value={phone}
+                  onChange={(e) => setPhone(e.target.value)}
+                  placeholder="+998 90 123 45 67"
+                  className="w-full h-11 px-3.5 rounded-xl bg-surface-container-low/60 dark:bg-slate-800 border border-outline-variant/60 dark:border-slate-700 text-sm text-on-surface dark:text-white focus:outline-none focus:border-primary"
+                />
+              </div>
+
+              <div>
+                <label
+                  htmlFor="supplier-contact"
+                  className="block text-xs font-semibold text-on-surface-variant dark:text-slate-300 mb-1"
+                >
+                  Mas&apos;ul shaxs
+                </label>
+                <input
+                  id="supplier-contact"
+                  type="text"
+                  value={contactPerson}
+                  onChange={(e) => setContactPerson(e.target.value)}
+                  placeholder="Masalan: Sardor"
+                  className="w-full h-11 px-3.5 rounded-xl bg-surface-container-low/60 dark:bg-slate-800 border border-outline-variant/60 dark:border-slate-700 text-sm text-on-surface dark:text-white focus:outline-none focus:border-primary"
+                />
+              </div>
+
+              <div>
+                <label
+                  htmlFor="supplier-address"
+                  className="block text-xs font-semibold text-on-surface-variant dark:text-slate-300 mb-1"
+                >
+                  Manzil
+                </label>
+                <input
+                  id="supplier-address"
+                  type="text"
+                  value={address}
+                  onChange={(e) => setAddress(e.target.value)}
+                  placeholder="Toshkent, Chilonzor..."
+                  className="w-full h-11 px-3.5 rounded-xl bg-surface-container-low/60 dark:bg-slate-800 border border-outline-variant/60 dark:border-slate-700 text-sm text-on-surface dark:text-white focus:outline-none focus:border-primary"
+                />
+              </div>
+
+              <div>
+                <label
+                  htmlFor="supplier-note"
+                  className="block text-xs font-semibold text-on-surface-variant dark:text-slate-300 mb-1"
+                >
+                  Izoh
+                </label>
+                <textarea
+                  id="supplier-note"
+                  rows={2}
+                  value={note}
+                  onChange={(e) => setNote(e.target.value)}
+                  placeholder="Qo‘shimcha eslatma..."
+                  className="w-full p-3 rounded-xl bg-surface-container-low/60 dark:bg-slate-800 border border-outline-variant/60 dark:border-slate-700 text-sm text-on-surface dark:text-white focus:outline-none focus:border-primary resize-none"
+                />
+              </div>
+
               <button
-                type="button"
-                onClick={handleCancelEdit}
-                className="text-xs font-semibold text-outline hover:text-on-surface cursor-pointer"
+                type="submit"
+                disabled={savingSupplier}
+                className="w-full h-11 rounded-xl bg-primary hover:bg-primary-container text-on-primary text-sm font-semibold flex items-center justify-center gap-2 disabled:opacity-50 transition-colors cursor-pointer"
               >
-                Bekor qilish
+                <span className="material-symbols-outlined text-[19px]">check</span>
+                <span>
+                  {savingSupplier
+                    ? 'Saqlanmoqda...'
+                    : editingSupplier
+                    ? "O'zgarishlarni saqlash"
+                    : "Ta'minotchini saqlash"}
+                </span>
               </button>
-            )}
-          </div>
-
-          <form onSubmit={handleSubmit} className="flex flex-col gap-3">
-            <div className="flex flex-col gap-1.5">
-              <label
-                htmlFor="supplier-name"
-                className="text-xs font-semibold text-on-surface-variant dark:text-slate-300"
-              >
-                Ismi / Laqabi (masalan: Colachi Sardor)
-              </label>
-              <input
-                ref={nameInputRef}
-                id="supplier-name"
-                type="text"
-                required
-                value={name}
-                onChange={(e) => setName(e.target.value)}
-                placeholder="Ismi / Laqabi (masalan: Colachi Sardor)"
-                className="w-full h-12 px-4 rounded-lg bg-surface-container-lowest dark:bg-slate-800 border border-outline-variant dark:border-slate-700 text-on-surface dark:text-white placeholder:text-on-surface-variant/60 text-sm focus:outline-none focus:border-primary focus:ring-1 focus:ring-primary"
-              />
-            </div>
-
-            <div className="flex flex-col gap-1.5">
-              <label
-                htmlFor="supplier-phone"
-                className="text-xs font-semibold text-on-surface-variant dark:text-slate-300"
-              >
-                Telefon raqami (+998...)
-              </label>
-              <input
-                id="supplier-phone"
-                type="tel"
-                required
-                value={phone}
-                onChange={(e) => setPhone(e.target.value)}
-                placeholder="Telefon raqami (+998...)"
-                className="w-full h-12 px-4 rounded-lg bg-surface-container-lowest dark:bg-slate-800 border border-outline-variant dark:border-slate-700 text-on-surface dark:text-white placeholder:text-on-surface-variant/60 text-sm focus:outline-none focus:border-primary focus:ring-1 focus:ring-primary"
-              />
-            </div>
-
-            <div className="flex flex-col gap-1.5">
-              <label
-                htmlFor="supplier-company"
-                className="text-xs font-semibold text-on-surface-variant dark:text-slate-300"
-              >
-                Kompaniya nomi
-              </label>
-              <input
-                id="supplier-company"
-                type="text"
-                value={company}
-                onChange={(e) => setCompany(e.target.value)}
-                placeholder="Kompaniya nomi"
-                className="w-full h-12 px-4 rounded-lg bg-surface-container-lowest dark:bg-slate-800 border border-outline-variant dark:border-slate-700 text-on-surface dark:text-white placeholder:text-on-surface-variant/60 text-sm focus:outline-none focus:border-primary focus:ring-1 focus:ring-primary"
-              />
-            </div>
-
-            <button
-              type="submit"
-              className="mt-1 w-full h-12 rounded-lg bg-primary hover:bg-primary-container text-on-primary text-sm font-semibold flex items-center justify-center gap-2 active:scale-[0.98] transition-all cursor-pointer"
-            >
-              <span className="material-symbols-outlined text-[20px]">check</span>
-              <span>
-                {editingSupplier ? "O'zgarishlarni saqlash" : "Ta'minotchini saqlash"}
-              </span>
-            </button>
-          </form>
-        </section>
+            </form>
+          </section>
+        </div>
       </div>
 
       {/* Debt Payment Modal */}
@@ -359,7 +710,7 @@ export const SuppliersScreen: React.FC = () => {
         <div className="fixed inset-0 z-50 bg-inverse-surface/55 backdrop-blur-sm flex items-end sm:items-center justify-center p-0 sm:p-4">
           <form
             onSubmit={handlePaySubmit}
-            className="w-full max-w-md bg-surface-container-lowest dark:bg-slate-900 rounded-t-3xl sm:rounded-3xl p-5 shadow-2xl space-y-4"
+            className="w-full max-w-md bg-surface-container-lowest dark:bg-slate-900 rounded-t-3xl sm:rounded-2xl p-5 shadow-2xl space-y-4"
           >
             <div className="flex items-center justify-between">
               <h3 className="text-base font-bold text-on-surface dark:text-white">
@@ -368,33 +719,102 @@ export const SuppliersScreen: React.FC = () => {
               <button
                 type="button"
                 onClick={() => setPayModalSupplier(null)}
-                className="w-9 h-9 rounded-full bg-surface-container dark:bg-slate-800 flex items-center justify-center cursor-pointer"
+                className="w-9 h-9 rounded-lg bg-surface-container dark:bg-slate-800 flex items-center justify-center cursor-pointer"
               >
                 <span className="material-symbols-outlined text-[18px]">close</span>
               </button>
             </div>
-            <div className="p-3 rounded-xl bg-surface-container-low dark:bg-slate-800 text-xs">
-              <div className="font-bold text-on-surface dark:text-white">
+
+            <div className="p-3.5 rounded-xl bg-surface-container-low dark:bg-slate-800 text-xs space-y-1">
+              <div className="font-bold text-sm text-on-surface dark:text-white">
                 {payModalSupplier.name}
               </div>
-              <div className="text-error font-semibold mt-0.5 tabular-nums">
-                Joriy qarz: {formatSum(payModalSupplier.debtAmount)} UZS
+              <div className="text-error font-semibold tabular-nums">
+                Jami qarz: {formatSum(payModalSupplier.debtAmount)} UZS
               </div>
             </div>
+
+            {unpaidInvoicesForModalSupplier.length > 0 ? (
+              <div>
+                <div className="flex items-center justify-between mb-1">
+                  <label className="text-xs font-semibold text-on-surface-variant dark:text-slate-300">
+                    Qarzdor nakladnoy *
+                  </label>
+                  {payInvoiceId && (
+                    <button
+                      type="button"
+                      onClick={() => setInspectInvoiceId(Number(payInvoiceId))}
+                      className="text-xs font-semibold text-primary hover:underline cursor-pointer"
+                    >
+                      Nakladnoyni ko‘rish
+                    </button>
+                  )}
+                </div>
+                <select
+                  value={payInvoiceId}
+                  onChange={(e) => {
+                    const nextId = e.target.value;
+                    setPayInvoiceId(nextId);
+                    const inv = unpaidInvoicesForModalSupplier.find((x) => x.id === nextId);
+                    if (inv) setPayAmount(String(inv.debtAmount));
+                  }}
+                  className="w-full h-11 px-3 rounded-xl bg-surface-container-low dark:bg-slate-800 border border-outline-variant/60 dark:border-slate-700 text-xs sm:text-sm font-semibold focus:outline-none focus:border-primary"
+                >
+                  {unpaidInvoicesForModalSupplier.map((inv) => (
+                    <option key={inv.id} value={inv.id}>
+                      {inv.invoiceNumber} — Qarz: {formatSum(inv.debtAmount)} UZS ({inv.dateLabel})
+                    </option>
+                  ))}
+                </select>
+              </div>
+            ) : (
+              <div className="p-3 rounded-xl bg-amber-50 dark:bg-amber-950/35 border border-amber-200 dark:border-amber-900 text-xs text-amber-900 dark:text-amber-200">
+                Ushbu ta’minotchining ochiq qarzdor nakladnoyi ro‘yxatda topilmadi. To‘lov faqat
+                nakladnoy asosida qabul qilinadi.
+              </div>
+            )}
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <div>
+                <label className="text-xs font-semibold block mb-1">Summa (UZS) *</label>
+                <input
+                  type="number"
+                  required
+                  min={1}
+                  step="any"
+                  value={payAmount}
+                  onChange={(e) => setPayAmount(e.target.value)}
+                  className="w-full h-11 px-3.5 rounded-xl bg-surface-container-low dark:bg-slate-800 border border-outline-variant/60 dark:border-slate-700 text-sm font-bold tabular-nums focus:outline-none focus:border-primary"
+                />
+              </div>
+
+              <div>
+                <label className="text-xs font-semibold block mb-1">To‘lov usuli *</label>
+                <select
+                  value={payMethod}
+                  onChange={(e) => setPayMethod(e.target.value as WarehousePaymentMethod)}
+                  className="w-full h-11 px-3 rounded-xl bg-surface-container-low dark:bg-slate-800 border border-outline-variant/60 dark:border-slate-700 text-sm font-semibold focus:outline-none focus:border-primary"
+                >
+                  {PAYMENT_METHOD_OPTIONS.map((opt) => (
+                    <option key={opt.key} value={opt.key}>
+                      {opt.label}
+                    </option>
+                  ))}
+                </select>
+              </div>
+            </div>
+
             <div>
-              <label className="text-xs font-semibold block mb-1">
-                To&apos;lanayotgan summa (UZS) *
-              </label>
+              <label className="text-xs font-semibold block mb-1">Izoh (ixtiyoriy)</label>
               <input
-                type="number"
-                required
-                min={1}
-                max={payModalSupplier.debtAmount}
-                value={payAmount}
-                onChange={(e) => setPayAmount(e.target.value)}
-                className="w-full h-12 px-4 rounded-xl bg-surface-container-low dark:bg-slate-800 text-base font-bold tabular-nums focus:outline-none focus:ring-2 focus:ring-primary"
+                type="text"
+                value={payNote}
+                onChange={(e) => setPayNote(e.target.value)}
+                placeholder="Masalan: Qarz yopilishi"
+                className="w-full h-11 px-3.5 rounded-xl bg-surface-container-low dark:bg-slate-800 border border-outline-variant/60 dark:border-slate-700 text-sm focus:outline-none focus:border-primary"
               />
             </div>
+
             <div className="grid grid-cols-2 gap-2.5">
               <button
                 type="button"
@@ -405,14 +825,63 @@ export const SuppliersScreen: React.FC = () => {
               </button>
               <button
                 type="submit"
-                className="h-11 rounded-xl bg-primary text-on-primary text-xs font-bold cursor-pointer"
+                disabled={paying || unpaidInvoicesForModalSupplier.length === 0}
+                className="h-11 rounded-xl bg-primary text-on-primary text-xs font-bold disabled:opacity-50 cursor-pointer"
               >
-                To&apos;lovni tasdiqlash
+                {paying ? 'Yuborilmoqda...' : 'To‘lovni tasdiqlash'}
               </button>
             </div>
           </form>
         </div>
       )}
+
+      {/* Delete Supplier Confirmation */}
+      {deleteTarget && (
+        <div className="fixed inset-0 z-50 bg-inverse-surface/50 backdrop-blur-sm flex items-center justify-center p-4">
+          <div className="w-full max-w-sm bg-surface-container-lowest dark:bg-slate-900 rounded-2xl p-5 shadow-2xl space-y-4">
+            <div className="flex items-center gap-3">
+              <div className="w-11 h-11 rounded-xl bg-error-container text-error flex items-center justify-center shrink-0">
+                <span className="material-symbols-outlined text-[24px]">delete</span>
+              </div>
+              <div>
+                <h3 className="text-base font-bold text-on-surface dark:text-white">
+                  Ta&apos;minotchini o&apos;chirasizmi?
+                </h3>
+                <p className="text-xs text-on-surface-variant dark:text-slate-400">
+                  {deleteTarget.name} ta&apos;minotchilar ro&apos;yxatidan olib tashlanadi.
+                </p>
+              </div>
+            </div>
+            <div className="grid grid-cols-2 gap-2.5">
+              <button
+                type="button"
+                onClick={() => setDeleteTarget(null)}
+                className="h-11 rounded-xl bg-surface-container dark:bg-slate-800 text-sm font-semibold cursor-pointer"
+              >
+                Bekor qilish
+              </button>
+              <button
+                type="button"
+                disabled={deleting}
+                onClick={() => void handleConfirmDelete()}
+                className="h-11 rounded-xl bg-error text-on-error text-sm font-bold disabled:opacity-50 cursor-pointer"
+              >
+                {deleting ? 'O‘chirilmoqda...' : 'O‘chirish'}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      <InvoiceDetailModal
+        storeId={currentStore.id}
+        invoiceId={inspectInvoiceId}
+        onClose={() => setInspectInvoiceId(null)}
+        onPaymentSuccess={() => {
+          void refreshWarehouse(currentStore.id);
+          if (hasCustomQuery) void loadFilteredSuppliers();
+        }}
+      />
     </AppShell>
   );
 };
