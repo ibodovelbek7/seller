@@ -133,11 +133,11 @@ export const StoreFinancialOverviewScreen: React.FC = () => {
   };
 
   const posShare =
-    overview && overview.revenue_before_cost > 0
-      ? Math.round((overview.pos.net_sales_amount / overview.revenue_before_cost) * 100)
+    overview?.pos && (overview.revenue_before_cost ?? 0) > 0
+      ? Math.round(((overview.pos.net_sales_amount ?? 0) / overview.revenue_before_cost) * 100)
       : 0;
   const platformShare =
-    overview && overview.revenue_before_cost > 0
+    overview?.pos && (overview.revenue_before_cost ?? 0) > 0
       ? Math.max(0, 100 - posShare)
       : 0;
 
@@ -240,7 +240,7 @@ export const StoreFinancialOverviewScreen: React.FC = () => {
             <KpiRowSkeleton count={4} />
             <ListRowSkeleton rows={3} />
           </div>
-        ) : overview ? (
+        ) : overview?.pos && overview?.platform ? (
           <>
             {/* Hero Revenue & Profit Banner */}
             <section className="rounded-3xl p-6 bg-gradient-to-br from-emerald-950 via-emerald-900 to-teal-900 text-white shadow-sm">
@@ -295,7 +295,7 @@ export const StoreFinancialOverviewScreen: React.FC = () => {
             </section>
 
             {/* Accounting Notes Notice */}
-            {(!overview.profit_data_complete || overview.accounting_notes.length > 0) && (
+            {(!overview.profit_data_complete || (overview.accounting_notes ?? []).length > 0) && (
               <div className="p-4 rounded-2xl bg-amber-50 dark:bg-amber-950/30 border border-amber-200/80 dark:border-amber-900/60 flex items-start gap-3">
                 <span className="material-symbols-outlined text-[20px] text-amber-600 dark:text-amber-400 shrink-0 mt-0.5">
                   info
@@ -306,7 +306,7 @@ export const StoreFinancialOverviewScreen: React.FC = () => {
                       Ayrim mahsulotlar tannarxi kiritilmagan — sof foyda to‘liq hisoblanishi uchun ombor kirim narxlarini to‘ldiring.
                     </div>
                   )}
-                  {overview.accounting_notes.map((note, idx) => (
+                  {(overview.accounting_notes ?? []).map((note, idx) => (
                     <div key={idx}>{note}</div>
                   ))}
                 </div>

@@ -209,7 +209,7 @@ export const SettlementsScreen: React.FC = () => {
             <KpiRowSkeleton count={3} />
             <ListRowSkeleton rows={4} />
           </div>
-        ) : dashboard ? (
+        ) : dashboard?.summary ? (
           <>
             {/* Summary KPI Strip */}
             <section className="grid grid-cols-1 sm:grid-cols-3 gap-3.5">
@@ -255,7 +255,7 @@ export const SettlementsScreen: React.FC = () => {
                 </div>
                 <div className="mt-1 text-[11px] text-on-surface-variant dark:text-slate-400 tabular-nums">
                   {dashboard.summary.unsettled_orders_count} ta buyurtma
-                  {unsettled?.summary.next_payout_date
+                  {unsettled?.summary?.next_payout_date
                     ? ` • Keyingi to‘lov: ${unsettled.summary.next_payout_date}`
                     : ''}
                 </div>
@@ -263,13 +263,13 @@ export const SettlementsScreen: React.FC = () => {
             </section>
 
             {/* Monthly Breakdown */}
-            {dashboard.monthly_breakdown.length > 0 && (
+            {(dashboard.monthly_breakdown ?? []).length > 0 && (
               <section className="bg-surface-container-lowest dark:bg-slate-900 rounded-2xl p-5 border border-surface-container/80 dark:border-slate-800 space-y-3">
                 <h3 className="text-sm font-bold text-on-surface dark:text-white">
                   Oylar bo‘yicha taqsimot ({year})
                 </h3>
                 <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2.5">
-                  {dashboard.monthly_breakdown.map((m) => {
+                  {(dashboard.monthly_breakdown ?? []).map((m) => {
                     const meta = MONTH_STATUS_META[m.status] || MONTH_STATUS_META.pending;
                     return (
                       <button

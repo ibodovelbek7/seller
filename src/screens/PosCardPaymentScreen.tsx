@@ -1,5 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import { AppShell } from '../components/AppShell';
+import { PosStepBar } from '../components/PosStepBar';
 import { useApp } from '../context/AppContext';
 import { formatSum } from '../data/seedData';
 
@@ -7,6 +8,7 @@ export const PosCardPaymentScreen: React.FC = () => {
   const {
     posCart,
     posDiscount,
+    posCurrentShift,
     posCheckoutDraft,
     updatePosCheckoutDraft,
     completePosCheckoutSale,
@@ -20,6 +22,7 @@ export const PosCardPaymentScreen: React.FC = () => {
   );
   const [rrn] = useState(() => `RRN-${Math.floor(10000000 + Math.random() * 89999999)}`);
   const [secondsLeft, setSecondsLeft] = useState(180);
+  const [submitting, setSubmitting] = useState(false);
 
   useEffect(() => {
     if (tab !== 'qr') return;
@@ -40,10 +43,12 @@ export const PosCardPaymentScreen: React.FC = () => {
     updatePosCheckoutDraft({
       paymentChannel: tab === 'pos' ? 'card' : 'online',
     });
+    setSubmitting(true);
     const receipt = await completePosCheckoutSale({
       terminalCardMask: tab === 'pos' ? cardType : 'Click / Payme QR',
       terminalRrn: rrn,
     });
+    setSubmitting(false);
     if (receipt) {
       navigate('pos-receipt', { posTransactionId: receipt.id });
     }
@@ -52,6 +57,8 @@ export const PosCardPaymentScreen: React.FC = () => {
   return (
     <AppShell mode="stack" title="Karta va Onlayn to‘lov">
       <div className="max-w-xl mx-auto flex flex-col gap-4 pb-28">
+        <PosStepBar currentStep={3} shiftOpen={Boolean(posCurrentShift?.is_open)} />
+
         {/* Segmented Switcher */}
         <div className="bg-surface-container-high dark:bg-slate-800 p-1 rounded-2xl grid grid-cols-2">
           <button
@@ -140,7 +147,7 @@ export const PosCardPaymentScreen: React.FC = () => {
               </div>
               <div className="flex items-center gap-2 text-outline">
                 <span className="material-symbols-outlined text-[16px]">receipt</span>
-                <span>Summa va komissiyani tasdiqlang</span>
+                <span>Serverda naqdsiz karta (card) savdo sifatida qayd etiladi</span>
               </div>
             </div>
           </div>
@@ -190,12 +197,12 @@ export const PosCardPaymentScreen: React.FC = () => {
         <div className="max-w-xl mx-auto">
           <button
             type="button"
-            disabled={posCart.length === 0}
-            onClick={handleConfirm}
+            disabled={posCart.length === 0 || submitting}
+            onClick={() => void handleConfirm()}
             className="w-full h-12 rounded-xl bg-primary hover:bg-primary-container disabled:opacity-40 text-on-primary text-sm font-bold flex items-center justify-center gap-2 shadow-sm cursor-pointer"
           >
             <span className="material-symbols-outlined text-[20px]">check_circle</span>
-            <span>To‘lovni tasdiqlash va Chek</span>
+            <span>{submitting ? 'Chek rasmiylashtirilmoqda...' : 'To‘lovni tasdiqlash va Chek'}</span>
           </button>
         </div>
       </div>

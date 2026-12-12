@@ -1,5 +1,6 @@
-import React from 'react';
+import React, { useState } from 'react';
 import { AppShell } from '../components/AppShell';
+import { PosStepBar } from '../components/PosStepBar';
 import { useApp } from '../context/AppContext';
 import { formatSum } from '../data/seedData';
 
@@ -11,11 +12,14 @@ export const PosNasiyaConfirmScreen: React.FC = () => {
     ownerProfile,
     posCart,
     posDiscount,
+    posCurrentShift,
     posCheckoutDraft,
     updatePosCheckoutDraft,
     completePosCheckoutSale,
     navigate,
   } = useApp();
+
+  const [submitting, setSubmitting] = useState(false);
 
   const subtotal = posCart.reduce((acc, item) => acc + item.qty * item.unitPrice, 0);
   const effectiveDiscount = Math.min(subtotal, Math.max(0, posDiscount));
@@ -40,12 +44,15 @@ export const PosNasiyaConfirmScreen: React.FC = () => {
   const projectedTotalDebt = previousDebt + newDebtAmount;
 
   const activeCashier =
+    posCurrentShift?.cashier_name ||
     staffMembers.find((st) => st.storeId === selectedStoreId && st.onShift)?.fullName ||
     ownerProfile.shortName;
 
   const handleConfirm = async () => {
     updatePosCheckoutDraft({ paymentChannel: 'nasiya' });
+    setSubmitting(true);
     const receipt = await completePosCheckoutSale();
+    setSubmitting(false);
     if (receipt) {
       navigate('pos-receipt', { posTransactionId: receipt.id });
     }
@@ -54,6 +61,8 @@ export const PosNasiyaConfirmScreen: React.FC = () => {
   return (
     <AppShell mode="stack" title="Nasiya savdosini tasdiqlash" useCloseIcon>
       <div className="max-w-xl mx-auto flex flex-col gap-4 pb-28">
+        <PosStepBar currentStep={3} shiftOpen={Boolean(posCurrentShift?.is_open)} />
+
         {/* Step & Inventory Notice */}
         <div className="bg-amber-50 dark:bg-amber-950/40 border border-amber-200 dark:border-amber-800 rounded-2xl p-4 flex items-start gap-3">
           <span className="material-symbols-outlined text-[22px] text-amber-700 dark:text-amber-300 shrink-0 mt-0.5">
@@ -62,7 +71,7 @@ export const PosNasiyaConfirmScreen: React.FC = () => {
           <div className="text-xs text-amber-900 dark:text-amber-200 space-y-1">
             <div className="font-bold">2 / 2-qadam · Yakuniy tasdiqlash</div>
             <p className="opacity-90">
-              Tasdiqlangach, mahsulotlar ombordan chiqariladi va mijoz hisobiga rasmiy qarz hujjati ochiladi.
+              Tasdiqlangach, POS cheki orqali mahsulotlar ombordan chiqariladi va mijoz hisobiga rasmiy qarz hujjati avtomatik ochiladi.
             </p>
           </div>
         </div>
@@ -161,12 +170,12 @@ export const PosNasiyaConfirmScreen: React.FC = () => {
         <div className="max-w-xl mx-auto">
           <button
             type="button"
-            disabled={posCart.length === 0}
-            onClick={handleConfirm}
+            disabled={posCart.length === 0 || submitting}
+            onClick={() => void handleConfirm()}
             className="w-full h-12 rounded-xl bg-primary hover:bg-primary-container disabled:opacity-40 text-on-primary text-sm font-bold flex items-center justify-center gap-2 shadow-sm cursor-pointer"
           >
             <span className="material-symbols-outlined text-[20px]">verified</span>
-            <span>Nasiya savdosini tasdiqlash</span>
+            <span>{submitting ? 'Tasdiqlanmoqda...' : 'Nasiya savdosini tasdiqlash'}</span>
           </button>
         </div>
       </div>

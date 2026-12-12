@@ -1,5 +1,6 @@
 import { Language } from '../types';
-import { resolveMediaUrlWithBase } from '../utils/apiMappers';
+import { joinApiUrl, resolveMediaUrlWithBase } from '../utils/apiMappers';
+import { buildGetDedupeKey, InFlightDeduplicator } from '../utils/requestDedupe';
 
 export interface ApiRequestOptions extends Omit<RequestInit, 'body'> {
   body?: unknown;
@@ -58,6 +59,7 @@ const APP_VERSION_HEADER = '2.4.0';
 
 let onAuthExpiredListener: (() => void) | null = null;
 let refreshInFlight: Promise<string | null> | null = null;
+const inFlightGetDeduper = new InFlightDeduplicator();
 
 function readStorage(key: string): string | null {
   try {
@@ -138,6 +140,7 @@ export const apiConfig = {
     }
   },
   clearSession(): void {
+    inFlightGetDeduper.clear();
     writeStorage(STORAGE_KEYS.accessToken, null);
     writeStorage(STORAGE_KEYS.refreshToken, null);
     writeStorage(STORAGE_KEYS.userRole, null);
@@ -164,9 +167,7 @@ export function buildUrl(
   endpoint: string,
   query?: Record<string, string | number | boolean | null | undefined>
 ): string {
-  const path = endpoint.startsWith('http://') || endpoint.startsWith('https://')
-    ? endpoint
-    : `${apiConfig.baseUrl}${endpoint.startsWith('/') ? '' : '/'}${endpoint}`;
+  const path = joinApiUrl(apiConfig.baseUrl, endpoint);
 
   if (!query) return path;
   const search = new URLSearchParams();
@@ -354,67 +355,95 @@ async function rawFetch(
 /**
  * Legacy / direct JSON response endpointlari uchun (envelope yo'q).
  */
-export async function apiDirect<T>(
+export function apiDirect<T>(
   endpoint: string,
   options: ApiRequestOptions = {}
 ): Promise<T> {
-  const response = await rawFetch(endpoint, options);
-  if (response.status === 204) {
-    return undefined as T;
-  }
+  const dedupeKey = buildGetDedupeKey({
+    method: options.method,
+    url: buildUrl(endpoint, options.query),
+    authScope: apiConfig.getAccessToken()?.slice(-16) ?? null,
+    language: apiConfig.getLanguage(),
+    skipAuth: options.skipAuth,
+    hasCustomSignal: Boolean(options.signal),
+    mode: 'direct',
+  });
 
-  let parsed: unknown = null;
-  const text = await response.text();
-  if (text) {
-    try {
-      parsed = JSON.parse(text);
-    } catch {
-      parsed = { message: text };
+  const execute = async (): Promise<T> => {
+    const response = await rawFetch(endpoint, options);
+    if (response.status === 204) {
+      return undefined as T;
     }
-  }
 
-  if (!response.ok) {
-    throw extractErrorPayload(response.status, parsed);
-  }
+    let parsed: unknown = null;
+    const text = await response.text();
+    if (text) {
+      try {
+        parsed = JSON.parse(text);
+      } catch {
+        parsed = { message: text };
+      }
+    }
 
-  return parsed as T;
+    if (!response.ok) {
+      throw extractErrorPayload(response.status, parsed);
+    }
+
+    return parsed as T;
+  };
+
+  return dedupeKey ? inFlightGetDeduper.run(dedupeKey, execute) : execute();
 }
 
 /**
  * Store-workspace / yangi seller endpointlari uchun ({ success: true, data: T }).
  */
-export async function apiEnvelope<T>(
+export function apiEnvelope<T>(
   endpoint: string,
   options: ApiRequestOptions = {}
 ): Promise<T> {
-  const response = await rawFetch(endpoint, options);
-  if (response.status === 204) {
-    return undefined as T;
-  }
+  const dedupeKey = buildGetDedupeKey({
+    method: options.method,
+    url: buildUrl(endpoint, options.query),
+    authScope: apiConfig.getAccessToken()?.slice(-16) ?? null,
+    language: apiConfig.getLanguage(),
+    skipAuth: options.skipAuth,
+    hasCustomSignal: Boolean(options.signal),
+    mode: 'envelope',
+  });
 
-  let parsed: unknown = null;
-  const text = await response.text();
-  if (text) {
-    try {
-      parsed = JSON.parse(text);
-    } catch {
-      parsed = { message: text };
+  const execute = async (): Promise<T> => {
+    const response = await rawFetch(endpoint, options);
+    if (response.status === 204) {
+      return undefined as T;
     }
-  }
 
-  if (!response.ok) {
-    throw extractErrorPayload(response.status, parsed);
-  }
+    let parsed: unknown = null;
+    const text = await response.text();
+    if (text) {
+      try {
+        parsed = JSON.parse(text);
+      } catch {
+        parsed = { message: text };
+      }
+    }
 
-  if (parsed && typeof parsed === 'object' && 'success' in parsed) {
-    const env = parsed as EnvelopeResponse<T>;
-    if (!env.success) {
+    if (!response.ok) {
       throw extractErrorPayload(response.status, parsed);
     }
-    return env.data;
-  }
 
-  return parsed as T;
+    if (parsed && typeof parsed === 'object' && 'success' in parsed) {
+      const env = parsed as EnvelopeResponse<T>;
+      if (!env.success) {
+        throw extractErrorPayload(response.status, parsed);
+      }
+      return env.data;
+    }
+
+    return parsed as T;
+  };
+
+  return dedupeKey ? inFlightGetDeduper.run(dedupeKey, execute) : execute();
 }
 
 /**

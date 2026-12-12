@@ -1,10 +1,12 @@
 import React, { useMemo, useState } from 'react';
 import { AppShell } from '../components/AppShell';
+import { PosStepBar } from '../components/PosStepBar';
 import { useApp } from '../context/AppContext';
 import { formatSum } from '../data/seedData';
 
 export const PosCashPaymentScreen: React.FC = () => {
-  const { posCart, posDiscount, completePosCheckoutSale, navigate, showToast } = useApp();
+  const { posCart, posDiscount, posCurrentShift, completePosCheckoutSale, navigate, showToast } =
+    useApp();
 
   const subtotal = posCart.reduce((acc, item) => acc + item.qty * item.unitPrice, 0);
   const effectiveDiscount = Math.min(subtotal, Math.max(0, posDiscount));
@@ -13,6 +15,7 @@ export const PosCashPaymentScreen: React.FC = () => {
   const [receivedStr, setReceivedStr] = useState<string>(
     finalTotal > 0 ? String(finalTotal) : '0'
   );
+  const [submitting, setSubmitting] = useState(false);
 
   const receivedAmount = Number(receivedStr || 0);
   const diff = receivedAmount - finalTotal;
@@ -43,7 +46,9 @@ export const PosCashPaymentScreen: React.FC = () => {
       showToast('Kiritilgan summa jami to‘lovdan kam', 'warning');
       return;
     }
+    setSubmitting(true);
     const receipt = await completePosCheckoutSale({ cashReceived: receivedAmount });
+    setSubmitting(false);
     if (receipt) {
       navigate('pos-receipt', { posTransactionId: receipt.id });
     }
@@ -52,6 +57,8 @@ export const PosCashPaymentScreen: React.FC = () => {
   return (
     <AppShell mode="stack" title="Naqd pul to‘lovi">
       <div className="max-w-xl mx-auto flex flex-col gap-4 pb-28">
+        <PosStepBar currentStep={3} shiftOpen={Boolean(posCurrentShift?.is_open)} />
+
         {/* Bill Summary */}
         <div className="bg-surface-container-lowest dark:bg-slate-900 rounded-2xl p-4 border border-surface-container/70 dark:border-slate-800 flex items-center justify-between">
           <div>
@@ -148,12 +155,12 @@ export const PosCashPaymentScreen: React.FC = () => {
         <div className="max-w-xl mx-auto">
           <button
             type="button"
-            disabled={!isEnough}
-            onClick={handleConfirm}
+            disabled={!isEnough || submitting}
+            onClick={() => void handleConfirm()}
             className="w-full h-12 rounded-xl bg-primary hover:bg-primary-container disabled:opacity-40 text-on-primary text-sm font-bold flex items-center justify-center gap-2 shadow-sm cursor-pointer"
           >
             <span className="material-symbols-outlined text-[20px]">receipt_long</span>
-            <span>To‘lovni tasdiqlash va Chek</span>
+            <span>{submitting ? 'Chek rasmiylashtirilmoqda...' : 'To‘lovni tasdiqlash va Chek'}</span>
           </button>
         </div>
       </div>

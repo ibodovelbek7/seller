@@ -1,20 +1,47 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { AppShell } from '../components/AppShell';
+import { PosStepBar } from '../components/PosStepBar';
 import { SafeImage } from '../components/SafeImage';
 import { CardGridSkeleton } from '../components/Skeleton';
 import { useApp } from '../context/AppContext';
 import { formatSum } from '../data/seedData';
+import { ApiClientError, getReadableErrorMessage, resolveMediaUrl } from '../services/apiClient';
+import { posApi, PosSyncProductDto } from '../services/posApi';
+
+interface DisplayPosItem {
+  id: string;
+  name: string;
+  price: number;
+  stockQty: number | null;
+  inStock: boolean;
+  unit: string;
+  sku: string;
+  barcode: string;
+  categoryKey: string;
+  categoryLabel: string;
+  imageUrl: string | null;
+  soldCount: number;
+  threshold: number;
+}
 
 export const PosScreen: React.FC = () => {
   const {
     stores,
     products,
+    posCatalog,
+    posCurrentShift,
+    posSalesSummary,
+    posOutbox,
+    apiSync,
     selectedStoreId,
     posTransactions,
-    posShiftOpen,
     posCart,
     posDiscount,
-    togglePosShift,
+    ownerProfile,
+    openPosShift,
+    closePosShiftWithZReport,
+    syncPosCatalog,
+    flushPosOutbox,
     addPosCartItem,
     updatePosCartQty,
     clearPosCart,
@@ -23,75 +50,262 @@ export const PosScreen: React.FC = () => {
   } = useApp();
 
   const store = stores.find((s) => s.id === selectedStoreId) || stores[0];
-  const isShiftOpen = posShiftOpen[store.id] ?? true;
+  const isShiftOpen = Boolean(posCurrentShift?.is_open);
 
-  const storeProducts = useMemo(
-    () => products.filter((p) => p.storeId === store.id && p.isActive),
-    [products, store.id]
-  );
+  const storeProductsMap = useMemo(() => {
+    const map = new Map<string, (typeof products)[number]>();
+    products
+      .filter((p) => p.storeId === store.id)
+      .forEach((p) => map.set(p.id, p));
+    return map;
+  }, [products, store.id]);
+
+  const catalogItems = useMemo<DisplayPosItem[]>(() => {
+    if (posCatalog.length > 0) {
+      return posCatalog
+        .filter((c) => c.is_active)
+        .map((c) => {
+          const matched = storeProductsMap.get(String(c.id));
+          return {
+            id: String(c.id),
+            name: c.name,
+            price: Number(c.price),
+            stockQty: c.stock_qty,
+            inStock: c.in_stock,
+            unit: c.unit || matched?.unit || 'dona',
+            sku: c.sku || matched?.sku || `#${c.id}`,
+            barcode: c.barcode || matched?.barcode || '',
+            categoryKey: matched?.categoryKey || (c.category_id ? `cat-${c.category_id}` : 'other'),
+            categoryLabel: matched?.category || (c.category_id ? `Bo‘lim #${c.category_id}` : 'Umumiy'),
+            imageUrl: resolveMediaUrl(c.image_url) || matched?.images[0] || null,
+            soldCount: matched?.soldCount ?? 0,
+            threshold: matched?.threshold ?? 5,
+          };
+        });
+    }
+
+    return products
+      .filter((p) => p.storeId === store.id && p.isActive)
+      .map((p) => ({
+        id: p.id,
+        name: p.name.uz,
+        price: Math.round(p.price * (1 - p.discountPercent / 100)),
+        stockQty: p.isStockTracked === false ? null : p.stock,
+        inStock: p.inStock ?? p.stock > 0,
+        unit: p.unit || 'dona',
+        sku: p.sku,
+        barcode: p.barcode,
+        categoryKey: p.categoryKey,
+        categoryLabel: p.category,
+        imageUrl: p.images[0] || null,
+        soldCount: p.soldCount,
+        threshold: p.threshold,
+      }));
+  }, [posCatalog, products, store.id, storeProductsMap]);
 
   const categories = useMemo(() => {
     const map = new Map<string, string>();
-    storeProducts.forEach((p) => {
-      if (p.categoryKey && p.category) {
-        map.set(p.categoryKey, p.category);
+    catalogItems.forEach((p) => {
+      if (p.categoryKey && p.categoryLabel) {
+        map.set(p.categoryKey, p.categoryLabel);
       }
     });
     return [{ key: 'all', label: 'Barchasi' }].concat(
       Array.from(map.entries()).map(([key, label]) => ({ key, label }))
     );
-  }, [storeProducts]);
+  }, [catalogItems]);
 
   const [selectedCategory, setSelectedCategory] = useState<string>('all');
   const [inlineQuery, setInlineQuery] = useState<string>('');
+  const [remoteItems, setRemoteItems] = useState<PosSyncProductDto[] | null>(null);
+  const [searchingRemote, setSearchingRemote] = useState(false);
   const [loadingCat, setLoadingCat] = useState<boolean>(false);
+
+  const [openShiftModal, setOpenShiftModal] = useState(false);
+  const [openingCashStr, setOpeningCashStr] = useState('300000');
+  const [closeShiftModal, setCloseShiftModal] = useState(false);
+  const [actualCashStr, setActualCashStr] = useState('');
+  const [closeNote, setCloseNote] = useState('');
+  const [shiftBusy, setShiftBusy] = useState(false);
+  const [syncBusy, setSyncBusy] = useState(false);
 
   useEffect(() => {
     setLoadingCat(true);
-    const t = window.setTimeout(() => setLoadingCat(false), 120);
+    const t = window.setTimeout(() => setLoadingCat(false), 100);
     return () => window.clearTimeout(t);
   }, [selectedCategory, selectedStoreId]);
 
+  useEffect(() => {
+    const q = inlineQuery.trim();
+    if (q.length < 2) {
+      setRemoteItems(null);
+      return;
+    }
+    let cancelled = false;
+    setSearchingRemote(true);
+    const t = window.setTimeout(async () => {
+      try {
+        const res = await posApi.searchProducts(store.id, { q, limit: 30 });
+        if (!cancelled) setRemoteItems(res.items || []);
+      } catch {
+        if (!cancelled) setRemoteItems(null);
+      } finally {
+        if (!cancelled) setSearchingRemote(false);
+      }
+    }, 260);
+    return () => {
+      cancelled = true;
+      window.clearTimeout(t);
+    };
+  }, [inlineQuery, store.id]);
+
   const fastMovingProducts = useMemo(
     () =>
-      [...storeProducts]
-        .filter((p) => p.stock > 0)
+      [...catalogItems]
+        .filter((p) => (p.stockQty !== null ? p.stockQty > 0 : p.inStock))
         .sort((a, b) => b.soldCount - a.soldCount)
         .slice(0, 4),
-    [storeProducts]
+    [catalogItems]
   );
 
   const filteredProducts = useMemo(() => {
+    if (remoteItems && inlineQuery.trim().length >= 2) {
+      return remoteItems
+        .filter((c) => c.is_active)
+        .map((c): DisplayPosItem => {
+          const matched = storeProductsMap.get(String(c.id));
+          return {
+            id: String(c.id),
+            name: c.name,
+            price: Number(c.price),
+            stockQty: c.stock_qty,
+            inStock: c.in_stock,
+            unit: c.unit || matched?.unit || 'dona',
+            sku: c.sku || matched?.sku || `#${c.id}`,
+            barcode: c.barcode || matched?.barcode || '',
+            categoryKey: matched?.categoryKey || 'other',
+            categoryLabel: matched?.category || (c.category_id ? `Bo‘lim #${c.category_id}` : 'Umumiy'),
+            imageUrl: resolveMediaUrl(c.image_url) || matched?.images[0] || null,
+            soldCount: matched?.soldCount ?? 0,
+            threshold: matched?.threshold ?? 5,
+          };
+        })
+        .filter((p) => selectedCategory === 'all' || p.categoryKey === selectedCategory);
+    }
+
     const q = inlineQuery.trim().toLowerCase();
-    return storeProducts.filter((p) => {
+    return catalogItems.filter((p) => {
       const catMatch = selectedCategory === 'all' || p.categoryKey === selectedCategory;
       const queryMatch =
         !q ||
-        p.name.uz.toLowerCase().includes(q) ||
+        p.name.toLowerCase().includes(q) ||
         p.sku.toLowerCase().includes(q) ||
-        p.barcode.includes(q);
+        p.barcode.toLowerCase().includes(q);
       return catMatch && queryMatch;
     });
-  }, [storeProducts, selectedCategory, inlineQuery]);
+  }, [catalogItems, remoteItems, inlineQuery, selectedCategory, storeProductsMap]);
 
   const storeReceipts = posTransactions.filter((t) => t.storeId === store.id);
-  const shiftRevenue = storeReceipts
-    .filter((t) => (t.dateBucket ?? 'today') === 'today' && t.status !== 'refunded')
-    .reduce((acc, r) => acc + r.totalAmount, 0);
+  const shiftSalesTotal = isShiftOpen
+    ? (posCurrentShift?.cash_revenue ?? 0) + (posCurrentShift?.card_revenue ?? 0)
+    : posSalesSummary?.net_amount ??
+      storeReceipts
+        .filter((t) => t.status !== 'refunded')
+        .reduce((acc, r) => acc + r.totalAmount, 0);
+
+  const shiftReceiptsCount = isShiftOpen
+    ? posCurrentShift?.sales_count ?? 0
+    : posSalesSummary?.total_sales_count ?? storeReceipts.length;
 
   const cartItemCount = posCart.reduce((acc, item) => acc + item.qty, 0);
   const cartSubtotal = posCart.reduce((acc, item) => acc + item.qty * item.unitPrice, 0);
   const cartTotal = Math.max(0, cartSubtotal - Math.min(cartSubtotal, posDiscount));
 
-  const handleAdd = (productId: string, name: string) => {
+  const handleAdd = (item: DisplayPosItem) => {
     if (!isShiftOpen) {
       showToast('Avval kassa smenasini oching', 'lock');
+      setOpenShiftModal(true);
       return;
     }
-    const ok = addPosCartItem(productId, 1);
+    const ok = addPosCartItem(item.id, 1, {
+      name: item.name,
+      price: item.price,
+      sku: item.sku,
+      stock: item.stockQty ?? undefined,
+    });
     if (ok) {
-      showToast(`${name} savatchaga qo‘shildi`, 'add_shopping_cart');
+      showToast(`${item.name} savatchaga qo‘shildi`, 'add_shopping_cart');
     }
+  };
+
+  const handleSearchKeyDown = async (e: React.KeyboardEvent<HTMLInputElement>) => {
+    if (e.key !== 'Enter') return;
+    const code = inlineQuery.trim();
+    if (!code) return;
+    e.preventDefault();
+    if (!isShiftOpen) {
+      showToast('Avval kassa smenasini oching', 'lock');
+      setOpenShiftModal(true);
+      return;
+    }
+    try {
+      const res = await posApi.lookupBarcode(store.id, code);
+      const prod = res.item;
+      const ok = addPosCartItem(String(prod.id), 1, {
+        name: prod.name,
+        price: Number(prod.price),
+        sku: prod.sku || undefined,
+        stock: prod.stock_qty ?? undefined,
+      });
+      if (ok) {
+        showToast(`${prod.name} shtrix-kod bo‘yicha qo‘shildi`, 'barcode_scanner');
+        setInlineQuery('');
+        setRemoteItems(null);
+      }
+    } catch (err) {
+      if (err instanceof ApiClientError && err.status === 409) {
+        showToast('Bir nechta mahsulotda bir xil shtrix-kod — ro‘yxatdan tanlang', 'warning');
+      } else if (err instanceof ApiClientError && err.status === 404) {
+        showToast('Shtrix-kod topilmadi, nom bo‘yicha qidirilmoqda', 'search');
+      } else {
+        showToast(getReadableErrorMessage(err, 'Shtrix-kod qidiruvida xatolik'), 'error');
+      }
+    }
+  };
+
+  const handleOpenShiftSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    const numeric = Number(openingCashStr.replace(/\D/g, '') || 0);
+    setShiftBusy(true);
+    const opened = await openPosShift(store.id, numeric);
+    setShiftBusy(false);
+    if (opened) {
+      setOpenShiftModal(false);
+    }
+  };
+
+  const handleCloseShiftSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    const numeric = Number((actualCashStr || '0').replace(/\D/g, ''));
+    setShiftBusy(true);
+    const report = await closePosShiftWithZReport({
+      storeId: store.id,
+      actualCash: numeric,
+      note: closeNote.trim() || undefined,
+    });
+    setShiftBusy(false);
+    if (report) {
+      setCloseShiftModal(false);
+      setCloseNote('');
+    }
+  };
+
+  const handleSyncNow = async () => {
+    setSyncBusy(true);
+    await syncPosCatalog(store.id, true);
+    await flushPosOutbox(store.id);
+    setSyncBusy(false);
+    showToast('POS katalog va navbat sinxronlandi', 'cloud_done');
   };
 
   return (
@@ -101,17 +315,17 @@ export const PosScreen: React.FC = () => {
       headerBadge={
         <button
           type="button"
-          onClick={() => togglePosShift(store.id)}
+          onClick={() => navigate('pos-shift')}
           className={`px-2.5 py-1 rounded-full text-[11px] font-bold flex items-center gap-1.5 cursor-pointer whitespace-nowrap shrink-0 ${
             isShiftOpen
               ? 'bg-secondary-container text-on-secondary-container'
               : 'bg-error-container text-error'
           }`}
         >
-          <span
-            className={`w-2 h-2 rounded-full ${isShiftOpen ? 'bg-primary' : 'bg-error'}`}
-          />
-          <span>{isShiftOpen ? 'Smena ochiq' : 'Smena yopiq'}</span>
+          <span className={`w-2 h-2 rounded-full ${isShiftOpen ? 'bg-primary' : 'bg-error'}`} />
+          <span>
+            {isShiftOpen ? `Smena #${posCurrentShift?.id} ochiq` : 'Smena yopiq'}
+          </span>
         </button>
       }
       rightAction={
@@ -125,77 +339,150 @@ export const PosScreen: React.FC = () => {
         </button>
       }
     >
-      <div className="flex flex-col gap-5 pb-28 lg:pb-10">
+      <div className="flex flex-col gap-4 pb-28 lg:pb-10">
+        <PosStepBar currentStep={2} shiftOpen={isShiftOpen} cartCount={cartItemCount} />
+
         {/* Store Shift Banner + Quick Terminal Nav */}
-        <section className="bg-surface-container-lowest dark:bg-slate-900 rounded-2xl p-4 shadow-sm border border-surface-container/60 dark:border-slate-800 flex flex-wrap items-center justify-between gap-3">
-          <div className="flex items-center gap-3 min-w-0">
-            <div className="w-11 h-11 rounded-xl bg-secondary-container text-primary flex items-center justify-center shrink-0">
-              <span className="material-symbols-outlined text-[24px]">point_of_sale</span>
+        <section className="bg-surface-container-lowest dark:bg-slate-900 rounded-2xl p-4 shadow-sm border border-surface-container/60 dark:border-slate-800 space-y-3">
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <div className="flex items-center gap-3 min-w-0">
+              <div className="w-11 h-11 rounded-xl bg-secondary-container text-primary flex items-center justify-center shrink-0">
+                <span className="material-symbols-outlined text-[24px]">point_of_sale</span>
+              </div>
+              <div className="min-w-0">
+                <div className="text-xs text-outline dark:text-slate-400 truncate">
+                  {store.name} ·{' '}
+                  {isShiftOpen
+                    ? `Smena #${posCurrentShift?.id} (${posCurrentShift?.cashier_name || ownerProfile.shortName || 'Kassir'})`
+                    : 'Faol smena yo‘q'}
+                </div>
+                <div className="text-lg font-bold text-on-surface dark:text-white tabular-nums">
+                  {formatSum(shiftSalesTotal)} so‘m{' '}
+                  <span className="text-xs font-normal text-outline">
+                    ({shiftReceiptsCount} ta chek)
+                  </span>
+                </div>
+              </div>
             </div>
-            <div className="min-w-0">
-              <div className="text-xs text-outline dark:text-slate-400 truncate">
-                {store.name} · Kassa #01
-              </div>
-              <div className="text-lg font-bold text-on-surface dark:text-white tabular-nums">
-                {formatSum(shiftRevenue)} so‘m{' '}
-                <span className="text-xs font-normal text-outline">
-                  ({storeReceipts.filter((t) => (t.dateBucket ?? 'today') === 'today').length} ta chek)
+
+            <div className="flex flex-wrap items-center gap-2">
+              <button
+                type="button"
+                onClick={() => navigate('pos-history')}
+                className="h-9 px-3 rounded-xl bg-surface-container-low dark:bg-slate-800 text-xs font-semibold flex items-center gap-1.5 hover:bg-surface-container transition-colors cursor-pointer whitespace-nowrap shrink-0"
+              >
+                <span className="material-symbols-outlined text-[17px] text-primary">receipt_long</span>
+                <span>Tarix</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => navigate('pos-analytics')}
+                className="h-9 px-3 rounded-xl bg-surface-container-low dark:bg-slate-800 text-xs font-semibold flex items-center gap-1.5 hover:bg-surface-container transition-colors cursor-pointer whitespace-nowrap shrink-0"
+              >
+                <span className="material-symbols-outlined text-[17px] text-primary">analytics</span>
+                <span>Tahlil</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => navigate('pos-shift')}
+                className="h-9 px-3 rounded-xl bg-surface-container-low dark:bg-slate-800 text-xs font-semibold flex items-center gap-1.5 hover:bg-surface-container transition-colors cursor-pointer whitespace-nowrap shrink-0"
+              >
+                <span className="material-symbols-outlined text-[17px] text-primary">
+                  assignment_turned_in
                 </span>
-              </div>
+                <span>Smena / Z</span>
+              </button>
+              {isShiftOpen ? (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setActualCashStr(String(posCurrentShift?.expected_cash ?? 0));
+                    setCloseShiftModal(true);
+                  }}
+                  className="h-9 px-3.5 rounded-xl bg-error-container text-error text-xs font-bold cursor-pointer whitespace-nowrap shrink-0"
+                >
+                  Smenani yopish
+                </button>
+              ) : (
+                <button
+                  type="button"
+                  onClick={() => setOpenShiftModal(true)}
+                  className="h-9 px-3.5 rounded-xl bg-primary text-on-primary text-xs font-bold cursor-pointer whitespace-nowrap shrink-0"
+                >
+                  Smenani ochish
+                </button>
+              )}
             </div>
           </div>
 
-          <div className="flex flex-wrap items-center gap-2">
-            <button
-              type="button"
-              onClick={() => navigate('pos-history')}
-              className="h-9 px-3 rounded-xl bg-surface-container-low dark:bg-slate-800 text-xs font-semibold flex items-center gap-1.5 hover:bg-surface-container transition-colors cursor-pointer whitespace-nowrap shrink-0"
-            >
-              <span className="material-symbols-outlined text-[17px] text-primary">receipt_long</span>
-              <span>Tarix</span>
-            </button>
-            <button
-              type="button"
-              onClick={() => navigate('pos-analytics')}
-              className="h-9 px-3 rounded-xl bg-surface-container-low dark:bg-slate-800 text-xs font-semibold flex items-center gap-1.5 hover:bg-surface-container transition-colors cursor-pointer whitespace-nowrap shrink-0"
-            >
-              <span className="material-symbols-outlined text-[17px] text-primary">analytics</span>
-              <span>Tahlil</span>
-            </button>
-            <button
-              type="button"
-              onClick={() => navigate('pos-shift')}
-              className="h-9 px-3 rounded-xl bg-surface-container-low dark:bg-slate-800 text-xs font-semibold flex items-center gap-1.5 hover:bg-surface-container transition-colors cursor-pointer whitespace-nowrap shrink-0"
-            >
-              <span className="material-symbols-outlined text-[17px] text-primary">
-                assignment_turned_in
+          {isShiftOpen && posCurrentShift && (
+            <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 pt-2.5 border-t border-surface-container/60 dark:border-slate-800 text-xs">
+              <div className="px-3 py-2 rounded-xl bg-surface-container-low dark:bg-slate-800/80">
+                <span className="text-[10px] text-outline block">Boshlang‘ich naqd</span>
+                <strong className="tabular-nums">{formatSum(posCurrentShift.opening_cash)} so‘m</strong>
+              </div>
+              <div className="px-3 py-2 rounded-xl bg-surface-container-low dark:bg-slate-800/80">
+                <span className="text-[10px] text-outline block">Naqd tushum</span>
+                <strong className="text-emerald-700 dark:text-emerald-400 tabular-nums">
+                  {formatSum(posCurrentShift.cash_revenue)} so‘m
+                </strong>
+              </div>
+              <div className="px-3 py-2 rounded-xl bg-surface-container-low dark:bg-slate-800/80">
+                <span className="text-[10px] text-outline block">Karta tushum</span>
+                <strong className="text-sky-700 dark:text-sky-400 tabular-nums">
+                  {formatSum(posCurrentShift.card_revenue)} so‘m
+                </strong>
+              </div>
+              <div className="px-3 py-2 rounded-xl bg-secondary-container/50">
+                <span className="text-[10px] text-on-secondary-container block">Kutilayotgan naqd</span>
+                <strong className="text-primary tabular-nums">
+                  {formatSum(posCurrentShift.expected_cash)} so‘m
+                </strong>
+              </div>
+            </div>
+          )}
+
+          {/* Catalog Sync & Outbox Status */}
+          <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-surface-container/50 dark:border-slate-800 text-[11px] text-outline">
+            <div className="flex items-center gap-2">
+              <span className="inline-flex items-center gap-1">
+                <span className="material-symbols-outlined text-[15px] text-primary">sync</span>
+                <span>Katalog: {catalogItems.length} ta tovar</span>
               </span>
-              <span>Smena / Z</span>
-            </button>
-            <button
-              type="button"
-              onClick={() => togglePosShift(store.id)}
-              className={`h-9 px-3.5 rounded-xl text-xs font-bold cursor-pointer whitespace-nowrap shrink-0 ${
-                isShiftOpen
-                  ? 'bg-error-container text-error'
-                  : 'bg-primary text-on-primary'
-              }`}
-            >
-              {isShiftOpen ? 'Smenani yopish' : 'Smenani ochish'}
-            </button>
+              {apiSync.lastSyncedAt && <span>· Oxirgi: {apiSync.lastSyncedAt}</span>}
+            </div>
+            <div className="flex items-center gap-2">
+              {posOutbox.length > 0 && (
+                <button
+                  type="button"
+                  onClick={() => void flushPosOutbox(store.id)}
+                  className="px-2.5 py-1 rounded-lg bg-amber-100 text-amber-900 dark:bg-amber-950/60 dark:text-amber-300 font-bold cursor-pointer"
+                >
+                  Navbatda: {posOutbox.length} chek (Yuborish)
+                </button>
+              )}
+              <button
+                type="button"
+                disabled={syncBusy || apiSync.isSyncing}
+                onClick={handleSyncNow}
+                className="px-2.5 py-1 rounded-lg bg-surface-container-low dark:bg-slate-800 font-bold text-primary hover:bg-surface-container cursor-pointer disabled:opacity-50"
+              >
+                {syncBusy || apiSync.isSyncing ? 'Yangilanmoqda...' : 'Katalogni yangilash'}
+              </button>
+            </div>
           </div>
         </section>
 
         {!isShiftOpen && (
-          <div className="p-4 rounded-2xl bg-amber-50 dark:bg-amber-950/40 border border-amber-200 dark:border-amber-800 flex items-center justify-between gap-3">
+          <div className="p-4 rounded-2xl bg-amber-50 dark:bg-amber-950/40 border border-amber-200 dark:border-amber-800 flex flex-wrap items-center justify-between gap-3">
             <div className="flex items-center gap-2.5 text-xs text-amber-900 dark:text-amber-200 font-semibold">
               <span className="material-symbols-outlined text-[20px]">lock</span>
-              <span>Smena yopiq. Savdo boshlash uchun kassa smenasini oching.</span>
+              <span>Smena yopiq. 1-qadam sifatida boshlang‘ich naqd pulni kiritib smena oching.</span>
             </div>
             <button
               type="button"
-              onClick={() => togglePosShift(store.id)}
-              className="px-3 py-1.5 rounded-xl bg-primary text-on-primary text-xs font-bold cursor-pointer whitespace-nowrap shrink-0"
+              onClick={() => setOpenShiftModal(true)}
+              className="px-3.5 py-2 rounded-xl bg-primary text-on-primary text-xs font-bold cursor-pointer whitespace-nowrap shrink-0"
             >
               Smenani ochish
             </button>
@@ -215,7 +502,8 @@ export const PosScreen: React.FC = () => {
                   type="text"
                   value={inlineQuery}
                   onChange={(e) => setInlineQuery(e.target.value)}
-                  placeholder="Mahsulot nomi, SKU yoki shtrix-kod..."
+                  onKeyDown={handleSearchKeyDown}
+                  placeholder="Nomi, SKU yoki shtrix-kod + Enter..."
                   className="w-full h-11 pl-10 pr-24 rounded-xl bg-surface-container-lowest dark:bg-slate-900 text-sm border border-surface-container dark:border-slate-800 focus:outline-none focus:ring-2 focus:ring-primary/40"
                 />
                 <button
@@ -254,14 +542,14 @@ export const PosScreen: React.FC = () => {
                 </div>
                 <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
                   {fastMovingProducts.map((prod) => {
-                    const price = Math.round(prod.price * (1 - prod.discountPercent / 100));
                     const inCart = posCart.find((c) => c.productId === prod.id);
+                    const isOut = prod.stockQty !== null ? prod.stockQty <= 0 : !prod.inStock;
                     return (
                       <button
                         key={prod.id}
                         type="button"
-                        disabled={!isShiftOpen || prod.stock <= 0}
-                        onClick={() => handleAdd(prod.id, prod.name.uz)}
+                        disabled={!isShiftOpen || isOut}
+                        onClick={() => handleAdd(prod)}
                         className={`text-left p-3 rounded-2xl bg-surface-container-lowest dark:bg-slate-900 border transition-all cursor-pointer disabled:opacity-45 active:scale-[0.98] ${
                           inCart
                             ? 'border-primary ring-2 ring-primary/15'
@@ -269,8 +557,8 @@ export const PosScreen: React.FC = () => {
                         }`}
                       >
                         <div className="flex items-center justify-between gap-2 mb-1.5">
-                          <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-surface-container-low dark:bg-slate-800 text-outline">
-                            {prod.category}
+                          <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-surface-container-low dark:bg-slate-800 text-outline truncate">
+                            {prod.categoryLabel}
                           </span>
                           {inCart && (
                             <span className="px-1.5 py-0.5 rounded-full bg-primary text-on-primary text-[10px] font-bold tabular-nums">
@@ -279,10 +567,10 @@ export const PosScreen: React.FC = () => {
                           )}
                         </div>
                         <div className="text-xs font-bold text-on-surface dark:text-white line-clamp-1">
-                          {prod.name.uz}
+                          {prod.name}
                         </div>
                         <div className="text-xs font-extrabold text-primary dark:text-emerald-400 tabular-nums mt-1">
-                          {formatSum(price)} so‘m
+                          {formatSum(prod.price)} so‘m
                         </div>
                       </button>
                     );
@@ -313,7 +601,7 @@ export const PosScreen: React.FC = () => {
             </div>
 
             {/* Product Catalog Grid */}
-            {loadingCat ? (
+            {loadingCat || searchingRemote ? (
               <CardGridSkeleton count={6} />
             ) : filteredProducts.length === 0 ? (
               <div className="bg-surface-container-lowest dark:bg-slate-900 rounded-2xl p-8 text-center border border-dashed border-surface-container-highest dark:border-slate-700 space-y-2">
@@ -324,16 +612,16 @@ export const PosScreen: React.FC = () => {
                   Mos mahsulot topilmadi
                 </p>
                 <p className="text-xs text-outline">
-                  Qidiruv so‘zini o‘zgartiring yoki shtrix-kod skanerini ishlating
+                  Qidiruv so‘zini o‘zgartiring yoki katalogni yangilang
                 </p>
               </div>
             ) : (
               <div className="grid grid-cols-2 sm:grid-cols-3 gap-3">
                 {filteredProducts.map((prod) => {
-                  const price = Math.round(prod.price * (1 - prod.discountPercent / 100));
                   const inCart = posCart.find((c) => c.productId === prod.id);
-                  const isLow = prod.stock > 0 && prod.stock <= prod.threshold;
-                  const isOut = prod.stock <= 0;
+                  const isOut = prod.stockQty !== null ? prod.stockQty <= 0 : !prod.inStock;
+                  const isLow =
+                    prod.stockQty !== null && prod.stockQty > 0 && prod.stockQty <= prod.threshold;
 
                   return (
                     <div
@@ -347,13 +635,13 @@ export const PosScreen: React.FC = () => {
                       <button
                         type="button"
                         disabled={!isShiftOpen || isOut}
-                        onClick={() => handleAdd(prod.id, prod.name.uz)}
+                        onClick={() => handleAdd(prod)}
                         className="text-left cursor-pointer disabled:cursor-not-allowed"
                       >
                         <div className="relative h-24 rounded-xl overflow-hidden bg-surface-container-low dark:bg-slate-800 mb-2">
                           <SafeImage
-                            src={prod.images[0]}
-                            alt={prod.name.uz}
+                            src={prod.imageUrl}
+                            alt={prod.name}
                             className="w-full h-full object-cover"
                             fallbackIcon="inventory_2"
                           />
@@ -371,18 +659,22 @@ export const PosScreen: React.FC = () => {
                                 : 'bg-slate-900/65 text-white'
                             }`}
                           >
-                            {isOut ? 'Tugagan' : `${prod.stock} ${prod.unit}`}
+                            {isOut
+                              ? 'Tugagan'
+                              : prod.stockQty !== null
+                              ? `${prod.stockQty} ${prod.unit}`
+                              : 'Mavjud'}
                           </span>
                         </div>
 
                         <h4 className="text-xs font-bold text-on-surface dark:text-white line-clamp-2 min-h-[32px]">
-                          {prod.name.uz}
+                          {prod.name}
                         </h4>
                       </button>
 
                       <div className="flex items-center justify-between gap-2 mt-2 pt-1.5 border-t border-surface-container/60 dark:border-slate-800">
                         <span className="text-xs font-extrabold text-primary dark:text-emerald-400 tabular-nums">
-                          {formatSum(price)} so‘m
+                          {formatSum(prod.price)} so‘m
                         </span>
                         {inCart ? (
                           <div className="flex items-center gap-1">
@@ -397,7 +689,7 @@ export const PosScreen: React.FC = () => {
                             <button
                               type="button"
                               aria-label="Ko‘paytirish"
-                              onClick={() => handleAdd(prod.id, prod.name.uz)}
+                              onClick={() => handleAdd(prod)}
                               className="w-6 h-6 rounded-lg bg-primary text-on-primary text-xs font-bold flex items-center justify-center cursor-pointer"
                             >
                               +
@@ -407,7 +699,7 @@ export const PosScreen: React.FC = () => {
                           <button
                             type="button"
                             disabled={!isShiftOpen || isOut}
-                            onClick={() => handleAdd(prod.id, prod.name.uz)}
+                            onClick={() => handleAdd(prod)}
                             className="w-7 h-7 rounded-lg bg-secondary-container text-primary flex items-center justify-center hover:bg-primary hover:text-on-primary disabled:opacity-40 transition-colors cursor-pointer"
                             aria-label="Savatchaga qo‘shish"
                           >
@@ -550,6 +842,139 @@ export const PosScreen: React.FC = () => {
           </button>
         </div>
       </div>
+
+      {/* Open Shift Modal */}
+      {openShiftModal && (
+        <div className="fixed inset-0 z-50 bg-inverse-surface/55 backdrop-blur-sm flex items-end sm:items-center justify-center p-0 sm:p-4">
+          <form
+            onSubmit={handleOpenShiftSubmit}
+            className="w-full max-w-md bg-surface-container-lowest dark:bg-slate-900 rounded-t-3xl sm:rounded-3xl p-5 shadow-2xl space-y-4"
+          >
+            <div className="flex items-center justify-between">
+              <h3 className="text-base font-extrabold">Kassa smenasini ochish</h3>
+              <button
+                type="button"
+                onClick={() => setOpenShiftModal(false)}
+                className="w-9 h-9 rounded-full bg-surface-container dark:bg-slate-800 flex items-center justify-center cursor-pointer"
+              >
+                <span className="material-symbols-outlined text-[18px]">close</span>
+              </button>
+            </div>
+            <div>
+              <label className="text-xs font-bold block mb-1.5">
+                Boshlang‘ich naqd pul (Razmen, so‘m)
+              </label>
+              <input
+                type="text"
+                inputMode="numeric"
+                value={openingCashStr}
+                onChange={(e) => setOpeningCashStr(e.target.value.replace(/\D/g, ''))}
+                placeholder="300000"
+                className="w-full h-12 px-4 rounded-xl bg-surface-container-low dark:bg-slate-800 text-lg font-extrabold tabular-nums focus:outline-none focus:ring-2 focus:ring-primary"
+              />
+              <div className="flex flex-wrap gap-2 mt-2">
+                {[0, 100000, 300000, 500000].map((v) => (
+                  <button
+                    key={v}
+                    type="button"
+                    onClick={() => setOpeningCashStr(String(v))}
+                    className="px-3 py-1.5 rounded-xl bg-surface-container dark:bg-slate-800 text-xs font-bold tabular-nums cursor-pointer"
+                  >
+                    {formatSum(v)} so‘m
+                  </button>
+                ))}
+              </div>
+            </div>
+            <div className="grid grid-cols-2 gap-2.5">
+              <button
+                type="button"
+                onClick={() => setOpenShiftModal(false)}
+                className="h-11 rounded-xl bg-surface-container dark:bg-slate-800 text-xs font-bold cursor-pointer"
+              >
+                Bekor qilish
+              </button>
+              <button
+                type="submit"
+                disabled={shiftBusy}
+                className="h-11 rounded-xl bg-primary text-on-primary text-xs font-bold disabled:opacity-50 cursor-pointer"
+              >
+                {shiftBusy ? 'Ochilmoqda...' : 'Smenani ochish'}
+              </button>
+            </div>
+          </form>
+        </div>
+      )}
+
+      {/* Close Shift Modal */}
+      {closeShiftModal && posCurrentShift && (
+        <div className="fixed inset-0 z-50 bg-inverse-surface/55 backdrop-blur-sm flex items-end sm:items-center justify-center p-0 sm:p-4">
+          <form
+            onSubmit={handleCloseShiftSubmit}
+            className="w-full max-w-md bg-surface-container-lowest dark:bg-slate-900 rounded-t-3xl sm:rounded-3xl p-5 shadow-2xl space-y-4"
+          >
+            <div className="flex items-center justify-between">
+              <h3 className="text-base font-extrabold">
+                Smena #{posCurrentShift.id} ni yopish
+              </h3>
+              <button
+                type="button"
+                onClick={() => setCloseShiftModal(false)}
+                className="w-9 h-9 rounded-full bg-surface-container dark:bg-slate-800 flex items-center justify-center cursor-pointer"
+              >
+                <span className="material-symbols-outlined text-[18px]">close</span>
+              </button>
+            </div>
+            <div className="p-3 rounded-xl bg-surface-container-low dark:bg-slate-800 text-xs flex justify-between">
+              <span className="text-outline">Kutilayotgan naqd qoldiq:</span>
+              <strong className="tabular-nums text-primary">
+                {formatSum(posCurrentShift.expected_cash)} so‘m
+              </strong>
+            </div>
+            <div>
+              <label className="text-xs font-bold block mb-1">
+                Kassadagi haqiqiy naqd pul (so‘m) *
+              </label>
+              <input
+                type="text"
+                inputMode="numeric"
+                required
+                value={actualCashStr}
+                onChange={(e) => setActualCashStr(e.target.value.replace(/\D/g, ''))}
+                className="w-full h-12 px-4 rounded-xl bg-surface-container-low dark:bg-slate-800 text-lg font-extrabold tabular-nums focus:outline-none focus:ring-2 focus:ring-primary"
+              />
+            </div>
+            <div>
+              <label className="text-xs font-bold block mb-1">Yopish izohi (ixtiyoriy)</label>
+              <input
+                type="text"
+                value={closeNote}
+                onChange={(e) => setCloseNote(e.target.value)}
+                placeholder="Masalan: Kassa muvozanati tekshirildi"
+                className="w-full h-11 px-3.5 rounded-xl bg-surface-container-low dark:bg-slate-800 text-xs focus:outline-none focus:ring-2 focus:ring-primary"
+              />
+            </div>
+            <div className="grid grid-cols-2 gap-2.5">
+              <button
+                type="button"
+                onClick={() => {
+                  setCloseShiftModal(false);
+                  navigate('pos-shift');
+                }}
+                className="h-11 rounded-xl bg-surface-container dark:bg-slate-800 text-xs font-bold cursor-pointer"
+              >
+                To‘liq Z-hisobot
+              </button>
+              <button
+                type="submit"
+                disabled={shiftBusy}
+                className="h-11 rounded-xl bg-error text-on-error text-xs font-bold disabled:opacity-50 cursor-pointer"
+              >
+                {shiftBusy ? 'Yopilmoqda...' : 'Smenani yopish'}
+              </button>
+            </div>
+          </form>
+        </div>
+      )}
     </AppShell>
   );
 };

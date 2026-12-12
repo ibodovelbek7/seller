@@ -9,7 +9,7 @@ export const GalleryScreen: React.FC = () => {
   const store = stores.find((s) => s.id === selectedStoreId) || stores[0];
 
   const [photos, setPhotos] = useState<GalleryPhoto[]>(() =>
-    store.gallery.map((g) => ({ ...g }))
+    Array.isArray(store?.gallery) ? store.gallery.map((g) => ({ ...g })) : []
   );
   const [uploadState, setUploadState] = useState<{
     fileName: string;
@@ -86,7 +86,7 @@ export const GalleryScreen: React.FC = () => {
         <div className="flex items-center justify-between">
           <div className="flex items-center gap-2">
             <span className="text-lg font-bold text-on-surface dark:text-white">
-              {store.name.split(' ').slice(0, 2).join(' ')}
+              {(store.name || '').split(' ').slice(0, 2).join(' ')}
             </span>
             <span className="px-2.5 py-0.5 rounded-full bg-secondary-container text-on-secondary-container text-xs font-semibold tabular-nums">
               {photos.length} / 15 ta rasm

@@ -9,10 +9,11 @@ const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 
 const PORT = Number(process.env.PORT || 3000);
-const UPSTREAM_ORIGIN = (process.env.API_UPSTREAM_URL || 'https://api.olibkel.app').replace(
-  /\/+$/,
-  ''
-);
+const UPSTREAM_ORIGIN = (process.env.API_UPSTREAM_URL || 'https://api.olibkel.app')
+  .trim()
+  .replace(/\/+$/, '')
+  .replace(/\/api\/v1$/i, '')
+  .replace(/\/api$/i, '');
 
 const HOP_BY_HOP_HEADERS = new Set([
   'connection',

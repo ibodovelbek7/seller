@@ -1,13 +1,14 @@
 import React, { createContext, useCallback, useContext, useEffect, useReducer, useRef, useState } from 'react';
 import { formatDateShort, formatDateTime, formatSum } from '../data/seedData';
 import {
+  ApiClientError,
   apiConfig,
   connectSellerNotificationsSse,
   getReadableErrorMessage,
   resolveMediaUrl,
 } from '../services/apiClient';
 import { authApi, LoginUserInfo, TokenResponseDto } from '../services/authApi';
-import { DebtorDto, debtsApi } from '../services/debtsApi';
+import { DebtorDto, DebtorsListResponseDto, debtsApi } from '../services/debtsApi';
 import { ExpenseCategoryDto, ExpenseDto, expensesApi, RecurringExpenseDto } from '../services/expensesApi';
 import { financeAnalyticsApi } from '../services/financeAnalyticsApi';
 import { OrderListStatus, ordersApi, SellerOrderListItemDto } from '../services/ordersApi';
@@ -16,8 +17,10 @@ import {
   loadPosOutbox,
   posApi,
   PosOutboxEntry,
+  PosRefundResponseDto,
   PosSaleRequestDto,
   PosSalesHistoryItemDto,
+  PosSalesHistoryResponseDto,
   PosShiftDto,
   PosSyncProductDto,
   savePosOutbox,
@@ -31,7 +34,7 @@ import {
   SellerSmsLogsResponseDto,
   SellerStatisticsDto,
 } from '../services/profileNotificationsApi';
-import { RoleDto, staffApi, StaffInvitationDto, StaffListItemDto } from '../services/staffApi';
+import { PayrollDashboardDto, staffApi } from '../services/staffApi';
 import { StoreListItemDto, storesApi } from '../services/storesApi';
 import { SupplierDto, warehouseApi, WarehouseInvoiceDto, WarehouseProductDto } from '../services/warehouseApi';
 import { ApiSyncState, nasiyaPosReducer } from '../store/nasiyaPosStore';
@@ -41,6 +44,25 @@ import {
   mapWorkingHoursToServer,
   mergeTelegramBotState,
 } from '../utils/apiMappers';
+import {
+  BackendDebtPaymentMethod,
+  buildCloseShiftPayload,
+  buildCreateDebtorPayload,
+  buildCreateDebtPayload,
+  buildDebtPaymentPayload,
+  buildPosCheckoutPayload,
+} from '../utils/posDebtsHelpers';
+import { computeNextSseBackoff } from '../utils/requestDedupe';
+import {
+  BackendPermissionGroup,
+  formatMonthKey,
+  mapInvitationDtoToModel,
+  mapPayrollDashboardToRecords,
+  mapRoleDtoToCustomRole,
+  normalizePhoneUzE164,
+  normalizeStaffListResponse,
+  StaffSummaryCounts,
+} from '../utils/staffHelpers';
 import {
   CustomRole,
   DaySchedule,
@@ -299,6 +321,14 @@ function mapProductDto(dto: SellerProductDto, fallbackStoreId: string): Product 
     pickLocalizedText(dto.category?.name, 'uz') ||
     'Umumiy';
 
+    const hasExplicitStock =
+      (dto.stock_qty !== null && dto.stock_qty !== undefined) ||
+      (dto.available_stock !== null && dto.available_stock !== undefined) ||
+      (Array.isArray(dto.ingredients) && dto.ingredients.length > 0);
+    const computedStock = hasExplicitStock
+      ? Number(dto.stock_qty ?? dto.available_stock ?? 0)
+      : 0;
+
   return {
     id: String(dto.id),
     storeId: String(dto.store_id ?? fallbackStoreId),
@@ -314,8 +344,9 @@ function mapProductDto(dto: SellerProductDto, fallbackStoreId: string): Product 
     description: { uz: uzDesc, ru: ruDesc, en: enDesc },
     price: Number(dto.price ?? 0),
     discountPercent: Number(dto.discount ?? 0),
-    stock: Number(dto.stock_qty ?? dto.available_stock ?? (dto.in_stock === false ? 0 : 0)),
+    stock: computedStock,
     inStock: dto.in_stock ?? true,
+    isStockTracked: hasExplicitStock,
     threshold: Number(dto.min_stock ?? 5),
     prepTimeMinutes: Number(dto.prep_average_time ?? 15),
     isActive: Boolean(dto.is_active),
@@ -391,8 +422,11 @@ function mapDebtorDto(dto: DebtorDto, storeId: string): NasiyaRecord {
     storeId,
     customerName: dto.full_name,
     customerPhone: dto.phone || '—',
+    creditLimit: dto.credit_limit ?? null,
     totalDebt: Number(dto.total_debt ?? 0),
     paidAmount: Number(dto.total_paid ?? 0),
+    overdueAmount: Number(dto.overdue_amount ?? 0),
+    lastTransactionAt: dto.last_transaction_at ?? null,
     dueDate: dto.nearest_due_date ? formatDateShort(dto.nearest_due_date) : 'Belgilanmagan',
     dueIsoDate: dto.nearest_due_date || undefined,
     dueBucket:
@@ -418,6 +452,8 @@ function mapPosSaleDto(dto: PosSalesHistoryItemDto, storeId: string): PosTransac
       ? 'Uzcard / Humo'
       : pmLower === 'debt'
       ? 'Nasiya'
+      : pmLower === 'mix' || pmLower === 'mixed'
+      ? 'Aralash'
       : 'Click / Payme';
 
   const status: PosTransaction['status'] =
@@ -434,12 +470,26 @@ function mapPosSaleDto(dto: PosSalesHistoryItemDto, storeId: string): PosTransac
     cashierName: dto.cashier?.name || 'Kassir',
     customerName: dto.customer?.name || 'Zal mijozi',
     customerPhone: dto.customer?.phone || undefined,
+    debtorId: dto.customer?.id ?? null,
+    linkedNasiyaId: dto.customer?.id ? String(dto.customer.id) : undefined,
     paymentMethod,
+    rawPaymentMethod: dto.payment_method,
+    subtotalAmount: dto.subtotal_amount ?? undefined,
     totalAmount: Number(dto.final_amount ?? dto.total_amount ?? 0),
     timeLabel: formatDateTime(dto.sold_at || dto.created_at),
     status,
+    itemsCount: dto.items_count,
+    shiftId: dto.shift_id,
+    offlineId: dto.offline_id,
     cashReceived: dto.paid_amount ?? undefined,
     changeGiven: dto.change_amount ?? undefined,
+    cashAmount: dto.cash_amount,
+    cardAmount: dto.card_amount,
+    debtAmount: dto.debt_amount,
+    netAmount: dto.net_amount,
+    unallocatedAmount: dto.unallocated_amount,
+    paymentDataComplete: dto.payment_data_complete,
+    totalsReconciliationRequired: dto.totals_reconciliation_required,
     refundedAmount: dto.refunded_amount ?? undefined,
     discountAmount: dto.discount_amount ?? undefined,
     items: [],
@@ -544,75 +594,7 @@ function mapRecurringExpenseDto(
   };
 }
 
-function mapStaffItemDto(dto: StaffListItemDto, storeId: string): StaffMember {
-  const roleLower = (dto.role?.name || '').toLowerCase();
-  const role: StaffRole = roleLower.includes('menedj') || roleLower.includes('manag')
-    ? 'manager'
-    : roleLower.includes('oshpaz') || roleLower.includes('chef')
-    ? 'chef'
-    : roleLower.includes('ombor') || roleLower.includes('qadoq') || roleLower.includes('pack')
-    ? 'packer'
-    : 'cashier';
-
-  return {
-    id: String(dto.staff_id ?? dto.invitation_id ?? dto.user_id ?? Math.random()),
-    storeId,
-    fullName: dto.full_name,
-    phone: dto.phone,
-    role,
-    customTitle: dto.role?.name || 'Xodim',
-    onShift: dto.status === 'active',
-    suspended: dto.status === 'suspended',
-    pinCode: '—',
-    monthlySalary: 0,
-    joinedLabel: dto.joined_at ? formatDateShort(dto.joined_at) : '—',
-    permissions: dto.permissions || [],
-    permissionKeys: dto.permissions || [],
-    customRoleId: dto.role?.id ? String(dto.role.id) : undefined,
-    avatarUrl: resolveMediaUrl(dto.avatar_url),
-  };
-}
-
-function mapInvitationDto(dto: StaffInvitationDto): StaffInvitation {
-  const statusMap: Record<string, StaffInvitation['status']> = {
-    pending_employee_acceptance: 'pending_acceptance',
-    pending_owner_approval: 'accepted_awaiting_owner',
-    approved: 'approved',
-    rejected: 'rejected',
-    declined: 'rejected',
-    cancelled: 'cancelled',
-    expired: 'cancelled',
-  };
-  return {
-    id: String(dto.invitation_id),
-    storeId: String(dto.store_id),
-    code: `#INV-${dto.invitation_id}`,
-    fullName: dto.full_name,
-    phone: dto.phone,
-    role: 'cashier',
-    customTitle: dto.role_name || 'Xodim',
-    monthlySalary: 0,
-    paymentDay: 5,
-    startDateLabel: formatDateShort(dto.created_at),
-    invitedAtLabel: formatDateTime(dto.created_at),
-    status: statusMap[dto.status] || 'pending_acceptance',
-    permissionKeys: [],
-    note: dto.note || undefined,
-  };
-}
-
-function mapRoleDto(dto: RoleDto): CustomRole {
-  return {
-    id: String(dto.id),
-    name: dto.name,
-    description: dto.is_system ? 'Tizim roli' : 'Maxsus filial roli',
-    color: dto.is_system ? 'blue' : 'emerald',
-    icon: dto.is_system ? 'verified_user' : 'tune',
-    baseTemplate: 'custom',
-    permissionKeys: dto.permissions || [],
-    updatedAtLabel: `${dto.staff_count} xodim`,
-  };
-}
+// Staff, invitation, and role DTO mapping is handled by pure helpers in src/utils/staffHelpers.ts
 
 function mapWarehouseProductDto(dto: WarehouseProductDto, storeId: string): WarehouseItem {
   const u = (dto.unit || 'dona').toLowerCase();
@@ -665,7 +647,7 @@ function mapWarehouseInvoiceDto(dto: WarehouseInvoiceDto, storeId: string): Ware
 }
 
 function mapProfileDtoToOwnerProfile(dto: SellerProfileDataDto): OwnerProfile {
-  const u = dto.user;
+  const u = (dto?.user ?? {}) as Partial<SellerProfileDataDto['user']>;
   const fullName = u.full_name || `${u.first_name || ''} ${u.last_name || ''}`.trim();
   const shortName =
     u.first_name || (fullName ? fullName.split(' ')[0] : 'Foydalanuvchi');
@@ -794,6 +776,9 @@ interface AppContextValue {
   products: Product[];
   posCatalog: PosSyncProductDto[];
   posCurrentShift: PosShiftDto | null;
+  lastClosedShift: PosShiftDto | null;
+  posSalesSummary: PosSalesHistoryResponseDto['summary'] | null;
+  debtorsSummary: DebtorsListResponseDto['summary'] | null;
   posOutbox: PosOutboxEntry[];
   orders: Order[];
   notifications: NotificationItem[];
@@ -818,6 +803,14 @@ interface AppContextValue {
   staffMembers: StaffMember[];
   staffInvitations: StaffInvitation[];
   customRoles: CustomRole[];
+  backendPermissionGroups: BackendPermissionGroup[];
+  staffLoading: boolean;
+  staffError: string | null;
+  staffSummary: StaffSummaryCounts | null;
+  payrollMonth: string;
+  payrollDashboard: PayrollDashboardDto | null;
+  payrollLoading: boolean;
+  payrollError: string | null;
   payrollRecords: PayrollRecord[];
   salaryAuditLogs: SalaryChangeAudit[];
   staffAuditEvents: StaffAuditEvent[];
@@ -850,6 +843,8 @@ interface AppContextValue {
   refreshWarehouse: (storeId?: string) => Promise<void>;
   refreshExpenses: (storeId?: string) => Promise<void>;
   refreshStaff: (storeId?: string) => Promise<void>;
+  refreshPayroll: (monthKey?: string, storeId?: string) => Promise<void>;
+  setPayrollMonth: (monthKey: string) => void;
   setLanguage: (lang: Language) => void;
   toggleDarkMode: () => void;
   navigate: (
@@ -911,11 +906,15 @@ interface AppContextValue {
     issueDateLabel: string;
     dueDateLabel: string;
     dueIsoDate?: string;
+    creditLimit?: number | null;
     note?: string;
     sendSms?: boolean;
   }) => Promise<{ debtor: NasiyaRecord; document: DebtDocument } | null>;
   recordFifoRepayment: (payload: {
     debtorId: string;
+    debtorName?: string;
+    debtorPhone?: string;
+    previousDebt?: number;
     amount: number;
     method: NasiyaPayment['method'];
     mode: 'fifo' | 'manual';
@@ -923,6 +922,7 @@ interface AppContextValue {
     note?: string;
     sendSms?: boolean;
   }) => Promise<DebtRepaymentReceipt | null>;
+  openPosShift: (storeId: string, openingCash: number) => Promise<PosShiftDto | null>;
   togglePosShift: (storeId: string, openingCash?: number) => Promise<void>;
   addPosCartItem: (productId: string, qty?: number, productOverride?: { name: string; price: number; sku?: string; stock?: number }) => boolean;
   updatePosCartQty: (productId: string, delta: number) => void;
@@ -933,6 +933,7 @@ interface AppContextValue {
   updatePosCheckoutDraft: (updates: Partial<PosCheckoutDraft>) => void;
   completePosCheckoutSale: (params?: {
     cashReceived?: number;
+    cashAmount?: number;
     cardAmount?: number;
     terminalCardMask?: string;
     terminalRrn?: string;
@@ -947,7 +948,7 @@ interface AppContextValue {
     reason: string;
     refundMethod: 'cash' | 'card';
     items: Array<{ sale_item_id: number; quantity: number } | { product_id: number; quantity: number }>;
-  }) => Promise<boolean>;
+  }) => Promise<PosRefundResponseDto | null>;
   addExpense: (
     expense: Omit<ExpenseItem, 'id' | 'dateLabel'> & {
       dateLabel?: string;
@@ -969,7 +970,14 @@ interface AppContextValue {
   setExpenseFilterOpen: (open: boolean) => void;
   toggleStaffShift: (staffId: string) => Promise<void>;
   toggleStaffSuspended: (staffId: string) => Promise<void>;
-  updateStaffMember: (staffId: string, updates: Partial<StaffMember>) => Promise<void>;
+  updateStaffMember: (
+    staffId: string,
+    updates: Partial<StaffMember> & {
+      receiveBotNotification?: boolean;
+      receivePushNotification?: boolean;
+      receiveSms?: boolean;
+    }
+  ) => Promise<boolean>;
   inviteStaffMember: (params: {
     storeId: string;
     fullName: string;
@@ -1059,11 +1067,15 @@ interface AppContextValue {
   resetDemoData: () => void;
   updateStaffSalary: (params: {
     staffId: string;
+    salaryType?: 'fixed' | 'percent' | 'fixed_plus_percent';
     newSalary: number;
+    salesPercent?: number;
+    includeOnlineOrders?: boolean;
+    effectiveFromIso?: string;
     effectiveDateLabel: string;
     paymentDay: number;
     reason: string;
-  }) => Promise<void>;
+  }) => Promise<boolean>;
   requestSettlementPayout: (storeId: string, amount: number, bankAccount: string) => void;
   resendStaffInvitation: (invitationId: string) => Promise<void>;
   removeStaffMember: (staffId: string) => Promise<void>;
@@ -1148,6 +1160,9 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
 
   const [posCatalog, setPosCatalog] = useState<PosSyncProductDto[]>([]);
   const [posCurrentShift, setPosCurrentShift] = useState<PosShiftDto | null>(null);
+  const [lastClosedShift, setLastClosedShift] = useState<PosShiftDto | null>(null);
+  const [posSalesSummary, setPosSalesSummary] = useState<PosSalesHistoryResponseDto['summary'] | null>(null);
+  const [debtorsSummary, setDebtorsSummary] = useState<DebtorsListResponseDto['summary'] | null>(null);
   const [posOutbox, setPosOutbox] = useState<PosOutboxEntry[]>([]);
 
   const [nasiyaPosState, dispatchNasiyaPos] = useReducer(nasiyaPosReducer, {
@@ -1186,6 +1201,14 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   const [staffMembers, setStaffMembers] = useState<StaffMember[]>([]);
   const [staffInvitations, setStaffInvitations] = useState<StaffInvitation[]>([]);
   const [customRoles, setCustomRoles] = useState<CustomRole[]>([]);
+  const [backendPermissionGroups, setBackendPermissionGroups] = useState<BackendPermissionGroup[]>([]);
+  const [staffLoading, setStaffLoading] = useState<boolean>(false);
+  const [staffError, setStaffError] = useState<string | null>(null);
+  const [staffSummary, setStaffSummary] = useState<StaffSummaryCounts | null>(null);
+  const [payrollMonth, setPayrollMonth] = useState<string>(() => formatMonthKey(new Date()));
+  const [payrollDashboard, setPayrollDashboard] = useState<PayrollDashboardDto | null>(null);
+  const [payrollLoading, setPayrollLoading] = useState<boolean>(false);
+  const [payrollError, setPayrollError] = useState<string | null>(null);
   const [payrollRecords, setPayrollRecords] = useState<PayrollRecord[]>([]);
   const [salaryAuditLogs, setSalaryAuditLogs] = useState<SalaryChangeAudit[]>([]);
   const [staffAuditEvents, setStaffAuditEvents] = useState<StaffAuditEvent[]>([]);
@@ -1213,6 +1236,8 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   const [posCheckoutDraft, setPosCheckoutDraft] = useState<PosCheckoutDraft>({
     paymentChannel: 'cash',
     cardSubTab: 'pos',
+    mixCashAmount: 0,
+    mixCardAmount: 0,
     initialPaid: 0,
     initialPayMethod: 'Naqd',
     dueDateLabel: '7 kun ichida',
@@ -1225,6 +1250,16 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
 
   const lastEventIdRef = useRef<string | null>(null);
   const sseAbortRef = useRef<AbortController | null>(null);
+  const storesRef = useRef<Store[]>(stores);
+  storesRef.current = stores;
+  const posShiftOpenRef = useRef(posShiftOpen);
+  posShiftOpenRef.current = posShiftOpen;
+  const posShiftsRef = useRef(posShifts);
+  posShiftsRef.current = posShifts;
+  const ownerShortNameRef = useRef(ownerProfile.shortName);
+  ownerShortNameRef.current = ownerProfile.shortName;
+  const lastBootstrappedTokenRef = useRef<string | null>(null);
+  const bootstrapInFlightRef = useRef<Promise<void> | null>(null);
 
   const showToast = useCallback((message: string, icon = 'check_circle') => {
     const id = Date.now();
@@ -1275,6 +1310,9 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     setUnreadNotificationsCount(0);
     setPosCatalog([]);
     setPosCurrentShift(null);
+    setLastClosedShift(null);
+    setPosSalesSummary(null);
+    setDebtorsSummary(null);
     setPosOutbox([]);
     dispatchNasiyaPos({
       type: 'HYDRATE_NASIYA_POS',
@@ -1295,6 +1333,11 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     setStaffMembers([]);
     setStaffInvitations([]);
     setCustomRoles([]);
+    setBackendPermissionGroups([]);
+    setStaffSummary(null);
+    setStaffError(null);
+    setPayrollDashboard(null);
+    setPayrollError(null);
     setPayrollRecords([]);
     setStaffAuditEvents([]);
     setReviews([]);
@@ -1310,6 +1353,8 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   const logout = useCallback(() => {
     sseAbortRef.current?.abort();
     sseAbortRef.current = null;
+    lastBootstrappedTokenRef.current = null;
+    bootstrapInFlightRef.current = null;
     if (apiConfig.getAccessToken()) {
       void authApi.logout().catch(() => {});
     }
@@ -1328,6 +1373,8 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   useEffect(() => {
     apiConfig.setOnAuthExpired(() => {
       sseAbortRef.current?.abort();
+      lastBootstrappedTokenRef.current = null;
+      bootstrapInFlightRef.current = null;
       setIsAuthenticated(false);
       setUserRole(null);
       setScreen('login');
@@ -1417,70 +1464,87 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   }, []);
 
   const refreshAllBootstrap = useCallback(async () => {
-    if (!apiConfig.getAccessToken()) return;
-    setBootstrapLoading(true);
-    setBootstrapError(null);
-    try {
-      const [profileResult, meResult] = await Promise.allSettled([
-        profileNotificationsApi.getProfile(),
-        authApi.getMe(),
-      ]);
-
-      if (profileResult.status === 'fulfilled') {
-        const dto = profileResult.value;
-        setSellerProfile(dto);
-        setOwnerProfile(mapProfileDtoToOwnerProfile(dto));
-        if (dto.preferences?.language) {
-          setLanguage(dto.preferences.language);
-        }
-        if (dto.preferences?.theme === 'DARK') setDarkMode(true);
-        else if (dto.preferences?.theme === 'LIGHT') setDarkMode(false);
-      }
-      if (meResult.status === 'fulfilled') {
-        const me = meResult.value;
-        setAuthUser(me);
-        if (me.role) setUserRole(me.role);
-        if (profileResult.status !== 'fulfilled') {
-          const full = me.full_name || 'Foydalanuvchi';
-          setOwnerProfile((prev) => ({
-            ...prev,
-            fullName: full,
-            shortName: full.split(' ')[0] || full,
-            primaryPhone: me.phone_number || '',
-            email: me.email || '',
-            avatarUrl: resolveMediaUrl(me.avatar_url),
-            roleTitle: me.role || 'Staff',
-          }));
-        }
-      }
-
-      await Promise.all([refreshStores(), refreshNotifications()]);
-    } catch (err) {
-      setBootstrapError(getReadableErrorMessage(err, 'Ma’lumotlarni yuklashda xatolik'));
-    } finally {
-      setBootstrapLoading(false);
+    const token = apiConfig.getAccessToken();
+    if (!token) return;
+    if (bootstrapInFlightRef.current) {
+      return bootstrapInFlightRef.current;
     }
+
+    const run = (async () => {
+      lastBootstrappedTokenRef.current = token;
+      setBootstrapLoading(true);
+      setBootstrapError(null);
+      try {
+        const [profileResult, meResult] = await Promise.allSettled([
+          profileNotificationsApi.getProfile(),
+          authApi.getMe(),
+        ]);
+
+        if (profileResult.status === 'fulfilled') {
+          const dto = profileResult.value;
+          setSellerProfile(dto);
+          setOwnerProfile(mapProfileDtoToOwnerProfile(dto));
+          if (dto.preferences?.language) {
+            setLanguage(dto.preferences.language);
+          }
+          if (dto.preferences?.theme === 'DARK') setDarkMode(true);
+          else if (dto.preferences?.theme === 'LIGHT') setDarkMode(false);
+        }
+        if (meResult.status === 'fulfilled') {
+          const me = meResult.value;
+          setAuthUser(me);
+          if (me.role) setUserRole(me.role);
+          if (profileResult.status !== 'fulfilled') {
+            const full = me.full_name || 'Foydalanuvchi';
+            setOwnerProfile((prev) => ({
+              ...prev,
+              fullName: full,
+              shortName: full.split(' ')[0] || full,
+              primaryPhone: me.phone_number || '',
+              email: me.email || '',
+              avatarUrl: resolveMediaUrl(me.avatar_url),
+              roleTitle: me.role || 'Staff',
+            }));
+          }
+        }
+
+        await Promise.all([refreshStores(), refreshNotifications()]);
+      } catch (err) {
+        setBootstrapError(getReadableErrorMessage(err, 'Ma’lumotlarni yuklashda xatolik'));
+      } finally {
+        setBootstrapLoading(false);
+        bootstrapInFlightRef.current = null;
+      }
+    })();
+
+    bootstrapInFlightRef.current = run;
+    return run;
   }, [refreshNotifications, refreshStores, setLanguage]);
 
   useEffect(() => {
-    if (isAuthenticated && apiConfig.getAccessToken()) {
+    const token = apiConfig.getAccessToken();
+    if (isAuthenticated && token && lastBootstrappedTokenRef.current !== token) {
       void refreshAllBootstrap();
     }
   }, [isAuthenticated, refreshAllBootstrap]);
 
   // Real-time SSE notifications listener
   useEffect(() => {
-    if (!isAuthenticated || !apiConfig.getAccessToken()) return;
+    if (!isAuthenticated || !apiConfig.getAccessToken() || !selectedStoreId) return;
     let active = true;
-    let retryDelay = 2000;
+    let retryDelay = 3000;
+    let hasSyncedOnce = false;
 
     const startSse = async () => {
       while (active && apiConfig.getAccessToken()) {
         const controller = new AbortController();
         sseAbortRef.current = controller;
+        const startedAt = Date.now();
+        let errorStatus: number | null = null;
+
         try {
           await connectSellerNotificationsSse({
-            storeId: selectedStoreId && !Number.isNaN(Number(selectedStoreId)) ? Number(selectedStoreId) : null,
+            storeId: !Number.isNaN(Number(selectedStoreId)) ? Number(selectedStoreId) : null,
             lastEventId: lastEventIdRef.current,
             signal: controller.signal,
             onCursorUpdate: (cid) => {
@@ -1488,18 +1552,32 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
             },
             onSync: (payload) => {
               setUnreadNotificationsCount(payload.unread_count ?? 0);
-              void refreshNotifications();
+              if (hasSyncedOnce) {
+                void refreshNotifications();
+              }
+              hasSyncedOnce = true;
             },
             onNotificationReceived: () => {
               void refreshNotifications();
             },
           });
-          retryDelay = 2000;
-        } catch {
+        } catch (err) {
           if (!active) break;
+          if (err instanceof ApiClientError) {
+            errorStatus = err.status;
+          }
         }
+
+        if (!active) break;
+        const decision = computeNextSseBackoff({
+          currentDelayMs: retryDelay,
+          connectionDurationMs: Date.now() - startedAt,
+          errorStatus,
+        });
+        if (!decision.shouldRetry) break;
+
+        retryDelay = decision.nextDelayMs;
         await new Promise((r) => window.setTimeout(r, retryDelay));
-        retryDelay = Math.min(30000, retryDelay * 1.5);
       }
     };
 
@@ -1537,7 +1615,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     async (storeIdOverride?: string) => {
       const sid = storeIdOverride ?? selectedStoreId;
       if (!apiConfig.getAccessToken() || !sid) return;
-      const store = stores.find((s) => s.id === sid);
+      const store = storesRef.current.find((s) => s.id === sid);
       const slug = store?.slug || sid;
       setProductsLoading(true);
       try {
@@ -1549,7 +1627,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         setProductsLoading(false);
       }
     },
-    [selectedStoreId, stores]
+    [selectedStoreId]
   );
 
   const syncPosCatalog = useCallback(
@@ -1640,21 +1718,22 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
           posApi.getSalesHistory(sid, { page: 1, limit: 40 }),
         ]);
         setPosCurrentShift(shift);
+        setPosSalesSummary(historyRes.summary ?? null);
         dispatchNasiyaPos({
           type: 'SET_POS_SHIFT_OPEN',
-          payload: { ...posShiftOpen, [sid]: Boolean(shift?.is_open) },
+          payload: { ...posShiftOpenRef.current, [sid]: Boolean(shift?.is_open) },
         });
         if (shift) {
           dispatchNasiyaPos({
             type: 'SET_POS_SHIFTS',
             payload: {
-              ...posShifts,
+              ...posShiftsRef.current,
               [sid]: {
                 storeId: sid,
                 shiftNumber: shift.id,
                 registerName: `Smena #${shift.id}`,
                 openedAtLabel: formatDateTime(shift.opened_at),
-                openedBy: shift.cashier_name || ownerProfile.shortName || 'Kassir',
+                openedBy: shift.cashier_name || ownerShortNameRef.current || 'Kassir',
                 openingFloat: Number(shift.opening_cash ?? 0),
                 movements: [],
               },
@@ -1669,7 +1748,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         // permission or transient error handled by screens
       }
     },
-    [selectedStoreId, ownerProfile.shortName, posShiftOpen, posShifts]
+    [selectedStoreId]
   );
 
   const refreshDebtors = useCallback(
@@ -1678,6 +1757,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       if (!apiConfig.getAccessToken() || !sid) return;
       try {
         const res = await debtsApi.getDebtors(sid, { page: 1, limit: 100 });
+        setDebtorsSummary(res.summary ?? null);
         dispatchNasiyaPos({
           type: 'SET_NASIYA_RECORDS',
           payload: (res.items || []).map((d) => mapDebtorDto(d, sid)),
@@ -1747,42 +1827,116 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     async (storeIdOverride?: string) => {
       const sid = storeIdOverride ?? selectedStoreId;
       if (!apiConfig.getAccessToken() || !sid) return;
+      setStaffLoading(true);
+      setStaffError(null);
       try {
-        const [staffRes, invRes, rolesRes] = await Promise.all([
-          staffApi.getStaffList(sid, { page: 1, limit: 100 }),
+        const [staffResult, invResult, rolesResult] = await Promise.allSettled([
+          staffApi.getStaffList(sid, { status: 'all', page: 1, limit: 100 }),
           staffApi.getStoreInvitations(sid),
           staffApi.getRoles(sid),
         ]);
-        setStaffMembers((staffRes.items || []).map((item) => mapStaffItemDto(item, sid)));
-        setStaffInvitations((invRes.items || []).map(mapInvitationDto));
-        setCustomRoles((rolesRes.roles || []).map(mapRoleDto));
-      } catch {
-        // handled by screen
+
+        let mappedRoles: CustomRole[] = [];
+        if (rolesResult.status === 'fulfilled') {
+          mappedRoles = (rolesResult.value.roles || []).map(mapRoleDtoToCustomRole);
+          setCustomRoles(mappedRoles);
+          setBackendPermissionGroups(rolesResult.value.all_permissions || []);
+        }
+
+        let invitedFallback: StaffInvitation[] = [];
+        if (staffResult.status === 'fulfilled') {
+          const normalized = normalizeStaffListResponse(
+            staffResult.value,
+            sid,
+            mappedRoles,
+            resolveMediaUrl
+          );
+          setStaffMembers(normalized.members);
+          setStaffSummary(normalized.summary);
+          invitedFallback = normalized.invitedFallback;
+          const nextStaffCount = normalized.summary.registeredCount || normalized.members.length;
+          setStores((prev) => {
+            const existing = prev.find((s) => s.id === sid);
+            if (!existing || existing.staffCount === nextStaffCount) return prev;
+            return prev.map((s) =>
+              s.id === sid ? { ...s, staffCount: nextStaffCount } : s
+            );
+          });
+        }
+
+        if (invResult.status === 'fulfilled') {
+          const mappedInvs = (invResult.value.items || []).map((inv) =>
+            mapInvitationDtoToModel(inv, mappedRoles)
+          );
+          setStaffInvitations(mappedInvs.length > 0 ? mappedInvs : invitedFallback);
+        } else if (invitedFallback.length > 0) {
+          setStaffInvitations(invitedFallback);
+        }
+
+        if (
+          staffResult.status === 'rejected' &&
+          invResult.status === 'rejected' &&
+          rolesResult.status === 'rejected'
+        ) {
+          setStaffError(
+            getReadableErrorMessage(
+              staffResult.reason,
+              'Xodimlar ma’lumotlarini yuklab bo‘lmadi'
+            )
+          );
+        }
+      } catch (err) {
+        setStaffError(getReadableErrorMessage(err, 'Xodimlar ma’lumotlarini yuklab bo‘lmadi'));
+      } finally {
+        setStaffLoading(false);
       }
     },
     [selectedStoreId]
   );
 
-  // Sync store dashboard + orders when selectedStoreId changes
+  const staffMembersRef = useRef<StaffMember[]>(staffMembers);
+  staffMembersRef.current = staffMembers;
+
+  const refreshPayroll = useCallback(
+    async (monthKeyOverride?: string, storeIdOverride?: string) => {
+      const sid = storeIdOverride ?? selectedStoreId;
+      const month = monthKeyOverride ?? payrollMonth;
+      if (!apiConfig.getAccessToken() || !sid || !month) return;
+      setPayrollLoading(true);
+      setPayrollError(null);
+      try {
+        const dto = await staffApi.getPayroll(sid, month);
+        setPayrollDashboard(dto);
+        setPayrollRecords(mapPayrollDashboardToRecords(dto, sid, staffMembersRef.current));
+      } catch (err) {
+        setPayrollError(getReadableErrorMessage(err, 'Maosh ma’lumotlarini yuklab bo‘lmadi'));
+      } finally {
+        setPayrollLoading(false);
+      }
+    },
+    [selectedStoreId, payrollMonth]
+  );
+
+  // Sync core active store summary, orders, and products when selectedStoreId changes
   useEffect(() => {
     if (!isAuthenticated || !selectedStoreId || !apiConfig.getAccessToken()) return;
+    let cancelled = false;
     const sidNum = Number(selectedStoreId);
     if (Number.isFinite(sidNum) && sidNum > 0) {
       profileNotificationsApi
         .getDashboardSummary(sidNum)
-        .then((sum) => setDashboardSummary(sum))
-        .catch(() => setDashboardSummary(null));
-      profileNotificationsApi
-        .getSellerStatistics(sidNum)
-        .then((stats) => setSellerStatistics(stats))
-        .catch(() => setSellerStatistics(null));
-      productsApi
-        .getProductAnalytics(sidNum)
-        .then((pa) => setProductAnalytics(pa))
-        .catch(() => setProductAnalytics(null));
+        .then((sum) => {
+          if (!cancelled) setDashboardSummary(sum);
+        })
+        .catch(() => {
+          if (!cancelled) setDashboardSummary(null);
+        });
     }
     void refreshOrders(selectedStoreId);
     void refreshProducts(selectedStoreId);
+    return () => {
+      cancelled = true;
+    };
   }, [isAuthenticated, selectedStoreId, refreshOrders, refreshProducts]);
 
   const login: AppContextValue['login'] = async (phone, password, mode = 'seller') => {
@@ -1799,6 +1953,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
               password,
               preferred_language: language,
             });
+      lastBootstrappedTokenRef.current = apiConfig.getAccessToken();
       setIsAuthenticated(true);
       setUserRole(res.role);
       setAuthUser(res.user);
@@ -1816,6 +1971,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   };
 
   const completeOtpLogin: AppContextValue['completeOtpLogin'] = async (tokenRes) => {
+    lastBootstrappedTokenRef.current = apiConfig.getAccessToken();
     setIsAuthenticated(true);
     setUserRole(tokenRes.role);
     setAuthUser(tokenRes.user);
@@ -2057,22 +2213,26 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     try {
       let debtorIdNum = payload.debtorId ? Number(payload.debtorId) : 0;
       if (!debtorIdNum) {
-        const createdDebtor = await debtsApi.createDebtor(payload.storeId, {
-          full_name: payload.customerName.trim(),
-          phone: payload.customerPhone.trim(),
-          note: payload.customerAddress?.trim() || payload.note?.trim() || null,
+        const debtorBody = buildCreateDebtorPayload({
+          fullName: payload.customerName,
+          phone: payload.customerPhone,
+          address: payload.customerAddress,
+          note: payload.note,
+          creditLimit: payload.creditLimit,
         });
+        const createdDebtor = await debtsApi.createDebtor(payload.storeId, debtorBody);
         debtorIdNum = createdDebtor.id;
       }
 
-      const docDto = await debtsApi.createDebt(payload.storeId, {
-        debtor_id: debtorIdNum,
+      const debtBody = buildCreateDebtPayload({
+        debtorId: debtorIdNum,
         amount: payload.amount,
-        due_date: payload.dueIsoDate || null,
+        dueDate: payload.dueIsoDate || null,
         note: payload.note?.trim() || payload.reason || null,
         source: 'manual',
-        send_sms_notification: Boolean(payload.sendSms),
+        sendSmsNotification: Boolean(payload.sendSms),
       });
+      const docDto = await debtsApi.createDebt(payload.storeId, debtBody);
 
       await refreshDebtors(payload.storeId);
       const debtorRec: NasiyaRecord = {
@@ -2116,12 +2276,14 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
 
   const recordFifoRepayment: AppContextValue['recordFifoRepayment'] = async (payload) => {
     const debtor = nasiyaRecords.find((r) => r.id === payload.debtorId);
-    if (!debtor || payload.amount <= 0 || !selectedStoreId) return null;
+    if (payload.amount <= 0 || !selectedStoreId) return null;
 
-    const methodMap: Record<NasiyaPayment['method'], 'cash' | 'card' | 'click'> = {
+    const methodMap: Record<NasiyaPayment['method'], BackendDebtPaymentMethod> = {
       Naqd: 'cash',
       Karta: 'card',
       'Click/Payme': 'click',
+      Payme: 'payme',
+      'Bank o‘tkazma': 'bank_transfer',
     };
 
     try {
@@ -2129,22 +2291,25 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         payload.mode === 'manual' && payload.selectedDocIds?.[0]
           ? Number(payload.selectedDocIds[0])
           : null;
-      const res = await debtsApi.recordPayment(selectedStoreId, Number(payload.debtorId), {
-        debt_id: debtId,
+      const body = buildDebtPaymentPayload({
+        debtId,
         amount: payload.amount,
-        payment_method: methodMap[payload.method] || 'cash',
+        paymentMethod: methodMap[payload.method] || 'cash',
         note: payload.note?.trim() || null,
-        send_sms_receipt: Boolean(payload.sendSms),
+        sendSmsReceipt: Boolean(payload.sendSms),
       });
+      const res = await debtsApi.recordPayment(selectedStoreId, Number(payload.debtorId), body);
 
-      const prevDebt = Math.max(0, debtor.totalDebt - debtor.paidAmount);
+      const prevDebt =
+        payload.previousDebt ??
+        (debtor ? Math.max(0, debtor.totalDebt - debtor.paidAmount) : res.paid_amount + res.remaining_total_debt);
       const receipt: DebtRepaymentReceipt = {
         id: String(res.payment_id),
         receiptNumber: res.receipt_number || `#TR-${res.payment_id}`,
         storeId: selectedStoreId,
-        debtorId: debtor.id,
-        customerName: debtor.customerName,
-        customerPhone: debtor.customerPhone,
+        debtorId: payload.debtorId,
+        customerName: payload.debtorName || debtor?.customerName || 'Mijoz',
+        customerPhone: payload.debtorPhone || debtor?.customerPhone || '—',
         amountPaid: res.paid_amount,
         method: payload.method,
         cashierName: ownerProfile.shortName || 'Kassir',
@@ -2171,20 +2336,38 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     }
   };
 
+  const openPosShift: AppContextValue['openPosShift'] = async (storeId, openingCash) => {
+    try {
+      const opened = await posApi.openShift(storeId, Math.max(0, Number(openingCash) || 0));
+      setLastClosedShift(null);
+      setPosCurrentShift(opened);
+      await refreshPosState(storeId);
+      showToast(`Smena #${opened.id} ochildi`, 'lock_open');
+      return opened;
+    } catch (err) {
+      showToast(getReadableErrorMessage(err, 'Smena ochishda xatolik'), 'error');
+      return null;
+    }
+  };
+
   const togglePosShift = async (storeId: string, openingCash = 0) => {
     try {
       const current = posCurrentShift;
       if (current?.is_open) {
-        await posApi.closeShift(storeId, current.id, {
-          actual_cash: current.expected_cash,
-          note: 'Kassa yopildi',
-        });
+        const closed = await posApi.closeShift(
+          storeId,
+          current.id,
+          buildCloseShiftPayload({
+            actualCash: current.expected_cash,
+            note: 'Kassa yopildi',
+          })
+        );
+        setLastClosedShift(closed);
         showToast('Kassa smenasi yopildi', 'lock');
+        await refreshPosState(storeId);
       } else {
-        await posApi.openShift(storeId, openingCash);
-        showToast('Kassa smenasi ochildi', 'lock_open');
+        await openPosShift(storeId, openingCash);
       }
-      await refreshPosState(storeId);
     } catch (err) {
       showToast(getReadableErrorMessage(err, 'Smena amalida xatolik'), 'error');
     }
@@ -2269,32 +2452,47 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     const effectiveDiscount = Math.min(subtotal, Math.max(0, posDiscount));
     const finalTotal = Math.max(0, subtotal - effectiveDiscount);
 
-    let paymentMethodApi: PosSaleRequestDto['payment_method'] = 'cash';
-    let cashAmount: number | undefined;
-    let cardAmount: number | undefined;
-    let paidAmount = finalTotal;
-    let changeAmount = 0;
+    let mode: 'cash' | 'card' | 'mix' | 'debt' = 'cash';
+    let cashReceived = params?.cashReceived;
+    let cashAmount = params?.cashAmount;
+    let cardAmount = params?.cardAmount;
     let debtorIdNum: number | null = null;
 
     if (posCheckoutDraft.paymentChannel === 'cash') {
-      paymentMethodApi = 'cash';
-      paidAmount = params?.cashReceived ?? finalTotal;
-      changeAmount = Math.max(0, paidAmount - finalTotal);
-      cashAmount = finalTotal;
+      mode = 'cash';
+      cashReceived = params?.cashReceived ?? finalTotal;
     } else if (
       posCheckoutDraft.paymentChannel === 'card' ||
       posCheckoutDraft.paymentChannel === 'online'
     ) {
-      paymentMethodApi = 'card';
-      cardAmount = finalTotal;
+      mode = 'card';
+    } else if (posCheckoutDraft.paymentChannel === 'mix') {
+      mode = 'mix';
+      cashAmount = params?.cashAmount ?? posCheckoutDraft.mixCashAmount;
+      cardAmount = params?.cardAmount ?? posCheckoutDraft.mixCardAmount;
+      if ((cashAmount || 0) + (cardAmount || 0) < finalTotal) {
+        if (posCheckoutDraft.newDebtor) {
+          try {
+            const createdDebtor = await debtsApi.createDebtor(
+              selectedStoreId,
+              buildCreateDebtorPayload(posCheckoutDraft.newDebtor)
+            );
+            debtorIdNum = createdDebtor.id;
+          } catch (err) {
+            showToast(getReadableErrorMessage(err, 'Qarzdor yaratishda xatolik'), 'error');
+            return null;
+          }
+        } else if (posCheckoutDraft.debtorId) {
+          debtorIdNum = Number(posCheckoutDraft.debtorId);
+        }
+      }
     } else if (posCheckoutDraft.paymentChannel === 'nasiya') {
       if (posCheckoutDraft.newDebtor) {
         try {
-          const createdDebtor = await debtsApi.createDebtor(selectedStoreId, {
-            full_name: posCheckoutDraft.newDebtor.fullName.trim(),
-            phone: posCheckoutDraft.newDebtor.phone.trim(),
-            note: posCheckoutDraft.newDebtor.address?.trim() || posCheckoutDraft.newDebtor.note || null,
-          });
+          const createdDebtor = await debtsApi.createDebtor(
+            selectedStoreId,
+            buildCreateDebtorPayload(posCheckoutDraft.newDebtor)
+          );
           debtorIdNum = createdDebtor.id;
         } catch (err) {
           showToast(getReadableErrorMessage(err, 'Qarzdor yaratishda xatolik'), 'error');
@@ -2310,69 +2508,96 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       }
 
       const initialPaid = Math.min(finalTotal, Math.max(0, posCheckoutDraft.initialPaid));
-      paidAmount = initialPaid;
       if (initialPaid > 0) {
-        paymentMethodApi = 'mix';
-        if (posCheckoutDraft.initialPayMethod === 'Karta') cardAmount = initialPaid;
-        else cashAmount = initialPaid;
+        mode = 'mix';
+        if (posCheckoutDraft.initialPayMethod === 'Karta') {
+          cashAmount = 0;
+          cardAmount = initialPaid;
+        } else {
+          cashAmount = initialPaid;
+          cardAmount = 0;
+        }
       } else {
-        paymentMethodApi = 'debt';
+        mode = 'debt';
       }
     }
 
     const offlineId = `pos-${selectedStoreId}-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
     const soldAt = new Date().toISOString();
-    const salePayload: PosSaleRequestDto = {
-      offline_id: offlineId,
-      shift_id: posCurrentShift.id,
-      items: posCart.map((i) => ({
-        product_id: Number(i.productId),
-        quantity: i.qty,
-        unit_price: i.unitPrice,
-      })),
-      subtotal,
-      discount_total: effectiveDiscount,
-      total_amount: finalTotal,
-      payment_method: paymentMethodApi,
-      paid_amount: paidAmount,
-      change_amount: changeAmount,
-      cash_amount: cashAmount,
-      card_amount: cardAmount,
-      debtor_id: debtorIdNum,
-      sold_at: soldAt,
-    };
+    let salePayload: PosSaleRequestDto;
+    try {
+      salePayload = buildPosCheckoutPayload({
+        offlineId,
+        shiftId: posCurrentShift.id,
+        items: posCart.map((i) => ({
+          productId: i.productId,
+          quantity: i.qty,
+          unitPrice: i.unitPrice,
+          discountAmount: i.discountAmount,
+        })),
+        discountTotal: effectiveDiscount,
+        mode,
+        cashReceived,
+        cashAmount,
+        cardAmount,
+        debtorId: debtorIdNum,
+        soldAt,
+      });
+    } catch (err) {
+      showToast(err instanceof Error ? err.message : 'To‘lov ma’lumotlari noto‘g‘ri', 'warning');
+      return null;
+    }
 
     try {
       const created = await posApi.createSale(selectedStoreId, salePayload);
       const pmLabel: PosTransaction['paymentMethod'] =
         posCheckoutDraft.paymentChannel === 'nasiya'
           ? 'Nasiya'
+          : posCheckoutDraft.paymentChannel === 'mix'
+          ? 'Aralash'
           : posCheckoutDraft.paymentChannel === 'card'
           ? 'Uzcard / Humo'
           : posCheckoutDraft.paymentChannel === 'online'
           ? 'Click / Payme'
           : 'Naqd';
 
+      const debtPortion = Math.max(0, finalTotal - salePayload.paid_amount);
       const tx: PosTransaction = {
         id: String(created.id),
         receiptNumber: created.receipt_number,
         storeId: selectedStoreId,
         cashierName: posCurrentShift.cashier_name || ownerProfile.shortName || 'Kassir',
         customerName:
-          posCheckoutDraft.paymentChannel === 'nasiya'
+          debtorIdNum || posCheckoutDraft.newDebtor
             ? posCheckoutDraft.newDebtor?.fullName ||
               nasiyaRecords.find((r) => r.id === String(debtorIdNum))?.customerName ||
               'Mijoz'
             : 'Zal mijozi',
+        debtorId: debtorIdNum,
+        linkedNasiyaId: debtorIdNum ? String(debtorIdNum) : undefined,
         paymentMethod: pmLabel,
+        rawPaymentMethod: salePayload.payment_method,
+        subtotalAmount: subtotal,
+        discountAmount: effectiveDiscount,
         totalAmount: created.total_amount,
-        cashReceived: paidAmount,
+        cashReceived: salePayload.paid_amount,
         changeGiven: created.change_amount,
-        initialPaidAmount: posCheckoutDraft.paymentChannel === 'nasiya' ? paidAmount : undefined,
+        cashAmount: salePayload.cash_amount ?? 0,
+        cardAmount: salePayload.card_amount ?? 0,
+        debtAmount: debtPortion,
+        shiftId: posCurrentShift.id,
+        offlineId,
+        terminalCardMask: params?.terminalCardMask,
+        terminalRrn: params?.terminalRrn,
+        initialPaidAmount:
+          posCheckoutDraft.paymentChannel === 'nasiya' ? salePayload.paid_amount : undefined,
         nasiyaRemainingAmount:
-          posCheckoutDraft.paymentChannel === 'nasiya' ? Math.max(0, finalTotal - paidAmount) : undefined,
+          posCheckoutDraft.paymentChannel === 'nasiya' ? debtPortion : undefined,
+        nasiyaDueDateLabel:
+          posCheckoutDraft.paymentChannel === 'nasiya' ? posCheckoutDraft.dueDateLabel : undefined,
         timeLabel: formatDateTime(created.sold_at),
         status: 'completed',
+        itemsCount: posCart.length,
         items: [...posCart],
       };
 
@@ -2386,15 +2611,19 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       setPosOrderNote('');
       setPosCheckoutDraft((prev) => ({
         ...prev,
+        mixCashAmount: 0,
+        mixCardAmount: 0,
         initialPaid: 0,
         newDebtor: null,
         debtNote: '',
       }));
       void refreshPosState(selectedStoreId);
+      if (debtorIdNum) {
+        void refreshDebtors(selectedStoreId);
+      }
       showToast(`Chek ${tx.receiptNumber} yakunlandi`, 'receipt_long');
       return tx;
     } catch (err: unknown) {
-      // Queue to durable offline outbox ONLY on network timeout/error (status === 0)
       const status = (err as { status?: number })?.status;
       if (status === 0) {
         const entry: PosOutboxEntry = {
@@ -2421,10 +2650,12 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   const closePosShiftWithZReport: AppContextValue['closePosShiftWithZReport'] = async (payload) => {
     if (!posCurrentShift?.is_open) return null;
     try {
-      const closed = await posApi.closeShift(payload.storeId, posCurrentShift.id, {
-        actual_cash: payload.actualCash,
-        note: payload.note?.trim() || null,
+      const body = buildCloseShiftPayload({
+        actualCash: payload.actualCash,
+        note: payload.note,
       });
+      const closed = await posApi.closeShift(payload.storeId, posCurrentShift.id, body);
+      setLastClosedShift(closed);
       const report: ZReportRecord = {
         id: String(closed.id),
         reportNumber: `#Z-${closed.id}`,
@@ -2454,19 +2685,19 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   };
 
   const refundPosTransaction: AppContextValue['refundPosTransaction'] = async (payload) => {
-    if (!selectedStoreId) return false;
+    if (!selectedStoreId) return null;
     try {
-      await posApi.refundSale(selectedStoreId, Number(payload.transactionId), {
+      const res = await posApi.refundSale(selectedStoreId, Number(payload.transactionId), {
         reason: payload.reason,
         refund_method: payload.refundMethod,
         items: payload.items,
       });
       await refreshPosState(selectedStoreId);
       showToast('Qaytarish (Vozvrat) muvaffaqiyatli amalga oshirildi', 'undo');
-      return true;
+      return res;
     } catch (err) {
       showToast(getReadableErrorMessage(err, 'Vozvrat amalida xatolik'), 'error');
-      return false;
+      return null;
     }
   };
 
@@ -2625,30 +2856,58 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   const toggleStaffSuspended = toggleStaffShift;
 
   const updateStaffMember: AppContextValue['updateStaffMember'] = async (staffId, updates) => {
-    if (!selectedStoreId) return;
+    if (!selectedStoreId) return false;
     try {
-      await staffApi.updateStaffMember(selectedStoreId, Number(staffId), {
-        role_id: updates.customRoleId ? Number(updates.customRoleId) : undefined,
-        status: updates.suspended ? 'suspended' : 'active',
-      });
+      const payload: {
+        role_id?: number;
+        status?: 'active' | 'suspended';
+        receive_bot_notification?: boolean;
+        receive_push_notification?: boolean;
+        receive_sms?: boolean;
+      } = {};
+      if (updates.customRoleId !== undefined && !Number.isNaN(Number(updates.customRoleId))) {
+        payload.role_id = Number(updates.customRoleId);
+      } else if (updates.roleId != null) {
+        payload.role_id = Number(updates.roleId);
+      }
+      if (updates.suspended !== undefined) {
+        payload.status = updates.suspended ? 'suspended' : 'active';
+      }
+      if (updates.receiveBotNotification !== undefined) {
+        payload.receive_bot_notification = updates.receiveBotNotification;
+      }
+      if (updates.receivePushNotification !== undefined) {
+        payload.receive_push_notification = updates.receivePushNotification;
+      }
+      if (updates.receiveSms !== undefined) {
+        payload.receive_sms = updates.receiveSms;
+      }
+      await staffApi.updateStaffMember(selectedStoreId, Number(staffId), payload);
       await refreshStaff(selectedStoreId);
       showToast('Xodim ma’lumotlari yangilandi', 'task_alt');
+      return true;
     } catch (err) {
       showToast(getReadableErrorMessage(err, 'Xodimni yangilab bo‘lmadi'), 'error');
+      return false;
     }
   };
 
   const inviteStaffMember: AppContextValue['inviteStaffMember'] = async (params) => {
+    const normalizedPhone = normalizePhoneUzE164(params.phone);
+    if (!normalizedPhone) {
+      showToast('Telefon raqam +998901234567 formatida bo‘lishi kerak', 'error');
+      return null;
+    }
     try {
       const created = await staffApi.createInvitation(params.storeId, {
-        phone: params.phone,
+        phone: normalizedPhone,
         full_name: params.fullName.trim(),
         role_id: params.roleId,
         note: params.note?.trim() || null,
       });
-      const mapped = mapInvitationDto(created);
-      setStaffInvitations((prev) => [mapped, ...prev]);
+      const mapped = mapInvitationDtoToModel(created, customRoles);
       setSelectedInvitationId(mapped.id);
+      await refreshStaff(params.storeId);
       showToast(`${mapped.fullName} ga taklif yuborildi`, 'send');
       return mapped;
     } catch (err) {
@@ -2875,7 +3134,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
             permissions: role.permissionKeys,
           });
       await refreshStaff(selectedStoreId);
-      const mapped = mapRoleDto(savedDto);
+      const mapped = mapRoleDtoToCustomRole(savedDto);
       showToast(`"${mapped.name}" roli saqlandi`, 'admin_panel_settings');
       return mapped;
     } catch (err) {
@@ -2888,7 +3147,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     if (!selectedStoreId) return;
     try {
       await staffApi.deleteRole(selectedStoreId, Number(roleId));
-      setCustomRoles((prev) => prev.filter((r) => r.id !== roleId));
+      await refreshStaff(selectedStoreId);
       showToast('Rol o‘chirildi', 'delete');
     } catch (err) {
       showToast(getReadableErrorMessage(err, 'Rolni o‘chirib bo‘lmadi'), 'error');
@@ -2905,6 +3164,10 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         period: params.period,
         note: params.note || null,
       });
+      await Promise.allSettled([
+        refreshPayroll(params.period, selectedStoreId),
+        refreshStaff(selectedStoreId),
+      ]);
       showToast(`Maosh to‘landi: ${formatSum(params.amount)} so‘m`, 'verified');
       return true;
     } catch (err) {
@@ -3195,47 +3458,41 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   };
 
   const updateStaffSalary: AppContextValue['updateStaffSalary'] = async (params) => {
-    if (!selectedStoreId) return;
+    if (!selectedStoreId) return false;
     const member = staffMembers.find((s) => s.id === params.staffId);
     try {
       await staffApi.updateSalaryConfig(selectedStoreId, Number(params.staffId), {
-        salary_type: 'fixed',
+        salary_type: params.salaryType || 'fixed',
         fixed_amount: params.newSalary,
-        sales_percent: 0,
+        sales_percent: params.salesPercent ?? 0,
         payment_day: params.paymentDay,
-        include_online_orders: false,
+        include_online_orders: Boolean(params.includeOnlineOrders),
+        ...(params.effectiveFromIso ? { effective_from: params.effectiveFromIso } : {}),
       });
-      await refreshStaff(selectedStoreId);
-    } catch {
-      // update local view state gracefully if backend endpoint rejects or is unavailable
+      await Promise.allSettled([
+        refreshStaff(selectedStoreId),
+        refreshPayroll(payrollMonth, selectedStoreId),
+      ]);
+      setSalaryAuditLogs((prev) => [
+        {
+          id: `sal-${Date.now()}`,
+          staffId: params.staffId,
+          previousSalary: member?.monthlySalary ?? 0,
+          newSalary: params.newSalary,
+          effectiveDateLabel: params.effectiveDateLabel,
+          paymentDay: params.paymentDay,
+          reason: params.reason,
+          changedBy: ownerProfile.shortName || 'Egasi',
+          changedAtLabel: formatDateTime(new Date().toISOString()),
+        },
+        ...prev,
+      ]);
+      showToast('Xodim oylik maosh sozlamalari saqlandi', 'payments');
+      return true;
+    } catch (err) {
+      showToast(getReadableErrorMessage(err, 'Maosh sozlamalarini saqlab bo‘lmadi'), 'error');
+      return false;
     }
-    setStaffMembers((prev) =>
-      prev.map((m) =>
-        m.id === params.staffId
-          ? {
-              ...m,
-              monthlySalary: params.newSalary,
-              paymentDay: params.paymentDay,
-              salaryEffectiveDate: params.effectiveDateLabel,
-            }
-          : m
-      )
-    );
-    setSalaryAuditLogs((prev) => [
-      {
-        id: `sal-${Date.now()}`,
-        staffId: params.staffId,
-        previousSalary: member?.monthlySalary ?? 0,
-        newSalary: params.newSalary,
-        effectiveDateLabel: params.effectiveDateLabel,
-        paymentDay: params.paymentDay,
-        reason: params.reason,
-        changedBy: ownerProfile.shortName || 'Egasi',
-        changedAtLabel: formatDateTime(new Date().toISOString()),
-      },
-      ...prev,
-    ]);
-    showToast('Xodim oylik maosh sozlamalari saqlandi', 'payments');
   };
 
   const requestSettlementPayout: AppContextValue['requestSettlementPayout'] = (
@@ -3268,55 +3525,37 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   };
 
   const removeStaffMember: AppContextValue['removeStaffMember'] = async (staffId) => {
-    if (selectedStoreId) {
-      try {
-        await staffApi.updateStaffMember(selectedStoreId, Number(staffId), {
-          status: 'suspended',
-        });
-      } catch {
-        // ignore and update local list
-      }
+    if (!selectedStoreId) return;
+    try {
+      await staffApi.updateStaffMember(selectedStoreId, Number(staffId), {
+        status: 'suspended',
+      });
+      await refreshStaff(selectedStoreId);
+      showToast('Xodim faoliyati to‘xtatildi', 'person_remove');
+    } catch (err) {
+      showToast(getReadableErrorMessage(err, 'Xodimni to‘xtatib bo‘lmadi'), 'error');
     }
-    setStaffMembers((prev) => prev.filter((m) => m.id !== staffId));
-    showToast('Xodim ro‘yxatdan chiqarildi', 'person_remove');
   };
 
   const saveStaffPermissions: AppContextValue['saveStaffPermissions'] = async (
     staffId,
-    permissionKeys,
-    template,
+    _permissionKeys,
+    _template,
     customRoleId
   ) => {
-    if (selectedStoreId && customRoleId && !Number.isNaN(Number(customRoleId))) {
-      try {
-        await staffApi.updateStaffMember(selectedStoreId, Number(staffId), {
-          role_id: Number(customRoleId),
-        });
-      } catch {
-        // fallback to local update
-      }
+    if (!selectedStoreId || !customRoleId || Number.isNaN(Number(customRoleId))) {
+      showToast('Iltimos, rolni tanlang', 'error');
+      return;
     }
-    setStaffMembers((prev) =>
-      prev.map((m) =>
-        m.id === staffId
-          ? {
-              ...m,
-              permissions: permissionKeys,
-              permissionKeys,
-              customRoleId,
-              role:
-                template === 'manager'
-                  ? 'manager'
-                  : template === 'cashier'
-                  ? 'cashier'
-                  : template === 'stockkeeper'
-                  ? 'packer'
-                  : m.role,
-            }
-          : m
-      )
-    );
-    showToast('Xodim vakolatlari yangilandi', 'admin_panel_settings');
+    try {
+      await staffApi.updateStaffMember(selectedStoreId, Number(staffId), {
+        role_id: Number(customRoleId),
+      });
+      await refreshStaff(selectedStoreId);
+      showToast('Xodim roli va vakolatlari yangilandi', 'admin_panel_settings');
+    } catch (err) {
+      showToast(getReadableErrorMessage(err, 'Xodim rolini yangilab bo‘lmadi'), 'error');
+    }
   };
 
   const updateStoreNotifications: AppContextValue['updateStoreNotifications'] = async (next) => {
@@ -3433,82 +3672,222 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     showToast(`Ta’minotchiga ${formatSum(amount)} so‘m to‘lov qayd etildi`, 'payments');
   };
 
+  const isSmsScreen =
+    screen === 'sms-dashboard' || screen === 'sms-history' || screen === 'sms-recipients';
+  const isSettlementsScreen =
+    screen === 'settlements' || screen === 'settlement-detail' || screen === 'unsettled-orders';
+  const needsTelegramStatus = screen === 'telegram-bot' || screen === 'store-notifications';
+  const needsStoreDetail =
+    screen === 'store-detail' ||
+    screen === 'working-hours' ||
+    screen === 'edit-store' ||
+    screen === 'gallery';
+  const isStaffScreen =
+    screen === 'staff' ||
+    screen === 'staff-profile' ||
+    screen === 'staff-invite' ||
+    screen === 'staff-invitation' ||
+    screen === 'staff-roles' ||
+    screen === 'custom-role-editor' ||
+    screen === 'payroll' ||
+    screen === 'salary-settings' ||
+    screen === 'salary-payment' ||
+    screen === 'staff-audit';
+  const isPayrollScreen =
+    screen === 'payroll' ||
+    screen === 'salary-payment' ||
+    screen === 'staff' ||
+    screen === 'staff-profile';
+  const isPosScreen =
+    screen === 'pos' ||
+    screen === 'pos-search' ||
+    screen === 'pos-scanner' ||
+    screen === 'pos-cart' ||
+    screen === 'pos-checkout' ||
+    screen === 'pos-cash' ||
+    screen === 'pos-card-payment' ||
+    screen === 'pos-nasiya-setup' ||
+    screen === 'pos-nasiya-confirm' ||
+    screen === 'pos-debtor-search' ||
+    screen === 'pos-new-debtor' ||
+    screen === 'pos-receipt' ||
+    screen === 'pos-shift' ||
+    screen === 'pos-history' ||
+    screen === 'pos-transaction-detail' ||
+    screen === 'pos-analytics';
+  const isNasiyaScreen =
+    screen === 'nasiya' ||
+    screen === 'debtor-profile' ||
+    screen === 'debt-detail' ||
+    screen === 'add-debt' ||
+    screen === 'repay-debt' ||
+    screen === 'debt-repayment-receipt' ||
+    screen === 'debt-calendar' ||
+    screen === 'pos-debtor-search' ||
+    screen === 'pos-nasiya-setup' ||
+    screen === 'pos-nasiya-confirm';
+
   // Expose helper to hydrate SMS logs on demand
   useEffect(() => {
-    if (screen === 'sms-dashboard' || screen === 'sms-history' || screen === 'sms-recipients') {
-      const sid = selectedStoreId && !Number.isNaN(Number(selectedStoreId)) ? Number(selectedStoreId) : undefined;
-      profileNotificationsApi
-        .getSmsLogs({ store_id: sid, skip: 0, limit: 50 })
-        .then((res) => {
-          setSmsMessages((res.items || []).map(mapSmsLogToSmsMessage));
-        })
-        .catch(() => {
-          // handled inside screens
-        });
-    }
-  }, [screen, selectedStoreId]);
+    if (!isSmsScreen || !isAuthenticated || !apiConfig.getAccessToken()) return;
+    const sid =
+      selectedStoreId && !Number.isNaN(Number(selectedStoreId))
+        ? Number(selectedStoreId)
+        : undefined;
+    profileNotificationsApi
+      .getSmsLogs({ store_id: sid, skip: 0, limit: 50 })
+      .then((res) => {
+        setSmsMessages((res.items || []).map(mapSmsLogToSmsMessage));
+      })
+      .catch(() => {
+        // handled inside screens
+      });
+  }, [isSmsScreen, selectedStoreId, isAuthenticated]);
 
   // Also load settlements dashboard when settlements screens open
   useEffect(() => {
-    if (
-      (screen === 'settlements' || screen === 'settlement-detail' || screen === 'unsettled-orders') &&
-      selectedStoreId
-    ) {
-      const year = new Date().getFullYear();
-      financeAnalyticsApi
-        .getSettlementsHistory(selectedStoreId, { year, month: 'all', page: 1, limit: 30 })
-        .then((hist) => {
-          setSettlements(
-            (hist.items || []).map((it) => ({
-              id: String(it.id),
-              storeId: selectedStoreId,
-              referenceCode: it.payout_number || `#STL-${it.id}`,
-              periodLabel: it.period_label,
-              grossAmount: it.gross_amount,
-              commissionAmount: it.platform_fee,
-              netAmount: it.net_paid_amount,
-              status: it.status === 'paid' ? 'paid' : it.status === 'pending' ? 'pending' : 'processing',
-              bankAccount: it.bank_card_masked || 'Belgilanmagan',
-              dateLabel: formatDateShort(it.paid_at),
-            }))
-          );
-        })
-        .catch(() => {});
+    if (!isSettlementsScreen || !selectedStoreId || !isAuthenticated || !apiConfig.getAccessToken()) {
+      return;
     }
-  }, [screen, selectedStoreId]);
+    const year = new Date().getFullYear();
+    financeAnalyticsApi
+      .getSettlementsHistory(selectedStoreId, { year, month: 'all', page: 1, limit: 30 })
+      .then((hist) => {
+        setSettlements(
+          (hist.items || []).map((it) => ({
+            id: String(it.id),
+            storeId: selectedStoreId,
+            referenceCode: it.payout_number || `#STL-${it.id}`,
+            periodLabel: it.period_label,
+            grossAmount: it.gross_amount,
+            commissionAmount: it.platform_fee,
+            netAmount: it.net_paid_amount,
+            status:
+              it.status === 'paid' ? 'paid' : it.status === 'pending' ? 'pending' : 'processing',
+            bankAccount: it.bank_card_masked || 'Belgilanmagan',
+            dateLabel: formatDateShort(it.paid_at),
+          }))
+        );
+      })
+      .catch(() => {});
+  }, [isSettlementsScreen, selectedStoreId, isAuthenticated]);
 
   // Hydrate Telegram bot status when opening Telegram or Store Notifications screen
   useEffect(() => {
-    if ((screen === 'telegram-bot' || screen === 'store-notifications') && isAuthenticated) {
+    if (needsTelegramStatus && isAuthenticated && apiConfig.getAccessToken()) {
       void refreshTelegramStatus();
     }
-  }, [screen, isAuthenticated, refreshTelegramStatus]);
+  }, [needsTelegramStatus, isAuthenticated, refreshTelegramStatus]);
 
-  // Hydrate real working hours when opening Working Hours screen
+  // Hydrate real store detail & working hours when opening Store Detail / Working Hours / Edit / Gallery screens
   useEffect(() => {
-    if (screen === 'working-hours' && selectedStoreId && isAuthenticated) {
-      storesApi
-        .getWorkingHours(selectedStoreId)
-        .then((rows) => {
-          if (!Array.isArray(rows) || rows.length === 0) return;
-          const mapped = mapWorkingHoursFromServer(rows);
-          const summary = formatWorkingHoursSummary(mapped);
-          setStores((prev) =>
-            prev.map((s) =>
-              s.id === selectedStoreId
-                ? {
-                    ...s,
-                    workingHours: mapped,
-                    hoursLabel: summary,
-                    is247: summary === '24/7',
-                  }
-                : s
-            )
-          );
-        })
-        .catch(() => {});
+    if (!needsStoreDetail || !selectedStoreId || !isAuthenticated || !apiConfig.getAccessToken()) {
+      return;
     }
-  }, [screen, selectedStoreId, isAuthenticated]);
+
+    let cancelled = false;
+
+    storesApi
+      .getStoreDetail(selectedStoreId)
+      .then((detail) => {
+        if (cancelled || !detail?.store) return;
+        const st = detail.store;
+        const sum = detail.summary;
+        const badges = detail.badges;
+        setStores((prev) =>
+          prev.map((s) =>
+            s.id === selectedStoreId
+              ? {
+                  ...s,
+                  name: st.name || s.name,
+                  address: st.address || s.address,
+                  phone: st.phone ?? s.phone,
+                  logoImage: st.logo_url ? resolveMediaUrl(st.logo_url) : s.logoImage,
+                  isOpen: typeof st.is_open === 'boolean' ? st.is_open : s.isOpen,
+                  isPaused: typeof st.is_open === 'boolean' ? !st.is_open : s.isPaused,
+                  manualIsOpen: st.manual_is_open ?? s.manualIsOpen,
+                  hoursLabel: st.working_hours_today || s.hoursLabel,
+                  rating: typeof st.rating === 'number' ? st.rating : s.rating,
+                  reviewCount:
+                    typeof st.reviews_count === 'number' ? st.reviews_count : s.reviewCount,
+                  todayRevenue: sum?.today_revenue ?? s.todayRevenue,
+                  nasiyaTotal: sum?.active_debt_total ?? s.nasiyaTotal,
+                  monthlyExpenses: sum?.today_expenses_total ?? s.monthlyExpenses,
+                  staffCount: badges?.staff_count ?? s.staffCount,
+                  gallery:
+                    Array.isArray(st.gallery) && st.gallery.length > 0
+                      ? st.gallery.map((g, idx) => ({
+                          id: String(g.id ?? idx),
+                          url: resolveMediaUrl(g.url),
+                          label: g.is_main ? 'Asosiy rasm' : `Rasm #${idx + 1}`,
+                          isCover: Boolean(g.is_main),
+                        }))
+                      : s.gallery,
+                }
+              : s
+          )
+        );
+      })
+      .catch(() => {});
+
+    storesApi
+      .getWorkingHours(selectedStoreId)
+      .then((rows) => {
+        if (cancelled || !Array.isArray(rows) || rows.length === 0) return;
+        const mapped = mapWorkingHoursFromServer(rows);
+        const summary = formatWorkingHoursSummary(mapped);
+        setStores((prev) =>
+          prev.map((s) =>
+            s.id === selectedStoreId
+              ? {
+                  ...s,
+                  workingHours: mapped,
+                  hoursLabel: summary,
+                  is247: summary === '24/7',
+                }
+              : s
+          )
+        );
+      })
+      .catch(() => {});
+
+    return () => {
+      cancelled = true;
+    };
+  }, [needsStoreDetail, selectedStoreId, isAuthenticated]);
+
+  // Load staff, invitations, and roles when entering Staff workspace or switching store (independent of payrollMonth)
+  useEffect(() => {
+    if (!isStaffScreen || !isAuthenticated || !selectedStoreId || !apiConfig.getAccessToken()) {
+      return;
+    }
+    void refreshStaff(selectedStoreId);
+  }, [isStaffScreen, selectedStoreId, isAuthenticated, refreshStaff]);
+
+  // Load payroll dashboard when entering Payroll/Staff screen or changing month/store
+  useEffect(() => {
+    if (!isPayrollScreen || !isAuthenticated || !selectedStoreId || !apiConfig.getAccessToken()) {
+      return;
+    }
+    void refreshPayroll(payrollMonth, selectedStoreId);
+  }, [isPayrollScreen, selectedStoreId, payrollMonth, isAuthenticated, refreshPayroll]);
+
+  // Hydrate POS shift, sales history, and catalog when entering POS screens
+  useEffect(() => {
+    if (!isPosScreen || !isAuthenticated || !selectedStoreId || !apiConfig.getAccessToken()) {
+      return;
+    }
+    void refreshPosState(selectedStoreId);
+    void syncPosCatalog(selectedStoreId);
+  }, [isPosScreen, selectedStoreId, isAuthenticated, refreshPosState, syncPosCatalog]);
+
+  // Hydrate Debtors portfolio when entering Nasiya / Debtors / POS Nasiya screens
+  useEffect(() => {
+    if (!isNasiyaScreen || !isAuthenticated || !selectedStoreId || !apiConfig.getAccessToken()) {
+      return;
+    }
+    void refreshDebtors(selectedStoreId);
+  }, [isNasiyaScreen, selectedStoreId, isAuthenticated, refreshDebtors]);
 
   return (
     <AppContext.Provider
@@ -3554,6 +3933,9 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         products,
         posCatalog,
         posCurrentShift,
+        lastClosedShift,
+        posSalesSummary,
+        debtorsSummary,
         posOutbox,
         orders,
         notifications,
@@ -3578,6 +3960,14 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         staffMembers,
         staffInvitations,
         customRoles,
+        backendPermissionGroups,
+        staffLoading,
+        staffError,
+        staffSummary,
+        payrollMonth,
+        payrollDashboard,
+        payrollLoading,
+        payrollError,
         payrollRecords,
         salaryAuditLogs,
         staffAuditEvents,
@@ -3610,6 +4000,8 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         refreshWarehouse,
         refreshExpenses,
         refreshStaff,
+        refreshPayroll,
+        setPayrollMonth,
         setLanguage,
         toggleDarkMode: () => setDarkMode((d) => !d),
         navigate,
@@ -3634,6 +4026,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         updateOrderStatus,
         createManualDebt,
         recordFifoRepayment,
+        openPosShift,
         togglePosShift,
         addPosCartItem,
         updatePosCartQty,

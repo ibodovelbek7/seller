@@ -1,5 +1,6 @@
 import React, { useState } from 'react';
 import { AppShell } from '../components/AppShell';
+import { PosStepBar } from '../components/PosStepBar';
 import { SafeImage } from '../components/SafeImage';
 import { useApp } from '../context/AppContext';
 import { formatSum } from '../data/seedData';
@@ -10,6 +11,7 @@ export const PosCartScreen: React.FC = () => {
     posCart,
     posDiscount,
     posOrderNote,
+    posCurrentShift,
     updatePosCartQty,
     removePosCartItem,
     clearPosCart,
@@ -64,6 +66,7 @@ export const PosCartScreen: React.FC = () => {
       }
     >
       <div className="max-w-2xl mx-auto flex flex-col gap-4 pb-28">
+        <PosStepBar currentStep={2} shiftOpen={Boolean(posCurrentShift?.is_open)} cartCount={totalQty} />
         {posCart.length === 0 ? (
           <div className="bg-surface-container-lowest dark:bg-slate-900 rounded-3xl p-8 text-center border border-surface-container dark:border-slate-800 space-y-4">
             <div className="w-16 h-16 rounded-2xl bg-surface-container-low dark:bg-slate-800 text-outline mx-auto flex items-center justify-center">

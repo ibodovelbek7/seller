@@ -1,123 +1,89 @@
-import React, { useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useState } from 'react';
 import { AppShell } from '../components/AppShell';
-import { SafeImage } from '../components/SafeImage';
 import { CardGridSkeleton } from '../components/Skeleton';
 import { useApp } from '../context/AppContext';
-import { formatSum } from '../data/seedData';
+import { formatDateShort, formatSum } from '../data/seedData';
+import {
+  financeAnalyticsApi,
+  StoreAnalyticsDto,
+} from '../services/financeAnalyticsApi';
 
-type AnalyticsPeriod = 'today' | '7d' | '30d' | 'month';
-
-const HOURLY_SLOTS = [
-  { hour: '08', amount: 180000 },
-  { hour: '09', amount: 240000 },
-  { hour: '10', amount: 310000 },
-  { hour: '11', amount: 420000 },
-  { hour: '12', amount: 680000, tag: 'Kunduzgi Pik' },
-  { hour: '13', amount: 610000 },
-  { hour: '14', amount: 380000 },
-  { hour: '15', amount: 290000 },
-  { hour: '16', amount: 340000 },
-  { hour: '17', amount: 470000 },
-  { hour: '18', amount: 740000, tag: 'Kechki Pik' },
-  { hour: '19', amount: 650000 },
-  { hour: '20', amount: 390000 },
-];
+type AnalyticsPeriod = 'today' | 'week' | 'month' | 'year';
 
 export const PosAnalyticsScreen: React.FC = () => {
-  const {
-    stores,
-    selectedStoreId,
-    posTransactions,
-    products,
-    staffMembers,
-    showToast,
-  } = useApp();
+  const { stores, selectedStoreId, navigate } = useApp();
 
   const store = stores.find((s) => s.id === selectedStoreId) || stores[0];
   const [period, setPeriod] = useState<AnalyticsPeriod>('today');
-  const [loading, setLoading] = useState(false);
-  const [activeHour, setActiveHour] = useState<string>('18');
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState<string | null>(null);
+  const [analytics, setAnalytics] = useState<StoreAnalyticsDto | null>(null);
+  const [activeHour, setActiveHour] = useState<string | null>(null);
 
-  const switchPeriod = (next: AnalyticsPeriod) => {
-    if (next === period) return;
-    setPeriod(next);
+  const fetchAnalytics = useCallback(async () => {
+    if (!store?.id) return;
     setLoading(true);
-    window.setTimeout(() => setLoading(false), 180);
-  };
+    setError(null);
+    try {
+      const res = await financeAnalyticsApi.getStoreAnalytics(store.id, { period });
+      setAnalytics(res);
+      if (res.hourly_peak_hours?.length > 0) {
+        const peak = [...res.hourly_peak_hours].sort((a, b) => b.revenue - a.revenue)[0];
+        setActiveHour(peak.hour);
+      } else {
+        setActiveHour(null);
+      }
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Analitika ma’lumotlarini yuklab bo‘lmadi');
+    } finally {
+      setLoading(false);
+    }
+  }, [store?.id, period]);
 
-  const multiplier = period === 'today' ? 1 : period === '7d' ? 6.4 : period === '30d' ? 24 : 26;
+  useEffect(() => {
+    void fetchAnalytics();
+  }, [fetchAnalytics]);
 
-  const metrics = useMemo(() => {
-    const storeTx = posTransactions.filter((t) => t.storeId === store.id);
-    const baseSales = storeTx.reduce(
-      (acc, t) => acc + Math.max(0, t.totalAmount - (t.refundedAmount ?? 0)),
-      0
-    );
-    const baseReceipts = storeTx.length || 1;
-    const totalSales = Math.round(Math.max(baseSales, 2850000) * multiplier);
-    const totalReceipts = Math.round(Math.max(baseReceipts, 38) * multiplier);
-    const avgCheck = Math.round(totalSales / totalReceipts);
-    const itemsSold = Math.round(totalReceipts * 2.7);
+  const kpi = analytics?.kpi;
+  const revSource = analytics?.revenue_by_source;
+  const hourlySlots = analytics?.hourly_peak_hours || [];
+  const dailyChart = analytics?.daily_chart || [];
+  const topProducts = analytics?.top_products || [];
 
-    const nasiyaSum = storeTx
-      .filter((t) => t.paymentMethod === 'Nasiya')
-      .reduce((acc, t) => acc + t.totalAmount, 0);
-    const nasiyaShare = baseSales > 0 ? Math.min(35, Math.round((nasiyaSum / baseSales) * 100)) : 9;
+  const cashVal = Number(revSource?.pos_cash ?? 0);
+  const cardVal = Number(revSource?.pos_card ?? 0);
+  const debtVal = Number(revSource?.pos_debt_nasiya ?? 0);
+  const onlineVal = Number(revSource?.online_orders ?? 0);
+  const unallocatedVal = Number(revSource?.pos_unallocated ?? 0);
+  const sourceDenom = Math.max(1, cashVal + cardVal + debtVal + onlineVal + unallocatedVal);
 
-    return { totalSales, totalReceipts, avgCheck, itemsSold, nasiyaShare };
-  }, [posTransactions, store.id, multiplier]);
+  const cashPct = Math.round((cashVal / sourceDenom) * 100);
+  const cardPct = Math.round((cardVal / sourceDenom) * 100);
+  const debtPct = Math.round((debtVal / sourceDenom) * 100);
+  const onlinePct = Math.round((onlineVal / sourceDenom) * 100);
 
-  const maxHourly = Math.max(...HOURLY_SLOTS.map((s) => s.amount));
-  const selectedSlot = HOURLY_SLOTS.find((s) => s.hour === activeHour) || HOURLY_SLOTS[10];
-
-  const topProducts = useMemo(
-    () =>
-      products
-        .filter((p) => p.storeId === store.id)
-        .sort((a, b) => b.soldCount - a.soldCount)
-        .slice(0, 4),
-    [products, store.id]
-  );
-
-  const cashiers = useMemo(() => {
-    const list = staffMembers.filter((st) => st.storeId === store.id).slice(0, 3);
-    return list.map((st, idx) => ({
-      id: st.id,
-      name: st.fullName,
-      role: st.customTitle || 'Kassir',
-      receipts: Math.round((24 - idx * 6) * multiplier),
-      turnover: Math.round((1650000 - idx * 420000) * multiplier),
-    }));
-  }, [staffMembers, store.id, multiplier]);
+  const maxHourly = Math.max(1, ...hourlySlots.map((h) => h.revenue));
+  const selectedSlot =
+    hourlySlots.find((s) => s.hour === activeHour) || hourlySlots[0] || null;
 
   return (
     <AppShell
       mode="stack"
-      title="Kassa Analitikasi va Tushumlar"
+      title="Kassa & Do‘kon Analitikasi"
       headerBadge={
         <span className="px-2.5 py-1 rounded-full bg-secondary-container text-on-secondary-container text-[11px] font-bold">
           {store.branchId}
         </span>
       }
       rightAction={
-        <div className="flex items-center gap-1.5">
-          <button
-            type="button"
-            onClick={() => showToast('Kassa analitikasi PDF shakllantirildi', 'picture_as_pdf')}
-            className="h-9 px-3 rounded-xl bg-surface-container dark:bg-slate-800 text-xs font-bold flex items-center gap-1 cursor-pointer"
-          >
-            <span className="material-symbols-outlined text-[17px] text-error">picture_as_pdf</span>
-            <span className="hidden sm:inline">PDF</span>
-          </button>
-          <button
-            type="button"
-            onClick={() => showToast('Excel hisobot yuklab olindi', 'table_view')}
-            className="h-9 px-3 rounded-xl bg-surface-container dark:bg-slate-800 text-xs font-bold flex items-center gap-1 cursor-pointer"
-          >
-            <span className="material-symbols-outlined text-[17px] text-primary">download</span>
-            <span className="hidden sm:inline">Excel</span>
-          </button>
-        </div>
+        <button
+          type="button"
+          onClick={() => navigate('pos-history')}
+          className="h-9 px-3 rounded-xl bg-surface-container dark:bg-slate-800 text-xs font-bold flex items-center gap-1 cursor-pointer"
+        >
+          <span className="material-symbols-outlined text-[17px] text-primary">receipt_long</span>
+          <span className="hidden sm:inline">Cheklar</span>
+        </button>
       }
     >
       <div className="flex flex-col gap-5 pb-12">
@@ -126,15 +92,15 @@ export const PosAnalyticsScreen: React.FC = () => {
           {(
             [
               { id: 'today', label: 'Bugun' },
-              { id: '7d', label: '7 kun' },
-              { id: '30d', label: '30 kun' },
-              { id: 'month', label: 'Joriy oy' },
+              { id: 'week', label: 'Hafta' },
+              { id: 'month', label: 'Oy' },
+              { id: 'year', label: 'Yil' },
             ] as { id: AnalyticsPeriod; label: string }[]
           ).map((t) => (
             <button
               key={t.id}
               type="button"
-              onClick={() => switchPeriod(t.id)}
+              onClick={() => setPeriod(t.id)}
               className={`px-4 py-2 rounded-xl text-xs font-bold whitespace-nowrap shrink-0 cursor-pointer ${
                 period === t.id
                   ? 'bg-primary text-on-primary shadow-xs'
@@ -148,18 +114,43 @@ export const PosAnalyticsScreen: React.FC = () => {
 
         {loading ? (
           <CardGridSkeleton count={4} />
+        ) : error ? (
+          <div className="p-6 rounded-2xl bg-rose-50 dark:bg-rose-950/30 border border-rose-200 dark:border-rose-900/50 text-center space-y-3">
+            <p className="text-xs font-semibold text-error">{error}</p>
+            <button
+              type="button"
+              onClick={() => void fetchAnalytics()}
+              className="h-9 px-4 rounded-xl bg-error text-on-error text-xs font-bold cursor-pointer"
+            >
+              Qayta yuklash
+            </button>
+          </div>
         ) : (
           <>
+            {kpi && !kpi.profit_data_complete && (
+              <div className="p-3.5 rounded-2xl bg-amber-50 dark:bg-amber-950/30 border border-amber-200 dark:border-amber-900/50 flex items-start gap-2.5 text-xs text-amber-900 dark:text-amber-200">
+                <span className="material-symbols-outlined text-[18px] text-amber-600 shrink-0">info</span>
+                <span>
+                  Tannarx ma’lumoti to‘liq emas ({kpi.missing_cost_lines_count} ta qatorda tannarx
+                  kiritilmagan), shu sabab sof foyda to‘liq hisoblanmasligi mumkin.
+                </span>
+              </div>
+            )}
+
             {/* 2x2 KPI Grid */}
             <section className="grid grid-cols-2 lg:grid-cols-4 gap-3">
               <div className="p-4 rounded-2xl bg-surface-container-lowest dark:bg-slate-900 border border-surface-container dark:border-slate-800">
                 <span className="text-[11px] font-bold uppercase tracking-wider text-outline">
-                  Jami Savdo
+                  Jami tushum
                 </span>
                 <div className="text-xl font-extrabold text-primary mt-1 tabular-nums">
-                  {formatSum(metrics.totalSales)}
+                  {formatSum(kpi?.total_revenue ?? 0)}
                 </div>
-                <div className="text-[11px] text-emerald-600 font-semibold mt-0.5">+14.2% o‘sish</div>
+                <div className="text-[11px] text-outline mt-0.5 tabular-nums">
+                  {kpi?.revenue_growth_percent !== null && kpi?.revenue_growth_percent !== undefined
+                    ? `${kpi.revenue_growth_percent >= 0 ? '+' : ''}${kpi.revenue_growth_percent.toFixed(1)}% o‘sish`
+                    : `${kpi?.currency || 'UZS'}`}
+                </div>
               </div>
 
               <div className="p-4 rounded-2xl bg-surface-container-lowest dark:bg-slate-900 border border-surface-container dark:border-slate-800">
@@ -167,175 +158,207 @@ export const PosAnalyticsScreen: React.FC = () => {
                   O‘rtacha Chek
                 </span>
                 <div className="text-xl font-extrabold text-on-surface dark:text-white mt-1 tabular-nums">
-                  {formatSum(metrics.avgCheck)}
+                  {kpi?.average_check !== null && kpi?.average_check !== undefined
+                    ? formatSum(Math.round(kpi.average_check))
+                    : '—'}
                 </div>
                 <div className="text-[11px] text-outline mt-0.5 tabular-nums">
-                  {metrics.totalReceipts} ta chek
+                  {kpi?.total_orders_and_sales_count ?? 0} ta savdo/buyurtma
                 </div>
               </div>
 
               <div className="p-4 rounded-2xl bg-surface-container-lowest dark:bg-slate-900 border border-surface-container dark:border-slate-800">
                 <span className="text-[11px] font-bold uppercase tracking-wider text-outline">
-                  Sotilgan Mahsulotlar
+                  Sof foyda
                 </span>
-                <div className="text-xl font-extrabold text-on-surface dark:text-white mt-1 tabular-nums">
-                  {metrics.itemsSold} dona
+                <div className="text-xl font-extrabold text-emerald-600 dark:text-emerald-400 mt-1 tabular-nums">
+                  {kpi?.net_profit !== null && kpi?.net_profit !== undefined
+                    ? formatSum(kpi.net_profit)
+                    : '—'}
                 </div>
-                <div className="text-[11px] text-outline mt-0.5">Kassa terminali</div>
+                <div className="text-[11px] text-outline mt-0.5 tabular-nums">
+                  {kpi?.net_profit_growth_percent !== null &&
+                  kpi?.net_profit_growth_percent !== undefined
+                    ? `${kpi.net_profit_growth_percent >= 0 ? '+' : ''}${kpi.net_profit_growth_percent.toFixed(1)}%`
+                    : 'Xarajatdan keyin'}
+                </div>
               </div>
 
               <div className="p-4 rounded-2xl bg-surface-container-lowest dark:bg-slate-900 border border-surface-container dark:border-slate-800">
                 <span className="text-[11px] font-bold uppercase tracking-wider text-outline">
-                  Nasiya Ulushi
+                  Xarajat & Komissiya
                 </span>
-                <div className="text-xl font-extrabold text-amber-600 mt-1 tabular-nums">
-                  {metrics.nasiyaShare}%
+                <div className="text-xl font-extrabold text-error mt-1 tabular-nums">
+                  {formatSum((kpi?.total_expenses ?? 0) + (kpi?.platform_fee ?? 0))}
                 </div>
-                <div className="text-[11px] text-outline mt-0.5">Kassa nasiya cheklari</div>
+                <div className="text-[11px] text-outline mt-0.5 tabular-nums">
+                  Xarajat: {formatSum(kpi?.total_expenses ?? 0)} · Kom: {formatSum(kpi?.platform_fee ?? 0)}
+                </div>
               </div>
             </section>
 
-            {/* Hourly Velocity Bar Chart */}
-            <section className="rounded-2xl bg-surface-container-lowest dark:bg-slate-900 border border-surface-container dark:border-slate-800 p-5 space-y-4">
-              <div className="flex flex-wrap items-center justify-between gap-2">
-                <div>
-                  <h3 className="text-sm font-extrabold">Soatlik savdo dinamikasi (08:00 – 20:00)</h3>
-                  <p className="text-xs text-outline">
-                    Tanlangan soat: <strong>{selectedSlot.hour}:00</strong> ·{' '}
-                    <strong className="text-primary tabular-nums">
-                      {formatSum(Math.round(selectedSlot.amount * multiplier))} so‘m
-                    </strong>
-                    {selectedSlot.tag ? ` (${selectedSlot.tag})` : ''}
-                  </p>
-                </div>
-              </div>
-
-              <div className="flex items-end gap-1.5 sm:gap-2.5 h-44 pt-4">
-                {HOURLY_SLOTS.map((slot) => {
-                  const pct = Math.max(12, Math.round((slot.amount / maxHourly) * 100));
-                  const isActive = activeHour === slot.hour;
-                  return (
-                    <button
-                      key={slot.hour}
-                      type="button"
-                      onClick={() => setActiveHour(slot.hour)}
-                      className="flex-1 flex flex-col items-center gap-1.5 h-full justify-end cursor-pointer group"
-                    >
-                      <div className="w-full flex-1 flex items-end">
-                        <div
-                          className={`w-full rounded-t-lg transition-all ${
-                            isActive
-                              ? 'bg-primary'
-                              : slot.tag
-                              ? 'bg-primary/60 group-hover:bg-primary/80'
-                              : 'bg-surface-container-high dark:bg-slate-800 group-hover:bg-primary/40'
-                          }`}
-                          style={{ height: `${pct}%` }}
-                        />
-                      </div>
-                      <span
-                        className={`text-[10px] font-mono ${
-                          isActive ? 'font-extrabold text-primary' : 'text-outline'
-                        }`}
-                      >
-                        {slot.hour}
-                      </span>
-                    </button>
-                  );
-                })}
-              </div>
-            </section>
-
-            {/* Payment Channels Breakdown */}
+            {/* Revenue by Source Breakdown */}
             <section className="rounded-2xl bg-surface-container-lowest dark:bg-slate-900 border border-surface-container dark:border-slate-800 p-5 space-y-3">
-              <h3 className="text-sm font-extrabold">To‘lov kanallari ulushi</h3>
+              <h3 className="text-sm font-extrabold">Tushum manbalari taqsimoti</h3>
               <div className="w-full h-3 rounded-full bg-surface-container dark:bg-slate-800 flex overflow-hidden">
-                <div className="bg-primary h-full" style={{ width: '48%' }} />
-                <div className="bg-sky-500 h-full" style={{ width: '28%' }} />
-                <div className="bg-indigo-500 h-full" style={{ width: '15%' }} />
-                <div className="bg-amber-400 h-full" style={{ width: `${metrics.nasiyaShare}%` }} />
+                <div className="bg-primary h-full" style={{ width: `${cashPct}%` }} />
+                <div className="bg-sky-500 h-full" style={{ width: `${cardPct}%` }} />
+                <div className="bg-amber-400 h-full" style={{ width: `${debtPct}%` }} />
+                <div className="bg-indigo-500 h-full" style={{ width: `${onlinePct}%` }} />
               </div>
-              <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5 text-xs pt-1">
-                <div className="flex items-center gap-2">
-                  <span className="w-2.5 h-2.5 rounded-full bg-primary shrink-0" />
-                  <span>Naqd: <strong>48%</strong></span>
+              <div className="grid grid-cols-2 sm:grid-cols-5 gap-2.5 text-xs pt-1">
+                <div className="p-2.5 rounded-xl bg-surface-container-low dark:bg-slate-800">
+                  <span className="text-outline block">Kassa Naqd</span>
+                  <strong className="tabular-nums">{formatSum(cashVal)} so‘m</strong>
                 </div>
-                <div className="flex items-center gap-2">
-                  <span className="w-2.5 h-2.5 rounded-full bg-sky-500 shrink-0" />
-                  <span>Humo/Uzcard: <strong>28%</strong></span>
+                <div className="p-2.5 rounded-xl bg-surface-container-low dark:bg-slate-800">
+                  <span className="text-outline block">Kassa Karta</span>
+                  <strong className="tabular-nums">{formatSum(cardVal)} so‘m</strong>
                 </div>
-                <div className="flex items-center gap-2">
-                  <span className="w-2.5 h-2.5 rounded-full bg-indigo-500 shrink-0" />
-                  <span>Click/Payme: <strong>15%</strong></span>
+                <div className="p-2.5 rounded-xl bg-surface-container-low dark:bg-slate-800">
+                  <span className="text-outline block">Nasiya</span>
+                  <strong className="tabular-nums text-amber-600">{formatSum(debtVal)} so‘m</strong>
                 </div>
-                <div className="flex items-center gap-2">
-                  <span className="w-2.5 h-2.5 rounded-full bg-amber-400 shrink-0" />
-                  <span>Nasiya: <strong>{metrics.nasiyaShare}%</strong></span>
+                <div className="p-2.5 rounded-xl bg-surface-container-low dark:bg-slate-800">
+                  <span className="text-outline block">Onlayn buyurtma</span>
+                  <strong className="tabular-nums text-indigo-600">{formatSum(onlineVal)} so‘m</strong>
+                </div>
+                <div className="p-2.5 rounded-xl bg-surface-container-low dark:bg-slate-800">
+                  <span className="text-outline block">Taqsimlanmagan</span>
+                  <strong className="tabular-nums">{formatSum(unallocatedVal)} so‘m</strong>
                 </div>
               </div>
+            </section>
+
+            {/* Hourly Peak Hours Chart */}
+            <section className="rounded-2xl bg-surface-container-lowest dark:bg-slate-900 border border-surface-container dark:border-slate-800 p-5 space-y-4">
+              <div>
+                <h3 className="text-sm font-extrabold">Soatlik savdo dinamikasi</h3>
+                {selectedSlot ? (
+                  <p className="text-xs text-outline">
+                    Tanlangan soat: <strong>{selectedSlot.hour}</strong> ·{' '}
+                    <strong className="text-primary tabular-nums">
+                      {formatSum(selectedSlot.revenue)} so‘m
+                    </strong>{' '}
+                    ({selectedSlot.orders_count} ta chek)
+                  </p>
+                ) : (
+                  <p className="text-xs text-outline">Tanlangan davrda soatlik ma’lumot mavjud emas</p>
+                )}
+              </div>
+
+              {hourlySlots.length > 0 && (
+                <div className="flex items-end gap-1.5 sm:gap-2.5 h-44 pt-4">
+                  {hourlySlots.map((slot) => {
+                    const pct = Math.max(10, Math.round((slot.revenue / maxHourly) * 100));
+                    const isActive = selectedSlot?.hour === slot.hour;
+                    return (
+                      <button
+                        key={slot.hour}
+                        type="button"
+                        onClick={() => setActiveHour(slot.hour)}
+                        className="flex-1 flex flex-col items-center gap-1.5 h-full justify-end cursor-pointer group"
+                      >
+                        <div className="w-full flex-1 flex items-end">
+                          <div
+                            className={`w-full rounded-t-lg transition-all ${
+                              isActive
+                                ? 'bg-primary'
+                                : 'bg-surface-container-high dark:bg-slate-800 group-hover:bg-primary/50'
+                            }`}
+                            style={{ height: `${pct}%` }}
+                          />
+                        </div>
+                        <span
+                          className={`text-[10px] font-mono ${
+                            isActive ? 'font-extrabold text-primary' : 'text-outline'
+                          }`}
+                        >
+                          {slot.hour.slice(0, 2)}
+                        </span>
+                      </button>
+                    );
+                  })}
+                </div>
+              )}
             </section>
 
             <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
               {/* Top Selling Products */}
               <section className="rounded-2xl bg-surface-container-lowest dark:bg-slate-900 border border-surface-container dark:border-slate-800 p-4 space-y-3">
                 <h3 className="text-sm font-extrabold">Eng ko‘p sotilgan mahsulotlar</h3>
-                <div className="space-y-2.5">
-                  {topProducts.map((p, idx) => (
-                    <div
-                      key={p.id}
-                      className="flex items-center justify-between gap-3 p-2.5 rounded-xl bg-surface-container-low dark:bg-slate-800/80"
-                    >
-                      <div className="flex items-center gap-3 min-w-0">
-                        <span className="w-6 text-center text-xs font-extrabold text-outline">
-                          #{idx + 1}
-                        </span>
-                        <SafeImage
-                          src={p.images[0]}
-                          alt={p.name.uz}
-                          className="w-10 h-10 rounded-xl object-cover shrink-0"
-                          fallbackIcon="lunch_dining"
-                        />
-                        <div className="min-w-0">
-                          <div className="text-xs font-bold truncate">{p.name.uz}</div>
-                          <div className="text-[11px] text-outline tabular-nums">
-                            {Math.round(p.soldCount * (multiplier === 1 ? 0.25 : multiplier * 0.15))} ta sotildi
+                {topProducts.length === 0 ? (
+                  <p className="text-xs text-outline py-4 text-center">
+                    Tanlangan davrda mahsulot savdolari topilmadi
+                  </p>
+                ) : (
+                  <div className="space-y-2.5">
+                    {topProducts.map((p, idx) => (
+                      <div
+                        key={p.product_id}
+                        className="flex items-center justify-between gap-3 p-2.5 rounded-xl bg-surface-container-low dark:bg-slate-800/80"
+                      >
+                        <div className="flex items-center gap-3 min-w-0">
+                          <span className="w-6 text-center text-xs font-extrabold text-outline">
+                            #{idx + 1}
+                          </span>
+                          <div className="min-w-0">
+                            <div className="text-xs font-bold truncate">
+                              {p.name || `Mahsulot #${p.product_id}`}
+                            </div>
+                            <div className="text-[11px] text-outline tabular-nums">
+                              {p.sold_quantity} dona sotildi
+                            </div>
                           </div>
                         </div>
+                        <div className="text-right shrink-0">
+                          <div className="text-xs font-extrabold text-primary tabular-nums">
+                            {formatSum(p.total_revenue)} so‘m
+                          </div>
+                          {p.profit !== null && p.profit !== undefined && (
+                            <div className="text-[10px] text-emerald-600 tabular-nums">
+                              Foyda: {formatSum(p.profit)}
+                            </div>
+                          )}
+                        </div>
                       </div>
-                      <span className="text-xs font-extrabold text-primary tabular-nums shrink-0">
-                        {formatSum(p.price)} so‘m
-                      </span>
-                    </div>
-                  ))}
-                </div>
+                    ))}
+                  </div>
+                )}
               </section>
 
-              {/* Cashier Leaderboard */}
+              {/* Daily Chart Breakdown */}
               <section className="rounded-2xl bg-surface-container-lowest dark:bg-slate-900 border border-surface-container dark:border-slate-800 p-4 space-y-3">
-                <h3 className="text-sm font-extrabold">Kassirlar samaradorligi</h3>
-                <div className="space-y-2.5">
-                  {cashiers.map((c, idx) => (
-                    <div
-                      key={c.id}
-                      className="flex items-center justify-between gap-3 p-3 rounded-xl bg-surface-container-low dark:bg-slate-800/80"
-                    >
-                      <div className="flex items-center gap-3 min-w-0">
-                        <div className="w-9 h-9 rounded-full bg-primary/10 text-primary font-extrabold text-xs flex items-center justify-center shrink-0">
-                          {idx + 1}
+                <h3 className="text-sm font-extrabold">Kunlik tushum va xarajatlar</h3>
+                {dailyChart.length === 0 ? (
+                  <p className="text-xs text-outline py-4 text-center">
+                    Kunlik kesim ma’lumotlari mavjud emas
+                  </p>
+                ) : (
+                  <div className="space-y-2 max-h-72 overflow-y-auto pr-1">
+                    {dailyChart.map((d) => (
+                      <div
+                        key={d.date}
+                        className="p-2.5 rounded-xl bg-surface-container-low dark:bg-slate-800/80 flex items-center justify-between gap-2 text-xs"
+                      >
+                        <div>
+                          <div className="font-bold">{formatDateShort(d.date)}</div>
+                          <div className="text-[11px] text-outline tabular-nums">
+                            POS: {formatSum(d.pos_revenue)} · Onlayn: {formatSum(d.online_revenue)}
+                          </div>
                         </div>
-                        <div className="min-w-0">
-                          <div className="text-xs font-bold truncate">{c.name}</div>
-                          <div className="text-[11px] text-outline">
-                            {c.role} · {c.receipts} chek
+                        <div className="text-right tabular-nums">
+                          <div className="font-extrabold text-primary">
+                            {formatSum(d.pos_revenue + d.online_revenue)} so‘m
+                          </div>
+                          <div className="text-[10px] text-error">
+                            Xarajat: -{formatSum(d.expenses)}
                           </div>
                         </div>
                       </div>
-                      <span className="text-xs font-extrabold text-on-surface dark:text-white tabular-nums shrink-0">
-                        {formatSum(c.turnover)} so‘m
-                      </span>
-                    </div>
-                  ))}
-                </div>
+                    ))}
+                  </div>
+                )}
               </section>
             </div>
           </>

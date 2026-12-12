@@ -3,6 +3,7 @@ import { AppShell } from '../components/AppShell';
 import { SafeImage } from '../components/SafeImage';
 import { useApp } from '../context/AppContext';
 import { formatSum } from '../data/seedData';
+import { isProductLowStock, isProductOutOfStock } from '../utils/productAnalyticsHelpers';
 
 type StoreFilterMode = 'all' | 'revenue' | 'rating' | 'orders';
 
@@ -35,7 +36,7 @@ export const StoresScreen: React.FC = () => {
   }, [stores, searchQuery, filterMode, onlyOpen]);
 
   return (
-    <AppShell mode="tab" title="Stores Tab" activeTab="stores">
+    <AppShell mode="tab" title="Mening do‘konlarim" activeTab="stores">
       <div className="flex flex-col gap-4 pb-6">
         {/* Top Banner & Aggregate Status */}
         <div className="bg-surface-container-lowest dark:bg-slate-900 rounded-xl p-4 shadow-sm flex items-center justify-between border border-surface-container/60 dark:border-slate-800">
@@ -118,7 +119,10 @@ export const StoresScreen: React.FC = () => {
           <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-4">
             {filteredStores.map((store) => {
               const storeProducts = products.filter((p) => p.storeId === store.id);
-              const lowCount = storeProducts.filter((p) => p.stock <= p.threshold).length;
+              const trackedLowCount = storeProducts.filter(
+                (p) => isProductLowStock(p) || (p.isStockTracked && isProductOutOfStock(p))
+              ).length;
+              const lowCount = Math.max(store.lowStockCount ?? 0, trackedLowCount);
               const activeCount = storeProducts.filter((p) => p.isActive).length;
 
               return (
@@ -218,7 +222,7 @@ export const StoresScreen: React.FC = () => {
                         Faol tovarlar
                       </span>
                       <span className="text-xs text-on-surface dark:text-white font-semibold tabular-nums">
-                        {activeCount > 0 ? activeCount : 64} ta
+                        {activeCount > 0 ? activeCount : store.activeProductsCount ?? 0} ta
                       </span>
                       {lowCount > 0 && (
                         <span className="text-[10px] leading-tight text-error flex items-center gap-0.5 truncate mt-0.5">

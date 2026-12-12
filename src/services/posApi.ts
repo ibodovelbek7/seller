@@ -1,4 +1,4 @@
-import { apiEnvelope, generateIdempotencyKey } from './apiClient';
+import { ApiClientError, apiEnvelope, generateIdempotencyKey } from './apiClient';
 
 export interface PosSyncProductDto {
   id: number;
@@ -335,8 +335,15 @@ export const posApi = {
     );
   },
 
-  getCurrentShift(storeId: number | string): Promise<PosShiftDto | null> {
-    return apiEnvelope<PosShiftDto | null>(`/api/v1/stores/${storeId}/pos/shifts/current`);
+  async getCurrentShift(storeId: number | string): Promise<PosShiftDto | null> {
+    try {
+      return await apiEnvelope<PosShiftDto | null>(`/api/v1/stores/${storeId}/pos/shifts/current`);
+    } catch (err) {
+      if (err instanceof ApiClientError && err.status === 404) {
+        return null;
+      }
+      throw err;
+    }
   },
 
   openShift(storeId: number | string, openingCash: number): Promise<PosShiftDto> {
@@ -385,7 +392,7 @@ export const posApi = {
     storeId: number | string,
     params?: {
       search?: string;
-      payment_method?: 'all' | 'cash' | 'card' | 'debt' | 'mixed';
+      payment_method?: 'all' | 'cash' | 'card' | 'debt' | 'mixed' | 'mix' | 'online';
       status?: 'all' | 'completed' | 'refunded' | 'partially_refunded';
       cashier_id?: number | 'all';
       from?: string;

@@ -1,0 +1,204 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {
+  buildCloseShiftPayload,
+  buildCreateDebtorPayload,
+  buildCreateDebtPayload,
+  buildDebtPaymentPayload,
+  buildPosCheckoutPayload,
+  buildRefundPayload,
+  buildUpdateDebtorPayload,
+  buildUpdateDebtPayload,
+  mapDebtPaymentMethodLabelUz,
+  mapPosPaymentMethodLabelUz,
+} from './posDebtsHelpers';
+
+test('buildPosCheckoutPayload enforces cash change math and schema keys', () => {
+  const payload = buildPosCheckoutPayload({
+    offlineId: 'off-123',
+    shiftId: 4,
+    items: [
+      { productId: 10, quantity: 2, unitPrice: 5000 },
+      { productId: '12', quantity: 1, unitPrice: 20000, discountAmount: 2000 },
+    ],
+    discountTotal: 2000,
+    mode: 'cash',
+    cashReceived: 30000,
+    soldAt: '2026-12-10T10:00:00Z',
+  });
+
+  assert.equal(payload.subtotal, 30000);
+  assert.equal(payload.discount_total, 2000);
+  assert.equal(payload.total_amount, 28000);
+  assert.equal(payload.paid_amount, 30000);
+  assert.equal(payload.change_amount, 2000);
+  assert.equal(payload.cash_amount, 28000);
+  assert.equal(payload.card_amount, 0);
+  assert.equal(payload.debtor_id, null);
+  assert.equal(payload.payment_method, 'cash');
+  assert.equal(payload.items[0].discount_amount, 0);
+});
+
+test('buildPosCheckoutPayload supports mix split (cash+card without debtor OR partial paid with debtor)', () => {
+  const fullMix = buildPosCheckoutPayload({
+    offlineId: 'off-mix-1',
+    shiftId: 7,
+    items: [{ productId: 10, quantity: 2, unitPrice: 50000 }],
+    mode: 'mix',
+    cashAmount: 40000,
+    cardAmount: 60000,
+  });
+  assert.equal(fullMix.payment_method, 'mix');
+  assert.equal(fullMix.paid_amount, 100000);
+  assert.equal(fullMix.change_amount, 0);
+  assert.equal(fullMix.debtor_id, null);
+
+  const partialMix = buildPosCheckoutPayload({
+    offlineId: 'off-mix-2',
+    shiftId: 7,
+    items: [{ productId: 10, quantity: 1, unitPrice: 100000 }],
+    mode: 'mix',
+    cashAmount: 30000,
+    cardAmount: 0,
+    debtorId: 5,
+  });
+  assert.equal(partialMix.payment_method, 'mix');
+  assert.equal(partialMix.paid_amount, 30000);
+  assert.equal(partialMix.cash_amount, 30000);
+  assert.equal(partialMix.card_amount, 0);
+  assert.equal(partialMix.debtor_id, 5);
+
+  assert.throws(
+    () =>
+      buildPosCheckoutPayload({
+        offlineId: 'off-mix-invalid',
+        shiftId: 7,
+        items: [{ productId: 10, quantity: 1, unitPrice: 100000 }],
+        mode: 'mix',
+        cashAmount: 30000,
+        cardAmount: 0,
+        debtorId: null,
+      }),
+    /qarzdor/i
+  );
+});
+
+test('buildPosCheckoutPayload requires debtor_id for debt sales and sets paid_amount=0', () => {
+  assert.throws(
+    () =>
+      buildPosCheckoutPayload({
+        offlineId: 'off-debt-err',
+        shiftId: 1,
+        items: [{ productId: 5, quantity: 1, unitPrice: 15000 }],
+        mode: 'debt',
+      }),
+    /qarzdor/i
+  );
+
+  const payload = buildPosCheckoutPayload({
+    offlineId: 'off-debt-ok',
+    shiftId: 1,
+    items: [{ productId: 5, quantity: 1, unitPrice: 15000 }],
+    mode: 'debt',
+    debtorId: 9,
+  });
+  assert.equal(payload.payment_method, 'debt');
+  assert.equal(payload.paid_amount, 0);
+  assert.equal(payload.cash_amount, 0);
+  assert.equal(payload.card_amount, 0);
+  assert.equal(payload.debtor_id, 9);
+});
+
+test('buildCreateDebtorPayload sends ONLY extra="forbid" allowed keys (full_name, phone, note, credit_limit)', () => {
+  const body = buildCreateDebtorPayload({
+    fullName: 'Ali Valiyev',
+    phone: '+998901234567',
+    note: 'Doimiy mijoz',
+    address: 'Yunusobod 7',
+    creditLimit: 500000,
+  });
+
+  assert.deepEqual(Object.keys(body).sort(), ['credit_limit', 'full_name', 'note', 'phone']);
+  assert.equal(body.full_name, 'Ali Valiyev');
+  assert.equal(body.phone, '+998901234567');
+  assert.equal(body.note, 'Doimiy mijoz · Manzil: Yunusobod 7');
+  assert.equal(body.credit_limit, 500000);
+});
+
+test('buildCreateDebtPayload & buildUpdateDebtPayload follow exact backend debt keys', () => {
+  const createBody = buildCreateDebtPayload({
+    debtorId: 5,
+    amount: 250000,
+    dueDate: '2026-12-25',
+    note: 'Non va choy',
+    sendSmsNotification: true,
+  });
+  assert.deepEqual(createBody, {
+    debtor_id: 5,
+    amount: 250000,
+    due_date: '2026-12-25',
+    note: 'Non va choy',
+    source: 'manual',
+    order_id: null,
+    send_sms_notification: true,
+  });
+
+  assert.throws(() => buildUpdateDebtPayload({}), /Kamida bitta/);
+  const patchBody = buildUpdateDebtPayload({ dueDate: '2026-12-30' });
+  assert.deepEqual(patchBody, { due_date: '2026-12-30' });
+});
+
+test('buildUpdateDebtorPayload & buildDebtPaymentPayload build strict bodies', () => {
+  const upd = buildUpdateDebtorPayload({ creditLimit: null, note: 'VIP' });
+  assert.deepEqual(upd, { note: 'VIP', credit_limit: null });
+
+  const pay = buildDebtPaymentPayload({
+    debtId: 77,
+    amount: 100000,
+    paymentMethod: 'payme',
+    note: 'Oylikdan',
+    sendSmsReceipt: false,
+  });
+  assert.deepEqual(pay, {
+    debt_id: 77,
+    amount: 100000,
+    payment_method: 'payme',
+    note: 'Oylikdan',
+    send_sms_receipt: false,
+  });
+});
+
+test('buildRefundPayload validates remaining quantities and prefers sale_item_id', () => {
+  const ok = buildRefundPayload({
+    reason: 'Brak',
+    refundMethod: 'cash',
+    lines: [
+      { saleItemId: 900, productId: 10, maxRefundableQty: 3, requestedQty: 2 },
+      { saleItemId: 901, productId: 11, maxRefundableQty: 2, requestedQty: 0 },
+    ],
+  });
+  assert.deepEqual(ok, {
+    reason: 'Brak',
+    refund_method: 'cash',
+    items: [{ sale_item_id: 900, quantity: 2 }],
+  });
+
+  assert.throws(
+    () =>
+      buildRefundPayload({
+        reason: 'Brak',
+        refundMethod: 'card',
+        lines: [{ saleItemId: 900, productId: 10, maxRefundableQty: 1, requestedQty: 2 }],
+      }),
+    /oshib ketdi/
+  );
+});
+
+test('buildCloseShiftPayload uses actual_cash (never counted_cash) and maps labels', () => {
+  assert.deepEqual(buildCloseShiftPayload({ actualCash: 1000000, note: ' Hammasi joyida ' }), {
+    actual_cash: 1000000,
+    note: 'Hammasi joyida',
+  });
+  assert.equal(mapPosPaymentMethodLabelUz('mix'), 'Aralash');
+  assert.equal(mapDebtPaymentMethodLabelUz('bank_transfer'), 'Bank o‘tkazma');
+});

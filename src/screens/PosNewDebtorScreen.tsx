@@ -15,8 +15,8 @@ export const PosNewDebtorScreen: React.FC = () => {
 
   const [fullName, setFullName] = useState(posCheckoutDraft.newDebtor?.fullName || '');
   const [phone, setPhone] = useState(posCheckoutDraft.newDebtor?.phone || '+998 ');
-  const [secondaryPhone, setSecondaryPhone] = useState(
-    posCheckoutDraft.newDebtor?.secondaryPhone || ''
+  const [creditLimitStr, setCreditLimitStr] = useState(
+    posCheckoutDraft.newDebtor?.creditLimit ? String(posCheckoutDraft.newDebtor.creditLimit) : ''
   );
   const [address, setAddress] = useState(posCheckoutDraft.newDebtor?.address || '');
   const [note, setNote] = useState(posCheckoutDraft.newDebtor?.note || '');
@@ -24,26 +24,32 @@ export const PosNewDebtorScreen: React.FC = () => {
   const subtotal = posCart.reduce((acc, item) => acc + item.qty * item.unitPrice, 0);
   const effectiveDiscount = Math.min(subtotal, Math.max(0, posDiscount));
   const finalTotal = Math.max(0, subtotal - effectiveDiscount);
-  const newDebt = Math.max(0, finalTotal - Math.min(finalTotal, posCheckoutDraft.initialPaid));
+
+  const isMixFlow = posCheckoutDraft.paymentChannel === 'mix';
+  const paidAlready = isMixFlow
+    ? (posCheckoutDraft.mixCashAmount || 0) + (posCheckoutDraft.mixCardAmount || 0)
+    : posCheckoutDraft.initialPaid;
+  const newDebt = Math.max(0, finalTotal - Math.min(finalTotal, paidAlready));
 
   const handleSave = (e: React.FormEvent) => {
     e.preventDefault();
-    if (fullName.trim().length < 3 || phone.replace(/\D/g, '').length < 9) {
+    if (fullName.trim().length < 2 || phone.replace(/\D/g, '').length < 9) {
       showToast('Ism-familiya va telefon raqamni to‘liq kiriting', 'warning');
       return;
     }
+    const parsedLimit = Number(creditLimitStr.replace(/\D/g, '') || 0);
     updatePosCheckoutDraft({
-      paymentChannel: 'nasiya',
+      paymentChannel: isMixFlow ? 'mix' : 'nasiya',
       debtorId: null,
       newDebtor: {
         fullName: fullName.trim(),
         phone: phone.trim(),
-        secondaryPhone: secondaryPhone.trim() || undefined,
+        creditLimit: parsedLimit > 0 ? parsedLimit : null,
         address: address.trim() || undefined,
         note: note.trim() || undefined,
       },
     });
-    navigate('pos-nasiya-confirm');
+    navigate(isMixFlow ? 'pos-checkout' : 'pos-nasiya-confirm');
   };
 
   return (
@@ -81,34 +87,35 @@ export const PosNewDebtorScreen: React.FC = () => {
 
           <div className="space-y-1.5">
             <label className="text-xs font-bold text-on-surface dark:text-white">
-              Asosiy telefon raqami *
+              Telefon raqami *
             </label>
             <input
               type="tel"
               required
               value={phone}
               onChange={(e) => setPhone(e.target.value)}
-              placeholder="+998 90 123 45 67"
+              placeholder="+998901234567"
               className="w-full h-11 px-3.5 rounded-xl bg-surface-container-low dark:bg-slate-800 text-sm tabular-nums focus:outline-none focus:ring-2 focus:ring-primary"
             />
           </div>
 
           <div className="space-y-1.5">
             <label className="text-xs font-bold text-on-surface dark:text-white">
-              Qo‘shimcha telefon (ixtiyoriy)
+              Kredit limiti (ixtiyoriy, so‘m)
             </label>
             <input
-              type="tel"
-              value={secondaryPhone}
-              onChange={(e) => setSecondaryPhone(e.target.value)}
-              placeholder="+998 91 ..."
+              type="text"
+              inputMode="numeric"
+              value={creditLimitStr}
+              onChange={(e) => setCreditLimitStr(e.target.value.replace(/\D/g, ''))}
+              placeholder="Masalan: 1500000"
               className="w-full h-11 px-3.5 rounded-xl bg-surface-container-low dark:bg-slate-800 text-sm tabular-nums focus:outline-none focus:ring-2 focus:ring-primary"
             />
           </div>
 
           <div className="space-y-1.5">
             <label className="text-xs font-bold text-on-surface dark:text-white">
-              Manzil (ixtiyoriy)
+              Manzil (ixtiyoriy, izohga saqlanadi)
             </label>
             <input
               type="text"
@@ -140,7 +147,11 @@ export const PosNewDebtorScreen: React.FC = () => {
               type="submit"
               className="w-full h-12 rounded-xl bg-primary hover:bg-primary-container text-on-primary text-sm font-bold flex items-center justify-center gap-2 shadow-sm cursor-pointer"
             >
-              <span>Saqlash va tasdiqlashga o‘tish</span>
+              <span>
+                {isMixFlow
+                  ? 'Saqlash va To‘lovga qaytish'
+                  : 'Saqlash va tasdiqlashga o‘tish'}
+              </span>
               <span className="material-symbols-outlined text-[19px]">arrow_forward</span>
             </button>
           </div>

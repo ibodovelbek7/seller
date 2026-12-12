@@ -1,0 +1,1660 @@
+# Seller — Worker (xodim) endpointlari: to‘liq request/response
+
+Manba: backend OpenAPI (`super_app_taxi`), hammasi `https://api.olibkel.app` ostida. Auth: `Authorization: Bearer <token>`; `Accept-Language: uz|ru|en`. `*`/«ha» — majburiy. Do‘kon facadesi (`/stores/{store_id}/...`) javoblari odatda `{ "success": true, "data": ... }` konvertida. Ruxsatlar (permission) foydalanuvchi roliga bog‘liq: `staff.*`, `payroll.view/configure/pay`.
+
+
+## A. Seller → xodimlar (store facade `/stores/{store_id}/...`, ilova ishlatadi)
+
+### GET `/api/v1/stores/{store_id}/staff`
+Listing
+
+**Parametrlar**
+
+| nom | joy | tur | majburiy | izoh |
+|---|---|---|---|---|
+| `store_id` | path | string | ha |   |
+| `status` | query | enum(all, active, invited, suspended) |  | all  |
+| `role_id` | query | integer | null |  |   |
+| `search` | query | string |  |   |
+| `page` | query | integer |  | 1  |
+| `limit` | query | integer |  | 20  |
+| `Accept-Language` | header | string |  | uz  |
+
+**Response 200**: sxema backendda e’lon qilinmagan; shakl kod (`seller_staff.py`, `staff_service.py`) asosida yozildi.
+Query: `status` all|active|invited|suspended (default all), `role_id`, `search` (≤200), `page`≥1, `limit` 1..100 (default 20). Ruxsat: `staff.view`. «Invited» qatorlarida `staff_id=null`, `invitation_id`, `invitation_status`, `invited_at` bo‘ladi.
+
+**Response 200 (namuna):**
+
+```json
+{
+  "success": true,
+  "data": {
+    "summary": {
+      "total_staff": 2,
+      "registered_count": 1,
+      "active_count": 1,
+      "pending_invitations": 1
+    },
+    "items": [
+      {
+        "staff_id": 7,
+        "user_id": 45,
+        "full_name": "Ali Valiyev",
+        "phone": "+998901234567",
+        "avatar_url": null,
+        "role": {
+          "id": 2,
+          "name": "Kassir"
+        },
+        "status": "active",
+        "salary_type": "fixed",
+        "monthly_salary": 3000000,
+        "payment_day": 5,
+        "joined_at": "2026-11-01T09:00:00+05:00",
+        "permissions": [
+          "orders.view",
+          "pos.sell"
+        ],
+        "notifications": {
+          "push": true,
+          "sms": false,
+          "telegram": false
+        },
+        "telegram_linked": false
+      },
+      {
+        "staff_id": null,
+        "invitation_id": 12,
+        "user_id": 46,
+        "full_name": "Vali",
+        "phone": "+998907777777",
+        "avatar_url": null,
+        "role": {
+          "id": 2,
+          "name": "Kassir"
+        },
+        "status": "invited",
+        "invitation_status": "pending_employee_acceptance",
+        "salary_type": null,
+        "monthly_salary": null,
+        "payment_day": null,
+        "joined_at": null,
+        "invited_at": "2026-12-10T10:00:00+05:00"
+      }
+    ],
+    "pagination": {
+      "page": 1,
+      "limit": 20,
+      "total": 2
+    }
+  }
+}
+```
+
+### GET `/api/v1/stores/{store_id}/staff/invitations`
+Invitations
+
+**Parametrlar**
+
+| nom | joy | tur | majburiy | izoh |
+|---|---|---|---|---|
+| `store_id` | path | string | ha |   |
+| `Accept-Language` | header | string |  | uz  |
+
+**Response 200**: sxema backendda e’lon qilinmagan; shakl kod (`seller_staff.py`, `staff_service.py`) asosida yozildi.
+Ruxsat: `staff.view`. Eng yangisi birinchi.
+
+**Response 200 (namuna):**
+
+```json
+{
+  "success": true,
+  "data": {
+    "items": [
+      {
+        "invitation_id": 12,
+        "store_id": 3,
+        "user_id": 45,
+        "phone": "+998901234567",
+        "full_name": "Ali Valiyev",
+        "role_id": 2,
+        "note": null,
+        "status": "pending_employee_acceptance",
+        "expires_at": "2026-12-17T10:00:00+05:00",
+        "created_at": "2026-12-10T10:00:00+05:00"
+      }
+    ]
+  }
+}
+```
+
+### POST `/api/v1/stores/{store_id}/staff/invitations`
+Invite
+
+**Parametrlar**
+
+| nom | joy | tur | majburiy | izoh |
+|---|---|---|---|---|
+| `store_id` | path | string | ha |   |
+| `Accept-Language` | header | string |  | uz  |
+
+**Request body** (`application/json`, Invite)
+
+| maydon | tur | majburiy | izoh |
+|---|---|---|---|
+| `phone` | string | ha | pattern=^\+998[0-9]{9}$ Phone |
+| `full_name` | string | ha | minLength=1; maxLength=150 Full Name |
+| `role_id` | integer | ha | maximum=2147483647.0 Role Id |
+| `note` | string | null |  |  Note |
+
+```json
+{
+  "phone": "string",
+  "full_name": "string",
+  "role_id": 0,
+  "note": "string"
+}
+```
+
+**Response 201**: sxema backendda e’lon qilinmagan; shakl kod (`seller_staff.py`, `staff_service.py`) asosida yozildi.
+201. Telefon bo‘yicha faol foydalanuvchi topilishi kerak. Xatolar: `STAFF_USER_NOT_FOUND`(404), `CANNOT_INVITE_OWNER`, `STAFF_ALREADY_EXISTS`, `STAFF_ALREADY_INVITED`, `INSUFFICIENT_PERMISSIONS`. Taklif 7 kun amal qiladi.
+
+**Response 200 (namuna):**
+
+```json
+{
+  "success": true,
+  "data": {
+    "invitation_id": 12,
+    "store_id": 3,
+    "user_id": 45,
+    "phone": "+998901234567",
+    "full_name": "Ali Valiyev",
+    "role_id": 2,
+    "note": null,
+    "status": "pending_employee_acceptance",
+    "expires_at": "2026-12-17T10:00:00+05:00",
+    "created_at": "2026-12-10T10:00:00+05:00"
+  }
+}
+```
+
+### POST `/api/v1/stores/{store_id}/staff/invitations/{invitation_id}/approve`
+Approve
+
+**Parametrlar**
+
+| nom | joy | tur | majburiy | izoh |
+|---|---|---|---|---|
+| `invitation_id` | path | integer | ha |   |
+| `store_id` | path | string | ha |   |
+| `Accept-Language` | header | string |  | uz  |
+
+**Request body** (`application/json`, Approve)
+
+| maydon | tur | majburiy | izoh |
+|---|---|---|---|
+| `approved` | boolean | ha |  Approved |
+
+```json
+{
+  "approved": true
+}
+```
+
+**Response 200**: sxema backendda e’lon qilinmagan; shakl kod (`seller_staff.py`, `staff_service.py`) asosida yozildi.
+Faqat do‘kon egasi. Xodim avval qabul qilgan (`pending_owner_approval`) bo‘lishi kerak.
+
+**Response 200 (namuna):**
+
+```json
+{
+  "success": true,
+  "data": {
+    "invitation_id": 12,
+    "store_id": 3,
+    "user_id": 45,
+    "phone": "+998901234567",
+    "full_name": "Ali Valiyev",
+    "role_id": 2,
+    "note": null,
+    "status": "approved",
+    "expires_at": "2026-12-17T10:00:00+05:00",
+    "created_at": "2026-12-10T10:00:00+05:00",
+    "staff_id": 7
+  }
+}
+```
+
+### DELETE `/api/v1/stores/{store_id}/staff/invitations/{invitation_id}`
+Cancel
+
+**Parametrlar**
+
+| nom | joy | tur | majburiy | izoh |
+|---|---|---|---|---|
+| `invitation_id` | path | integer | ha |   |
+| `store_id` | path | string | ha |   |
+| `Accept-Language` | header | string |  | uz  |
+
+**Response 200**: sxema backendda e’lon qilinmagan; shakl kod (`seller_staff.py`, `staff_service.py`) asosida yozildi.
+Faqat kutilayotgan taklifni bekor qiladi, aks holda `INVITATION_INVALID_STATE`.
+
+**Response 200 (namuna):**
+
+```json
+{
+  "success": true,
+  "data": {
+    "invitation_id": 12,
+    "status": "cancelled"
+  }
+}
+```
+
+### GET `/api/v1/stores/{store_id}/roles`
+Roles
+
+**Parametrlar**
+
+| nom | joy | tur | majburiy | izoh |
+|---|---|---|---|---|
+| `store_id` | path | string | ha |   |
+| `Accept-Language` | header | string |  | uz  |
+
+**Response 200**: sxema backendda e’lon qilinmagan; shakl kod (`seller_staff.py`, `staff_service.py`) asosida yozildi.
+Ruxsat: `staff.view`.
+
+**Response 200 (namuna):**
+
+```json
+{
+  "success": true,
+  "data": {
+    "roles": [
+      {
+        "id": 1,
+        "name": "Kassir",
+        "is_system": true,
+        "permissions": [
+          "orders.view"
+        ],
+        "staff_count": 2
+      }
+    ],
+    "all_permissions": [
+      {
+        "group": "orders",
+        "keys": [
+          "orders.view",
+          "orders.update"
+        ]
+      }
+    ]
+  }
+}
+```
+
+### POST `/api/v1/stores/{store_id}/roles`
+Role Create
+
+**Parametrlar**
+
+| nom | joy | tur | majburiy | izoh |
+|---|---|---|---|---|
+| `store_id` | path | string | ha |   |
+| `Accept-Language` | header | string |  | uz  |
+
+**Request body** (`application/json`, RoleInput)
+
+| maydon | tur | majburiy | izoh |
+|---|---|---|---|
+| `name` | string | ha | minLength=1; maxLength=100 Name |
+| `permissions` | array<string> | ha |  Permissions |
+
+```json
+{
+  "name": "string",
+  "permissions": [
+    "string"
+  ]
+}
+```
+
+**Response 201**: sxema backendda e’lon qilinmagan; shakl kod (`seller_staff.py`, `staff_service.py`) asosida yozildi.
+201. Body: `name`, `permissions[]` (ma’lum bo‘lgan va o‘zingizda mavjud ruxsatlar). Xatolar: `UNKNOWN_PERMISSION`, `INSUFFICIENT_PERMISSIONS`, `ROLE_NAME_EXISTS`.
+
+**Response 200 (namuna):**
+
+```json
+{
+  "success": true,
+  "data": {
+    "id": 9,
+    "name": "Menejer",
+    "is_system": false,
+    "permissions": [
+      "orders.view"
+    ],
+    "staff_count": 0
+  }
+}
+```
+
+### PUT `/api/v1/stores/{store_id}/roles/{role_id}`
+Role Update
+
+**Parametrlar**
+
+| nom | joy | tur | majburiy | izoh |
+|---|---|---|---|---|
+| `role_id` | path | integer | ha |   |
+| `store_id` | path | string | ha |   |
+| `Accept-Language` | header | string |  | uz  |
+
+**Request body** (`application/json`, RoleInput)
+
+| maydon | tur | majburiy | izoh |
+|---|---|---|---|
+| `name` | string | ha | minLength=1; maxLength=100 Name |
+| `permissions` | array<string> | ha |  Permissions |
+
+```json
+{
+  "name": "string",
+  "permissions": [
+    "string"
+  ]
+}
+```
+
+**Response 200**: sxema backendda e’lon qilinmagan; shakl kod (`seller_staff.py`, `staff_service.py`) asosida yozildi.
+Tizim rolini o‘zgartirib bo‘lmaydi (`CANNOT_MODIFY_SYSTEM_ROLE`).
+
+**Response 200 (namuna):**
+
+```json
+{
+  "success": true,
+  "data": {
+    "id": 9,
+    "name": "Menejer",
+    "is_system": false,
+    "permissions": [
+      "orders.view"
+    ],
+    "staff_count": 0
+  }
+}
+```
+
+### DELETE `/api/v1/stores/{store_id}/roles/{role_id}`
+Role Delete
+
+**Parametrlar**
+
+| nom | joy | tur | majburiy | izoh |
+|---|---|---|---|---|
+| `role_id` | path | integer | ha |   |
+| `store_id` | path | string | ha |   |
+| `Accept-Language` | header | string |  | uz  |
+
+**Response 200**: sxema backendda e’lon qilinmagan; shakl kod (`seller_staff.py`, `staff_service.py`) asosida yozildi.
+Xodim yoki taklif biriktirilgan bo‘lsa `ROLE_IN_USE`.
+
+**Response 200 (namuna):**
+
+```json
+{
+  "success": true,
+  "data": {
+    "deleted": true
+  }
+}
+```
+
+### GET `/api/v1/stores/{store_id}/payroll`
+Payroll
+
+**Parametrlar**
+
+| nom | joy | tur | majburiy | izoh |
+|---|---|---|---|---|
+| `store_id` | path | string | ha |   |
+| `month` | query | string | ha |   |
+| `Accept-Language` | header | string |  | uz  |
+
+**Response 200**: sxema backendda e’lon qilinmagan; shakl kod (`seller_staff.py`, `staff_service.py`) asosida yozildi.
+Query: `month` (YYYY-MM, majburiy). Ruxsat: `payroll.view`.
+
+**Response 200 (namuna):**
+
+```json
+{
+  "success": true,
+  "data": {
+    "month": "2026-12",
+    "total_accrued": 3000000,
+    "total_paid": 1000000,
+    "total_remaining": 2000000,
+    "staff_payroll": [
+      {
+        "staff_id": 7,
+        "full_name": "Ali Valiyev",
+        "fixed_part": 3000000,
+        "bonus_part": 0,
+        "accrued_amount": 3000000,
+        "salary_configured": true,
+        "salary_config_id": 4,
+        "kpi": {
+          "pos_sales_amount": 0,
+          "online_orders_amount": 0,
+          "total_sales_month": 0,
+          "eligible_sales_amount": 0,
+          "orders_processed": 0,
+          "pos_sales_count": 0,
+          "unattributed_pos_count": 0,
+          "unattributed_online_orders_count": 0,
+          "attribution_complete": true,
+          "avg_check": 0
+        },
+        "paid_amount": 1000000,
+        "remaining_amount": 2000000,
+        "is_locked": true
+      }
+    ],
+    "currency": "UZS"
+  }
+}
+```
+
+### POST `/api/v1/stores/{store_id}/payroll/pay`
+Pay
+
+**Parametrlar**
+
+| nom | joy | tur | majburiy | izoh |
+|---|---|---|---|---|
+| `store_id` | path | string | ha |   |
+| `Idempotency-Key` | header | string | ha |   |
+| `Accept-Language` | header | string |  | uz  |
+
+**Request body** (`application/json`, PayrollPay)
+
+| maydon | tur | majburiy | izoh |
+|---|---|---|---|
+| `staff_id` | integer | ha | maximum=2147483647.0 Staff Id |
+| `amount` | number | string | ha |  Amount |
+| `payment_method` | enum(cash, card, bank_transfer) | ha |  Payment Method |
+| `period` | string | ha | pattern=^[0-9]{4}-(0[1-9]|1[0-2])$ Period |
+| `note` | string | null |  |  Note |
+
+```json
+{
+  "staff_id": 0,
+  "amount": 0.0,
+  "payment_method": "cash",
+  "period": "string",
+  "note": "string"
+}
+```
+
+**Response 201**: sxema backendda e’lon qilinmagan; shakl kod (`seller_staff.py`, `staff_service.py`) asosida yozildi.
+201. **Header `Idempotency-Key` (16..64 belgi) majburiy.** Body: `staff_id`, `period` (YYYY-MM), `amount`, `payment_method`, `note`. Xatolar: `SALARY_NOT_CONFIGURED`, `FUTURE_PAYROLL_PAYMENT`, `PAYROLL_PAYMENT_EXCEEDS_BALANCE`, `PAYROLL_ATTRIBUTION_INCOMPLETE`, `PAYROLL_IDEMPOTENCY_CONFLICT`. Xarajat (StoreExpense) avtomatik yaratiladi.
+
+**Response 200 (namuna):**
+
+```json
+{
+  "success": true,
+  "data": {
+    "payment_id": 15,
+    "remaining_balance": 1000000,
+    "paid_at": "2026-12-10T12:00:00+05:00",
+    "expense_id": 88
+  }
+}
+```
+
+### GET `/api/v1/stores/{store_id}/staff/{staff_id}`
+Detail
+
+**Parametrlar**
+
+| nom | joy | tur | majburiy | izoh |
+|---|---|---|---|---|
+| `staff_id` | path | integer | ha |   |
+| `store_id` | path | string | ha |   |
+| `Accept-Language` | header | string |  | uz  |
+
+**Response 200**: sxema backendda e’lon qilinmagan; shakl kod (`seller_staff.py`, `staff_service.py`) asosida yozildi.
+`kpi`/`salary_summary` faqat `payroll.view` ruxsati bo‘lsa to‘ladi, aks holda `null`.
+
+**Response 200 (namuna):**
+
+```json
+{
+  "success": true,
+  "data": {
+    "staff_id": 7,
+    "user_id": 45,
+    "full_name": "Ali Valiyev",
+    "phone": "+998901234567",
+    "avatar_url": null,
+    "role": {
+      "id": 2,
+      "name": "Kassir"
+    },
+    "status": "active",
+    "salary_type": "fixed",
+    "monthly_salary": 3000000,
+    "payment_day": 5,
+    "joined_at": "2026-11-01T09:00:00+05:00",
+    "permissions": [
+      "orders.view",
+      "pos.sell"
+    ],
+    "notifications": {
+      "push": true,
+      "sms": false,
+      "telegram": false
+    },
+    "telegram_linked": false,
+    "kpi": {
+      "pos_sales_amount": 0,
+      "online_orders_amount": 0,
+      "total_sales_month": 0,
+      "eligible_sales_amount": 0,
+      "orders_processed": 0,
+      "pos_sales_count": 0,
+      "unattributed_pos_count": 0,
+      "unattributed_online_orders_count": 0,
+      "attribution_complete": true,
+      "avg_check": 0
+    },
+    "salary_summary": {
+      "accrued_this_month": 3000000,
+      "paid_this_month": 1000000,
+      "remaining_balance": 2000000
+    }
+  }
+}
+```
+
+### PATCH `/api/v1/stores/{store_id}/staff/{staff_id}`
+Update
+
+**Parametrlar**
+
+| nom | joy | tur | majburiy | izoh |
+|---|---|---|---|---|
+| `staff_id` | path | integer | ha |   |
+| `store_id` | path | string | ha |   |
+| `Accept-Language` | header | string |  | uz  |
+
+**Request body** (`application/json`, StaffUpdate)
+
+| maydon | tur | majburiy | izoh |
+|---|---|---|---|
+| `role_id` | integer | null |  |  Role Id |
+| `status` | enum(active, suspended) | null |  |  Status |
+| `receive_bot_notification` | boolean | null |  |  Receive Bot Notification |
+| `receive_push_notification` | boolean | null |  |  Receive Push Notification |
+| `receive_sms` | boolean | null |  |  Receive Sms |
+
+```json
+{
+  "role_id": 0,
+  "status": "active",
+  "receive_bot_notification": true,
+  "receive_push_notification": true,
+  "receive_sms": true
+}
+```
+
+**Response 200**: sxema backendda e’lon qilinmagan; shakl kod (`seller_staff.py`, `staff_service.py`) asosida yozildi.
+Body maydonlari ixtiyoriy (`role_id`, `status` active|suspended, `receive_bot_notification`, `receive_push_notification`, `receive_sms`). O‘zini tahrirlash: `CANNOT_EDIT_SELF`.
+
+**Response 200 (namuna):**
+
+```json
+{
+  "success": true,
+  "data": {
+    "staff_id": 7,
+    "user_id": 45,
+    "full_name": "Ali Valiyev",
+    "phone": "+998901234567",
+    "avatar_url": null,
+    "role": {
+      "id": 2,
+      "name": "Kassir"
+    },
+    "status": "active",
+    "salary_type": "fixed",
+    "monthly_salary": 3000000,
+    "payment_day": 5,
+    "joined_at": "2026-11-01T09:00:00+05:00",
+    "permissions": [
+      "orders.view",
+      "pos.sell"
+    ],
+    "notifications": {
+      "push": true,
+      "sms": false,
+      "telegram": false
+    },
+    "telegram_linked": false
+  }
+}
+```
+
+### POST `/api/v1/stores/{store_id}/staff/{staff_id}/telegram-link`
+Telegram Link — Owner/manager gets a one-time bot link to forward to this staff member.
+
+**Parametrlar**
+
+| nom | joy | tur | majburiy | izoh |
+|---|---|---|---|---|
+| `staff_id` | path | integer | ha |   |
+| `store_id` | path | string | ha |   |
+| `Accept-Language` | header | string |  | uz  |
+
+**Response 200**: sxema backendda e’lon qilinmagan; shakl kod (`seller_staff.py`, `staff_service.py`) asosida yozildi.
+Bir martalik Telegram bot havolasi. O‘zi uchun emas (`CANNOT_EDIT_SELF`).
+
+**Response 200 (namuna):**
+
+```json
+{
+  "success": true,
+  "data": {
+    "staff_id": 7,
+    "full_name": "Ali Valiyev",
+    "link": "https://t.me/<bot>?start=<code>",
+    "code": "<code>",
+    "expires_at": "..."
+  }
+}
+```
+
+### GET `/api/v1/stores/{store_id}/staff/{staff_id}/salary-config`
+Config
+
+**Parametrlar**
+
+| nom | joy | tur | majburiy | izoh |
+|---|---|---|---|---|
+| `staff_id` | path | integer | ha |   |
+| `store_id` | path | string | ha |   |
+| `Accept-Language` | header | string |  | uz  |
+
+**Response 200**: sxema backendda e’lon qilinmagan; shakl kod (`seller_staff.py`, `staff_service.py`) asosida yozildi.
+Ruxsat: `payroll.view`. Sozlanmagan bo‘lsa `data: null`.
+
+**Response 200 (namuna):**
+
+```json
+{
+  "success": true,
+  "data": {
+    "salary_type": "fixed",
+    "fixed_amount": 3000000,
+    "sales_percent": 0,
+    "payment_day": 5,
+    "include_online_orders": false,
+    "effective_from": "2026-12-01"
+  }
+}
+```
+
+### PUT `/api/v1/stores/{store_id}/staff/{staff_id}/salary-config`
+Salary
+
+**Parametrlar**
+
+| nom | joy | tur | majburiy | izoh |
+|---|---|---|---|---|
+| `staff_id` | path | integer | ha |   |
+| `store_id` | path | string | ha |   |
+| `Accept-Language` | header | string |  | uz  |
+
+**Request body** (`application/json`, SalaryConfig)
+
+| maydon | tur | majburiy | izoh |
+|---|---|---|---|
+| `salary_type` | enum(fixed, percent, fixed_plus_percent) | ha |  Salary Type |
+| `fixed_amount` | number | string | ha |  Fixed Amount |
+| `sales_percent` | number | string | ha |  Sales Percent |
+| `payment_day` | integer | ha | minimum=1.0; maximum=31.0 Payment Day |
+| `include_online_orders` | boolean |  | default=False Include Online Orders |
+| `effective_from` | string(date) | null |  |  Effective From |
+
+```json
+{
+  "salary_type": "fixed",
+  "fixed_amount": 0.0,
+  "sales_percent": 0.0,
+  "payment_day": 0,
+  "include_online_orders": false,
+  "effective_from": "string"
+}
+```
+
+**Response 200**: sxema backendda e’lon qilinmagan; shakl kod (`seller_staff.py`, `staff_service.py`) asosida yozildi.
+Ruxsat: `payroll.configure`. Xatolar: `SALARY_RETROACTIVE_CHANGE`(422), `PAYROLL_PERIOD_LOCKED`(409, shu oy yoki keyingi oyda to‘lov davri boshlangan).
+
+**Response 200 (namuna):**
+
+```json
+{
+  "success": true,
+  "data": {
+    "updated": true,
+    "effective_from": "2026-12-01"
+  }
+}
+```
+
+### GET `/api/v1/stores/{store_id}/staff/{staff_id}/activity-logs`
+Logs
+
+**Parametrlar**
+
+| nom | joy | tur | majburiy | izoh |
+|---|---|---|---|---|
+| `staff_id` | path | integer | ha |   |
+| `store_id` | path | string | ha |   |
+| `action_type` | query | enum(all, pos, warehouse, order, settings) |  | all  |
+| `from_date` | query | string(date) | null |  |   |
+| `to_date` | query | string(date) | null |  |   |
+| `page` | query | integer |  | 1  |
+| `limit` | query | integer |  | 20  |
+| `Accept-Language` | header | string |  | uz  |
+
+**Response 200**: sxema backendda e’lon qilinmagan; shakl kod (`seller_staff.py`, `staff_service.py`) asosida yozildi.
+Query: `action_type` all|pos|warehouse|order|settings, `from_date`, `to_date`, `page`, `limit`. Xato: `INVALID_LOG_PERIOD`.
+
+**Response 200 (namuna):**
+
+```json
+{
+  "success": true,
+  "data": {
+    "items": [
+      {
+        "log_id": 501,
+        "action": "pos.sale",
+        "title": "Sotuv #123",
+        "amount": 150000,
+        "ip_address": "1.2.3.4",
+        "created_at": "2026-12-10T11:00:00+05:00"
+      }
+    ],
+    "pagination": {
+      "page": 1,
+      "limit": 20,
+      "total": 1
+    }
+  }
+}
+```
+
+
+## B. Xodimning o‘z kabineti (`/staff/invitations`)
+
+### GET `/api/v1/staff/invitations`
+Mine
+
+**Response 200**: sxema backendda e’lon qilinmagan; shakl kod (`seller_staff.py`, `staff_service.py`) asosida yozildi.
+Xodim o‘ziga kelgan takliflarni ko‘radi (facade).
+
+**Response 200 (namuna):**
+
+```json
+{
+  "success": true,
+  "data": {
+    "items": [
+      {
+        "invitation_id": 12,
+        "store_id": 3,
+        "user_id": 45,
+        "phone": "+998901234567",
+        "full_name": "Ali Valiyev",
+        "role_id": 2,
+        "note": null,
+        "status": "pending_employee_acceptance",
+        "expires_at": "2026-12-17T10:00:00+05:00",
+        "created_at": "2026-12-10T10:00:00+05:00"
+      }
+    ]
+  }
+}
+```
+
+### POST `/api/v1/staff/invitations/{invitation_id}/respond`
+Respond
+
+**Parametrlar**
+
+| nom | joy | tur | majburiy | izoh |
+|---|---|---|---|---|
+| `invitation_id` | path | integer | ha |   |
+
+**Request body** (`application/json`, Respond)
+
+| maydon | tur | majburiy | izoh |
+|---|---|---|---|
+| `action` | enum(accept, decline) | ha |  Action |
+
+```json
+{
+  "action": "accept"
+}
+```
+
+**Response 200**: sxema backendda e’lon qilinmagan; shakl kod (`seller_staff.py`, `staff_service.py`) asosida yozildi.
+Body: `{"action":"accept"|"reject"}`. Qabulda status `pending_owner_approval`, rad etilsa `declined`.
+
+**Response 200 (namuna):**
+
+```json
+{
+  "success": true,
+  "data": {
+    "invitation_id": 12,
+    "store_id": 3,
+    "user_id": 45,
+    "phone": "+998901234567",
+    "full_name": "Ali Valiyev",
+    "role_id": 2,
+    "note": null,
+    "status": "pending_owner_approval",
+    "expires_at": "2026-12-17T10:00:00+05:00",
+    "created_at": "2026-12-10T10:00:00+05:00"
+  }
+}
+```
+
+
+## C. Seller eski/legacy xodimlar (`/seller/staff*`)
+
+### POST `/api/v1/seller/staff/invite`
+Invite Store Staff — Seller invites an existing user by phone number to become a worker for selected store(s).
+
+**Request body** (`application/json`, StaffInviteRequest)
+
+| maydon | tur | majburiy | izoh |
+|---|---|---|---|
+| `phone_number` | string | ha |  Phone number of registered user e.g. +998901234567 |
+| `store_ids` | array<integer> | ha |  List of store IDs to assign |
+| `role` | string |  | default=operator Role name e.g. operator, cashier, cook, manager |
+| `receive_bot_notification` | boolean |  | default=True Receive Bot Notification |
+| `receive_push_notification` | boolean |  | default=True Receive Push Notification |
+| `receive_sms` | boolean |  | default=False Receive Sms |
+| `can_update_status` | boolean |  | default=True Can Update Status |
+| `can_cancel_order` | boolean |  | default=False Can Cancel Order |
+| `can_manage_stock` | boolean |  | default=True Can Manage Stock |
+
+```json
+{
+  "phone_number": "string",
+  "store_ids": [
+    0
+  ],
+  "role": "operator",
+  "receive_bot_notification": true,
+  "receive_push_notification": true,
+  "receive_sms": false,
+  "can_update_status": true,
+  "can_cancel_order": false,
+  "can_manage_stock": true
+}
+```
+
+**Response 200**: sxema backendda e’lon qilinmagan; shakl kod (`seller_staff.py`, `staff_service.py`) asosida yozildi.
+Eski (legacy) seller xodimlar API'si: yangi ilova `/stores/{store_id}/staff` facadesidan foydalanadi. Javob `StaffService` natijasi (taxminan `{success, message, ...}` yoki ro‘yxat); aniq shakl uchun kodga qarang (`app/api/seller.py`, `app/commerce/staff_service.py`).
+
+### GET `/api/v1/seller/staff/invitations`
+Get Seller Invitations — List all staff invitations sent by this seller.
+
+**Response 200**: sxema backendda e’lon qilinmagan; shakl kod (`seller_staff.py`, `staff_service.py`) asosida yozildi.
+Eski (legacy) seller xodimlar API'si: yangi ilova `/stores/{store_id}/staff` facadesidan foydalanadi. Javob `StaffService` natijasi (taxminan `{success, message, ...}` yoki ro‘yxat); aniq shakl uchun kodga qarang (`app/api/seller.py`, `app/commerce/staff_service.py`).
+
+### DELETE `/api/v1/seller/staff/invitations/{invitation_id}`
+Cancel Staff Invitation — Cancel a pending staff invitation.
+
+**Parametrlar**
+
+| nom | joy | tur | majburiy | izoh |
+|---|---|---|---|---|
+| `invitation_id` | path | integer | ha |   |
+
+**Response 200**: sxema backendda e’lon qilinmagan; shakl kod (`seller_staff.py`, `staff_service.py`) asosida yozildi.
+Eski (legacy) seller xodimlar API'si: yangi ilova `/stores/{store_id}/staff` facadesidan foydalanadi. Javob `StaffService` natijasi (taxminan `{success, message, ...}` yoki ro‘yxat); aniq shakl uchun kodga qarang (`app/api/seller.py`, `app/commerce/staff_service.py`).
+
+### GET `/api/v1/seller/staff`
+Get Seller Staff — List all active staff members across seller's stores.
+
+**Parametrlar**
+
+| nom | joy | tur | majburiy | izoh |
+|---|---|---|---|---|
+| `store_id` | query | integer | null |  |   |
+
+**Response 200**: sxema backendda e’lon qilinmagan; shakl kod (`seller_staff.py`, `staff_service.py`) asosida yozildi.
+Eski (legacy) seller xodimlar API'si: yangi ilova `/stores/{store_id}/staff` facadesidan foydalanadi. Javob `StaffService` natijasi (taxminan `{success, message, ...}` yoki ro‘yxat); aniq shakl uchun kodga qarang (`app/api/seller.py`, `app/commerce/staff_service.py`).
+
+### PUT `/api/v1/seller/staff/{staff_id}`
+Update Store Staff — Update staff permissions, notification preferences, or active status.
+
+**Parametrlar**
+
+| nom | joy | tur | majburiy | izoh |
+|---|---|---|---|---|
+| `staff_id` | path | integer | ha |   |
+
+**Request body** (`application/json`, StoreStaffUpdateRequest)
+
+| maydon | tur | majburiy | izoh |
+|---|---|---|---|
+| `role` | string | null |  |  Role |
+| `receive_bot_notification` | boolean | null |  |  Receive Bot Notification |
+| `receive_push_notification` | boolean | null |  |  Receive Push Notification |
+| `receive_sms` | boolean | null |  |  Receive Sms |
+| `can_update_status` | boolean | null |  |  Can Update Status |
+| `can_cancel_order` | boolean | null |  |  Can Cancel Order |
+| `can_manage_stock` | boolean | null |  |  Can Manage Stock |
+| `is_active` | boolean | null |  |  Is Active |
+
+```json
+{
+  "role": "string",
+  "receive_bot_notification": true,
+  "receive_push_notification": true,
+  "receive_sms": true,
+  "can_update_status": true,
+  "can_cancel_order": true,
+  "can_manage_stock": true,
+  "is_active": true
+}
+```
+
+**Response 200**: sxema backendda e’lon qilinmagan; shakl kod (`seller_staff.py`, `staff_service.py`) asosida yozildi.
+Eski (legacy) seller xodimlar API'si: yangi ilova `/stores/{store_id}/staff` facadesidan foydalanadi. Javob `StaffService` natijasi (taxminan `{success, message, ...}` yoki ro‘yxat); aniq shakl uchun kodga qarang (`app/api/seller.py`, `app/commerce/staff_service.py`).
+
+### DELETE `/api/v1/seller/staff/{staff_id}`
+Remove Store Staff — Remove a staff member from a store.
+
+**Parametrlar**
+
+| nom | joy | tur | majburiy | izoh |
+|---|---|---|---|---|
+| `staff_id` | path | integer | ha |   |
+
+**Response 200**: sxema backendda e’lon qilinmagan; shakl kod (`seller_staff.py`, `staff_service.py`) asosida yozildi.
+Eski (legacy) seller xodimlar API'si: yangi ilova `/stores/{store_id}/staff` facadesidan foydalanadi. Javob `StaffService` natijasi (taxminan `{success, message, ...}` yoki ro‘yxat); aniq shakl uchun kodga qarang (`app/api/seller.py`, `app/commerce/staff_service.py`).
+
+### GET `/api/v1/seller/staff/logs`
+Get Seller Staff Logs — Audit log of all actions performed by staff (status changes, cancellations, stop-list toggles).
+
+**Parametrlar**
+
+| nom | joy | tur | majburiy | izoh |
+|---|---|---|---|---|
+| `store_id` | query | integer | null |  |   |
+| `order_id` | query | integer | null |  |   |
+| `page` | query | integer |  | 1  |
+| `limit` | query | integer |  | 20  |
+
+**Response 200**: sxema backendda e’lon qilinmagan; shakl kod (`seller_staff.py`, `staff_service.py`) asosida yozildi.
+Eski (legacy) seller xodimlar API'si: yangi ilova `/stores/{store_id}/staff` facadesidan foydalanadi. Javob `StaffService` natijasi (taxminan `{success, message, ...}` yoki ro‘yxat); aniq shakl uchun kodga qarang (`app/api/seller.py`, `app/commerce/staff_service.py`).
+
+
+## D. Worker (xodim ilovasi) endpointlari (`/worker/*`)
+
+### POST `/api/v1/worker/login`
+Worker Login — Worker login endpoint via phone number & password.
+
+**Request body** (`application/json`, WorkerLoginRequest)
+
+| maydon | tur | majburiy | izoh |
+|---|---|---|---|
+| `phone_number` | string | ha |  Phone number e.g. +998901234567 |
+| `password` | string | ha |  Account password |
+| `fcm_token` | string | null |  |  Firebase cloud messaging push token |
+| `preferred_language` | string | null |  | default=uz uz, ru, or en |
+
+```json
+{
+  "phone_number": "string",
+  "password": "string",
+  "fcm_token": "string",
+  "preferred_language": "string"
+}
+```
+
+**Response 200** (`WorkerLoginResponse`)
+
+| maydon | tur | majburiy | izoh |
+|---|---|---|---|
+| `access_token` | string | ha |  Access Token |
+| `refresh_token` | string | ha |  Refresh Token |
+| `token_type` | string |  | default=bearer Token Type |
+| `user` | object | ha |  User |
+| `assigned_stores` | array<WorkerAssignedStore> | ha |  Assigned Stores |
+
+```json
+{
+  "access_token": "string",
+  "refresh_token": "string",
+  "token_type": "bearer",
+  "user": {},
+  "assigned_stores": [
+    {
+      "role_id": 0,
+      "permissions": [
+        "string"
+      ],
+      "staff_id": 0,
+      "store_id": 0,
+      "store_name": "string",
+      "store_slug": "string",
+      "store_address": "string",
+      "role": "string",
+      "can_update_status": true,
+      "can_cancel_order": true,
+      "can_manage_stock": true,
+      "receive_bot_notification": true,
+      "receive_push_notification": true,
+      "receive_sms": true,
+      "is_active": true
+    }
+  ]
+}
+```
+
+### GET `/api/v1/worker/profile`
+Get Worker Profile — Get worker profile and their assigned active stores.
+
+**Response 200**: sxema backendda e’lon qilinmagan; shakl kod (`seller_staff.py`, `staff_service.py`) asosida yozildi.
+Worker (xodim yoki sotuvchi) profili va biriktirilgan do‘konlar.
+
+**Response 200 (namuna):**
+
+```json
+{
+  "id": 45,
+  "full_name": "Ali Valiyev",
+  "phone_number": "+998901234567",
+  "email": null,
+  "avatar_url": null,
+  "role": "STORE_STAFF",
+  "assigned_stores": [
+    {
+      "staff_id": 7,
+      "store_id": 3,
+      "store_name": "Do‘kon",
+      "store_slug": "dokon",
+      "store_address": "...",
+      "store_phone": "+998...",
+      "is_store_active": true,
+      "role": "cashier",
+      "role_id": 2,
+      "permissions": [
+        "orders.view"
+      ],
+      "can_update_status": true,
+      "can_cancel_order": false,
+      "can_manage_stock": true,
+      "receive_bot_notification": true,
+      "receive_push_notification": true,
+      "receive_sms": false
+    }
+  ]
+}
+```
+
+### GET `/api/v1/worker/invitations`
+Get Worker Invitations — Get pending store staff invitations for current user.
+
+**Response 200** (`array<StaffInvitationResponse>`)
+
+```json
+[
+  {
+    "id": 0,
+    "seller_id": 0,
+    "seller_name": "string",
+    "user_id": 0,
+    "user_name": "string",
+    "phone_number": "string",
+    "store_ids": [
+      0
+    ],
+    "store_names": [],
+    "role": "string",
+    "permissions": {},
+    "status": "string",
+    "created_at": "string",
+    "updated_at": "string"
+  }
+]
+```
+
+### POST `/api/v1/worker/invitations/{invitation_id}/accept`
+Accept Worker Invitation — Accept an invitation to become a staff member for a store.
+
+**Parametrlar**
+
+| nom | joy | tur | majburiy | izoh |
+|---|---|---|---|---|
+| `invitation_id` | path | integer | ha |  Invitation ID |
+
+**Response 200**: sxema backendda e’lon qilinmagan; shakl kod (`seller_staff.py`, `staff_service.py`) asosida yozildi.
+Eski (legacy) taklif tizimi.
+
+**Response 200 (namuna):**
+
+```json
+{
+  "success": true,
+  "message": "Taklif muvaffaqiyatli qabul qilindi. Siz endi ushbu do'kon xodimisiz!",
+  "staff_ids": [
+    7
+  ]
+}
+```
+
+### POST `/api/v1/worker/invitations/{invitation_id}/reject`
+Reject Worker Invitation — Reject a staff invitation.
+
+**Parametrlar**
+
+| nom | joy | tur | majburiy | izoh |
+|---|---|---|---|---|
+| `invitation_id` | path | integer | ha |  Invitation ID |
+
+**Response 200**: sxema backendda e’lon qilinmagan; shakl kod (`seller_staff.py`, `staff_service.py`) asosida yozildi.
+Eski (legacy) taklif tizimi.
+
+**Response 200 (namuna):**
+
+```json
+{
+  "success": true,
+  "message": "Taklif rad etildi"
+}
+```
+
+### GET `/api/v1/worker/stores`
+Get My Stores — List all active stores assigned to this worker.
+
+**Response 200**: sxema backendda e’lon qilinmagan; shakl kod (`seller_staff.py`, `staff_service.py`) asosida yozildi.
+Faol biriktirilgan do‘konlar (profile.assigned_stores bilan bir xil element).
+
+**Response 200 (namuna):**
+
+```json
+{
+  "items": [
+    {
+      "staff_id": 7,
+      "store_id": 3,
+      "store_name": "Do‘kon",
+      "role": "cashier",
+      "permissions": [
+        "orders.view"
+      ],
+      "can_update_status": true,
+      "can_cancel_order": false,
+      "can_manage_stock": true
+    }
+  ]
+}
+```
+
+### GET `/api/v1/worker/stores/{store_id}/orders`
+Get Store Orders — List orders for an assigned store with status filters (KDS / Operator display).
+
+**Parametrlar**
+
+| nom | joy | tur | majburiy | izoh |
+|---|---|---|---|---|
+| `store_id` | path | integer | ha |  Store ID |
+| `status` | query | OrderStatus | null |  |  Filter by status: new, preparing, ready, delivering, delivered, cancelled |
+| `page` | query | integer |  | 1  |
+| `limit` | query | integer |  | 20  |
+
+**Response 200**: sxema backendda e’lon qilinmagan; shakl kod (`seller_staff.py`, `staff_service.py`) asosida yozildi.
+Query: `status` (new|preparing|ready|delivering|delivered|cancelled), `page`, `limit` 1..100 (default 20). Ruxsat: `orders.view`.
+
+**Response 200 (namuna):**
+
+```json
+{
+  "items": [
+    {
+      "id": 1001,
+      "order_number": "A-1001",
+      "store_id": 3,
+      "store_name": "Do‘kon",
+      "customer_name": "Mijoz",
+      "customer_phone": "+998...",
+      "status": "new",
+      "order_type": "delivery",
+      "subtotal": 100000.0,
+      "delivering_fee": 10000.0,
+      "total": 110000.0,
+      "payment_method": "cash",
+      "payment_status": "pending",
+      "shipping_address": "...",
+      "delivery_time": null,
+      "order_note": null,
+      "items": [
+        {
+          "id": 1,
+          "product_id": 10,
+          "product_name": "Non",
+          "quantity": 2,
+          "price": 5000.0,
+          "total_price": 10000.0,
+          "notes": null
+        }
+      ],
+      "created_at": "2026-12-10T10:00:00+05:00",
+      "updated_at": "2026-12-10T10:00:00+05:00"
+    }
+  ],
+  "total": 1,
+  "page": 1,
+  "limit": 20,
+  "total_pages": 1
+}
+```
+
+### GET `/api/v1/worker/orders`
+Get All My Stores Orders — List orders across all assigned stores.
+
+**Parametrlar**
+
+| nom | joy | tur | majburiy | izoh |
+|---|---|---|---|---|
+| `status` | query | OrderStatus | null |  |  Filter by status |
+| `page` | query | integer |  | 1  |
+| `limit` | query | integer |  | 20  |
+
+**Response 200**: sxema backendda e’lon qilinmagan; shakl kod (`seller_staff.py`, `staff_service.py`) asosida yozildi.
+Barcha biriktirilgan do‘konlar buyurtmalari; query/response `/worker/stores/{store_id}/orders` bilan bir xil (+ `store_id` filtri ixtiyoriy).
+
+**Response 200 (namuna):**
+
+```json
+{
+  "items": [
+    "... yuqoridagi order obyekti ..."
+  ],
+  "total": 0,
+  "page": 1,
+  "limit": 20,
+  "total_pages": 0
+}
+```
+
+### PATCH `/api/v1/worker/orders/{order_id}/status`
+Update Order Status — Update order status (e.g. preparing, ready, cancelled) and record audit log.
+
+**Parametrlar**
+
+| nom | joy | tur | majburiy | izoh |
+|---|---|---|---|---|
+| `order_id` | path | integer | ha |  Order ID |
+
+**Request body** (`application/json`, WorkerOrderStatusUpdateRequest)
+
+| maydon | tur | majburiy | izoh |
+|---|---|---|---|
+| `status` | OrderStatus | ha |  New order status: preparing, ready, cancelled |
+| `notes` | string | null |  |  Optional cancellation reason or status notes |
+
+```json
+{
+  "status": "new",
+  "notes": "string"
+}
+```
+
+**Response 200**: sxema backendda e’lon qilinmagan; shakl kod (`seller_staff.py`, `staff_service.py`) asosida yozildi.
+Body: `{"status":"preparing|ready|delivering|delivered|cancelled","notes":"..."}`. Mijozga push yuboriladi, audit log yoziladi.
+
+**Response 200 (namuna):**
+
+```json
+{
+  "success": true,
+  "order_id": 1001,
+  "order_number": "A-1001",
+  "old_status": "new",
+  "new_status": "preparing",
+  "message": "Buyurtma statusi muvaffaqiyatli yangilandi"
+}
+```
+
+### GET `/api/v1/worker/stores/{store_id}/products`
+Get Store Products — List store products with current stock / stop-list status.
+
+**Parametrlar**
+
+| nom | joy | tur | majburiy | izoh |
+|---|---|---|---|---|
+| `store_id` | path | integer | ha |  Store ID |
+| `category_id` | query | integer | null |  |   |
+| `search` | query | string | null |  |   |
+| `in_stock` | query | boolean | null |  |  Filter by in_stock (True: Available, False: Out of stock) |
+| `page` | query | integer |  | 1  |
+| `limit` | query | integer |  | 50  |
+
+**Response 200**: sxema backendda e’lon qilinmagan; shakl kod (`seller_staff.py`, `staff_service.py`) asosida yozildi.
+Query: `category_id`, `search`, `in_stock`, `page`, `limit` (default 50). Ruxsat: `warehouse.view`.
+
+**Response 200 (namuna):**
+
+```json
+{
+  "items": [
+    {
+      "id": 10,
+      "store_id": 3,
+      "category_id": 2,
+      "name": "Non",
+      "price": 5000.0,
+      "discount": 0.0,
+      "in_stock": true,
+      "is_active": true,
+      "image_url": null,
+      "product_type": "simple"
+    }
+  ],
+  "total": 1,
+  "page": 1,
+  "limit": 50,
+  "total_pages": 1
+}
+```
+
+### PATCH `/api/v1/worker/products/{product_id}/toggle-stock`
+Toggle Product Stock — 1-Click Stop-List: Toggle product availability (in_stock = True/False) and record audit log.
+
+**Parametrlar**
+
+| nom | joy | tur | majburiy | izoh |
+|---|---|---|---|---|
+| `product_id` | path | integer | ha |  Product ID |
+
+**Request body** (`application/json`, ProductStockToggleRequest)
+
+| maydon | tur | majburiy | izoh |
+|---|---|---|---|
+| `in_stock` | boolean | ha |  True if available, False if Out of stock (Stop-list) |
+| `notes` | string | null |  |  Optional reason/notes e.g. cheese ran out |
+
+```json
+{
+  "in_stock": true,
+  "notes": "string"
+}
+```
+
+**Response 200**: sxema backendda e’lon qilinmagan; shakl kod (`seller_staff.py`, `staff_service.py`) asosida yozildi.
+Body: `{"in_stock":true|false,"notes":"..."}` (stop-list). Ruxsat: `warehouse.edit`.
+
+**Response 200 (namuna):**
+
+```json
+{
+  "success": true,
+  "product_id": 10,
+  "product_name": "Non",
+  "in_stock": false,
+  "message": "'Non' holati 'Tugagan (Stop-list)' ga o‘zgartirildi"
+}
+```
+
+### POST `/api/v1/worker/orders/manual`
+Create Worker Manual Order — 1-Click POS / Direct Phone Order Creation for Store Workers.
+
+**Request body** (`application/json`, ManualOrderCreateRequest)
+
+| maydon | tur | majburiy | izoh |
+|---|---|---|---|
+| `idempotency_key` | string | ha | minLength=16; maxLength=64 Idempotency Key |
+| `store_id` | integer | ha |  Store Id |
+| `order_type` | string | null |  | default=delivery Order Type |
+| `recipient_name` | string | null |  |  Recipient Name |
+| `recipient_phone` | string | null |  |  Recipient Phone |
+| `delivery_address` | string | null |  |  Delivery Address |
+| `delivery_lat` | number | null |  |  Delivery Lat |
+| `delivery_lng` | number | null |  |  Delivery Lng |
+| `delivery_fee` | number |  | default=0.0 Delivery Fee |
+| `discount` | number |  | default=0.0 Discount |
+| `order_note` | string | null |  |  Order Note |
+| `payment_method` | string | null |  | default=cash Payment Method |
+| `payment_status` | string | null |  | default=pending Payment Status |
+| `items` | array<ManualOrderItemCreate> | ha |  Items |
+
+```json
+{
+  "idempotency_key": "string",
+  "store_id": 0,
+  "order_type": "string",
+  "recipient_name": "string",
+  "recipient_phone": "string",
+  "delivery_address": "string",
+  "delivery_lat": 0.0,
+  "delivery_lng": 0.0,
+  "delivery_fee": 0.0,
+  "discount": 0.0,
+  "order_note": "string",
+  "payment_method": "string",
+  "payment_status": "string",
+  "items": [
+    {
+      "product_id": 0,
+      "variation_id": 0,
+      "quantity": 1,
+      "comment": "string",
+      "selections": [
+        "..."
+      ]
+    }
+  ]
+}
+```
+
+**Response 200** (`MyOrderDetailResponse`)
+
+| maydon | tur | majburiy | izoh |
+|---|---|---|---|
+| `id` | integer | ha |  Id |
+| `order_number` | string | ha |  Order Number |
+| `trip_id` | integer | null |  |  Trip Id |
+| `store` | StoreMeta | null |  |   |
+| `status` | string | ha |  Status |
+| `order_note` | string | null |  |  Order Note |
+| `total_amount` | number | ha |  Total Amount |
+| `discount_amount` | number | ha |  Discount Amount |
+| `service_fee` | number |  | default=0.0 Service Fee |
+| `payment` | PaymentMeta | ha |   |
+| `created_at` | string(date-time) | ha |  Created At |
+| `items` | array<MyOrderItemResponse> | ha |  Items |
+| `rating` | OrderRatingInfo | null |  |   |
+| `order_type` | string | null |  |  Order Type |
+| `delivery_time` | string(date-time) | null |  |  Delivery Time |
+| `subtotal` | number | ha |  Subtotal |
+| `delivering_fee` | number | ha |  Delivering Fee |
+| `commission_tier` | OrderCommissionTierInfo |  | default={'used': False, 'amount': 0.0, 'delivery_credit': 0.0, 'platform_profit': 0.0, 'mode': 'platform_income'}  |
+| `shipping_address` | string | null |  |  Shipping Address |
+| `delivery_lat` | number | null |  |  Delivery Lat |
+| `delivery_lng` | number | null |  |  Delivery Lng |
+| `updated_at` | string(date-time) | null |  |  Updated At |
+| `recipient_name` | string | null |  |  Recipient Name |
+| `recipient_phone` | string | null |  |  Recipient Phone |
+| `sender_name` | string | null |  |  Sender Name |
+| `sender_phone` | string | null |  |  Sender Phone |
+| `delivery_instructions` | string | null |  |  Delivery Instructions |
+
+```json
+{
+  "id": 0,
+  "order_number": "string",
+  "trip_id": 0,
+  "store": {
+    "id": 0,
+    "name": "string"
+  },
+  "status": "string",
+  "order_note": "string",
+  "total_amount": 0.0,
+  "discount_amount": 0.0,
+  "service_fee": 0.0,
+  "payment": {
+    "method": "string",
+    "status": "string"
+  },
+  "created_at": "string",
+  "items": [
+    {
+      "id": 0,
+      "product_id": 0,
+      "item_name": "string",
+      "item_image_url": "string",
+      "price_snapshot": 0.0,
+      "quantity": 0.0,
+      "total_item_amount": 0.0,
+      "comment": "string",
+      "product_type": "normal",
+      "selections": []
+    }
+  ],
+  "rating": {
+    "can_rate": true,
+    "rating": {
+      "id": 0,
+      "order_id": 0,
+      "user_id": 0,
+      "rating": 0,
+      "comment": "string",
+      "image_url": "string",
+      "created_at": "string"
+    }
+  },
+  "order_type": "string",
+  "delivery_time": "string",
+  "subtotal": 0.0,
+  "delivering_fee": 0.0,
+  "commission_tier": {
+    "used": false,
+    "amount": 0.0,
+    "delivery_credit": 0.0,
+    "platform_profit": 0.0,
+    "mode": "platform_income"
+  },
+  "shipping_address": "string",
+  "delivery_lat": 0.0,
+  "delivery_lng": 0.0,
+  "updated_at": "string",
+  "recipient_name": "string",
+  "recipient_phone": "string",
+  "sender_name": "string",
+  "sender_phone": "string",
+  "delivery_instructions": "string"
+}
+```
+
+
+## E. Printcheck xodimlari
+
+### GET `/api/v1/printcheck/staff`
+List Printcheck Staff
+
+**Response 200**: sxema backendda e’lon qilinmagan; shakl kod (`seller_staff.py`, `staff_service.py`) asosida yozildi.
+Eski (legacy) seller xodimlar API'si: yangi ilova `/stores/{store_id}/staff` facadesidan foydalanadi. Javob `StaffService` natijasi (taxminan `{success, message, ...}` yoki ro‘yxat); aniq shakl uchun kodga qarang (`app/api/seller.py`, `app/commerce/staff_service.py`).
+
+### POST `/api/v1/printcheck/staff/invite`
+Invite Printcheck Staff
+
+**Request body** (`application/json`, StaffInviteRequest)
+
+| maydon | tur | majburiy | izoh |
+|---|---|---|---|
+| `phone_number` | string | ha |  Phone number of registered user e.g. +998901234567 |
+| `store_ids` | array<integer> | ha |  List of store IDs to assign |
+| `role` | string |  | default=operator Role name e.g. operator, cashier, cook, manager |
+| `receive_bot_notification` | boolean |  | default=True Receive Bot Notification |
+| `receive_push_notification` | boolean |  | default=True Receive Push Notification |
+| `receive_sms` | boolean |  | default=False Receive Sms |
+| `can_update_status` | boolean |  | default=True Can Update Status |
+| `can_cancel_order` | boolean |  | default=False Can Cancel Order |
+| `can_manage_stock` | boolean |  | default=True Can Manage Stock |
+
+```json
+{
+  "phone_number": "string",
+  "store_ids": [
+    0
+  ],
+  "role": "operator",
+  "receive_bot_notification": true,
+  "receive_push_notification": true,
+  "receive_sms": false,
+  "can_update_status": true,
+  "can_cancel_order": false,
+  "can_manage_stock": true
+}
+```
+
+**Response 200**: sxema backendda e’lon qilinmagan; shakl kod (`seller_staff.py`, `staff_service.py`) asosida yozildi.
+Eski (legacy) seller xodimlar API'si: yangi ilova `/stores/{store_id}/staff` facadesidan foydalanadi. Javob `StaffService` natijasi (taxminan `{success, message, ...}` yoki ro‘yxat); aniq shakl uchun kodga qarang (`app/api/seller.py`, `app/commerce/staff_service.py`).
+
+### PUT `/api/v1/printcheck/staff/{staff_id}`
+Update Printcheck Staff
+
+**Parametrlar**
+
+| nom | joy | tur | majburiy | izoh |
+|---|---|---|---|---|
+| `staff_id` | path | integer | ha |   |
+
+**Request body** (`application/json`, StoreStaffUpdateRequest)
+
+| maydon | tur | majburiy | izoh |
+|---|---|---|---|
+| `role` | string | null |  |  Role |
+| `receive_bot_notification` | boolean | null |  |  Receive Bot Notification |
+| `receive_push_notification` | boolean | null |  |  Receive Push Notification |
+| `receive_sms` | boolean | null |  |  Receive Sms |
+| `can_update_status` | boolean | null |  |  Can Update Status |
+| `can_cancel_order` | boolean | null |  |  Can Cancel Order |
+| `can_manage_stock` | boolean | null |  |  Can Manage Stock |
+| `is_active` | boolean | null |  |  Is Active |
+
+```json
+{
+  "role": "string",
+  "receive_bot_notification": true,
+  "receive_push_notification": true,
+  "receive_sms": true,
+  "can_update_status": true,
+  "can_cancel_order": true,
+  "can_manage_stock": true,
+  "is_active": true
+}
+```
+
+**Response 200**: sxema backendda e’lon qilinmagan; shakl kod (`seller_staff.py`, `staff_service.py`) asosida yozildi.
+Eski (legacy) seller xodimlar API'si: yangi ilova `/stores/{store_id}/staff` facadesidan foydalanadi. Javob `StaffService` natijasi (taxminan `{success, message, ...}` yoki ro‘yxat); aniq shakl uchun kodga qarang (`app/api/seller.py`, `app/commerce/staff_service.py`).
+
+
+## Xato formati
+`HTTPException(status, code)` → `{"detail": "<KOD>"}` (facadeda ko‘rinadigan matn `Accept-Language` bo‘yicha uz/ru/en). Asosiy kodlar: `STAFF_NOT_FOUND`, `ROLE_NOT_FOUND`, `INVITATION_NOT_FOUND`, `INSUFFICIENT_PERMISSIONS`, `UNKNOWN_PERMISSION`, `CANNOT_EDIT_SELF`, `PAYROLL_PERIOD_LOCKED`, `SALARY_RETROACTIVE_CHANGE`, `SALARY_NOT_CONFIGURED`, `PAYROLL_PAYMENT_EXCEEDS_BALANCE`, `PAYROLL_IDEMPOTENCY_CONFLICT`.

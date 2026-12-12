@@ -4,6 +4,7 @@ import { SafeImage } from '../components/SafeImage';
 import { DEFAULT_FILTERS, useApp } from '../context/AppContext';
 import { formatSum } from '../data/seedData';
 import { Product } from '../types';
+import { isProductLowStock, isProductOutOfStock } from '../utils/productAnalyticsHelpers';
 
 type QuickChip =
   | 'all'
@@ -40,9 +41,9 @@ export const ProductsScreen: React.FC = () => {
   );
 
   const counts = useMemo(() => {
-    const active = storeProducts.filter((p) => p.isActive && p.stock > 0).length;
-    const lowStock = storeProducts.filter((p) => p.stock > 0 && p.stock <= p.threshold).length;
-    const outOfStock = storeProducts.filter((p) => p.stock === 0).length;
+    const active = storeProducts.filter((p) => p.isActive && !isProductOutOfStock(p)).length;
+    const lowStock = storeProducts.filter((p) => isProductLowStock(p)).length;
+    const outOfStock = storeProducts.filter((p) => isProductOutOfStock(p)).length;
     const inactive = storeProducts.filter((p) => !p.isActive).length;
     const fastfood = storeProducts.filter(
       (p) => p.categoryKey === 'lavash' || p.categoryKey === 'burgers' || p.categoryKey === 'pizza'
@@ -88,9 +89,9 @@ export const ProductsScreen: React.FC = () => {
       }
 
       // Horizontal chip filter
-      if (activeChip === 'active' && !(p.isActive && p.stock > 0)) return false;
-      if (activeChip === 'low_stock' && !(p.stock > 0 && p.stock <= p.threshold)) return false;
-      if (activeChip === 'out_of_stock' && p.stock !== 0) return false;
+      if (activeChip === 'active' && !(p.isActive && !isProductOutOfStock(p))) return false;
+      if (activeChip === 'low_stock' && !isProductLowStock(p)) return false;
+      if (activeChip === 'out_of_stock' && !isProductOutOfStock(p)) return false;
       if (activeChip === 'inactive' && p.isActive) return false;
       if (
         activeChip === 'fastfood' &&
@@ -105,10 +106,10 @@ export const ProductsScreen: React.FC = () => {
       }
       if (filters.status === 'active' && !p.isActive) return false;
       if (filters.status === 'inactive' && p.isActive) return false;
-      if (filters.stockLevel === 'in_stock' && p.stock <= p.threshold) return false;
-      if (filters.stockLevel === 'low_stock' && !(p.stock > 0 && p.stock <= p.threshold))
+      if (filters.stockLevel === 'in_stock' && (isProductOutOfStock(p) || isProductLowStock(p)))
         return false;
-      if (filters.stockLevel === 'out_of_stock' && p.stock !== 0) return false;
+      if (filters.stockLevel === 'low_stock' && !isProductLowStock(p)) return false;
+      if (filters.stockLevel === 'out_of_stock' && !isProductOutOfStock(p)) return false;
 
       const finalPrice = getFinalPrice(p);
       if (finalPrice < filters.minPrice || finalPrice > filters.maxPrice) return false;
@@ -414,8 +415,8 @@ export const ProductsScreen: React.FC = () => {
         ) : (
           <div className="grid grid-cols-1 md:grid-cols-2 gap-3.5">
             {filteredProducts.map((product) => {
-              const isOut = product.stock === 0;
-              const isLow = product.stock > 0 && product.stock <= product.threshold;
+              const isOut = isProductOutOfStock(product);
+              const isLow = isProductLowStock(product);
               const finalPrice = getFinalPrice(product);
 
               return (
@@ -594,7 +595,7 @@ export const ProductsScreen: React.FC = () => {
                           }`}
                         />
                         <span className="text-xs font-semibold text-on-surface dark:text-slate-200 tabular-nums">
-                          {product.stock} {product.unit}
+                          {product.isStockTracked ? `${product.stock} ${product.unit}` : 'Mavjud'}
                         </span>
                         <span
                           className={`text-[11px] px-2 py-0.5 rounded-full font-semibold ${

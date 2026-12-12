@@ -360,7 +360,7 @@ export const OrderDetailScreen: React.FC = () => {
                   </div>
                 </div>
                 <a
-                  href={`tel:${order.customerPhone.replace(/\s/g, '')}`}
+                  href={`tel:${(order.customerPhone || '').replace(/\s/g, '')}`}
                   className="w-10 h-10 rounded-xl bg-primary text-on-primary flex items-center justify-center shrink-0 active:scale-95 transition-transform"
                 >
                   <span className="material-symbols-outlined text-[19px]">call</span>

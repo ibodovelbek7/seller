@@ -25,7 +25,16 @@ export const DebtRepaymentReceiptScreen: React.FC = () => {
   if (!receipt) {
     return (
       <AppShell mode="stack" title="To‘lov Cheki">
-        <div className="p-8 text-center text-sm text-outline">Chek ma’lumoti topilmadi</div>
+        <div className="p-8 text-center space-y-3">
+          <div className="text-sm text-outline">Chek ma’lumoti topilmadi</div>
+          <button
+            type="button"
+            onClick={() => navigate('nasiya')}
+            className="h-10 px-4 rounded-xl bg-primary text-on-primary text-xs font-bold cursor-pointer"
+          >
+            Qarzdorlarga qaytish
+          </button>
+        </div>
       </AppShell>
     );
   }
@@ -38,7 +47,9 @@ export const DebtRepaymentReceiptScreen: React.FC = () => {
       rightAction={
         <button
           type="button"
-          onClick={() => showToast(`Chek ${receipt.receiptNumber} ulashish uchun nusxalandi`, 'share')}
+          onClick={() =>
+            showToast(`Chek ${receipt.receiptNumber} ulashish uchun nusxalandi`, 'share')
+          }
           className="h-9 px-3 rounded-xl bg-surface-container dark:bg-slate-800 text-xs font-bold flex items-center gap-1.5 cursor-pointer"
         >
           <span className="material-symbols-outlined text-[17px]">share</span>
@@ -88,7 +99,12 @@ export const DebtRepaymentReceiptScreen: React.FC = () => {
             </div>
             <div className="flex items-center justify-between">
               <span className="text-outline">Mijoz</span>
-              <span className="font-bold">{receipt.customerName}</span>
+              <span className="font-bold">
+                {receipt.customerName}
+                {receipt.customerPhone && receipt.customerPhone !== '—'
+                  ? ` (${receipt.customerPhone})`
+                  : ''}
+              </span>
             </div>
             <div className="flex items-center justify-between">
               <span className="text-outline">To‘lov usuli</span>
@@ -96,29 +112,19 @@ export const DebtRepaymentReceiptScreen: React.FC = () => {
                 {receipt.method}
               </span>
             </div>
+            {receipt.note && (
+              <div className="flex items-center justify-between gap-3">
+                <span className="text-outline shrink-0">Izoh</span>
+                <span className="font-medium text-right truncate">{receipt.note}</span>
+              </div>
+            )}
           </div>
 
-          <div className="border-t border-dashed border-surface-container-highest dark:border-slate-700 pt-3 space-y-2 text-xs">
-            {receipt.overdueClosedAmount > 0 && (
-              <div className="flex items-center justify-between">
-                <span className="text-outline">Kechikkan qarzdan yopildi</span>
-                <span className="font-bold text-emerald-600 tabular-nums">
-                  {formatSum(receipt.overdueClosedAmount)} so‘m
-                </span>
-              </div>
-            )}
-            {receipt.currentClosedAmount > 0 && (
-              <div className="flex items-center justify-between">
-                <span className="text-outline">Joriy qarzdan yopildi</span>
-                <span className="font-bold tabular-nums">
-                  {formatSum(receipt.currentClosedAmount)} so‘m
-                </span>
-              </div>
-            )}
-            {receipt.allocatedDocs.length > 0 && (
+          {receipt.allocatedDocs.length > 0 && (
+            <div className="border-t border-dashed border-surface-container-highest dark:border-slate-700 pt-3 space-y-2 text-xs">
               <div className="p-2.5 rounded-xl bg-surface-container-low dark:bg-slate-800 space-y-1">
                 <div className="text-[10px] font-bold uppercase text-outline">
-                  Taqsimlangan hujjatlar
+                  Taqsimlangan hujjatlar ({receipt.allocatedDocs.length})
                 </div>
                 {receipt.allocatedDocs.map((d, idx) => (
                   <div key={idx} className="flex items-center justify-between text-[11px]">
@@ -127,8 +133,8 @@ export const DebtRepaymentReceiptScreen: React.FC = () => {
                   </div>
                 ))}
               </div>
-            )}
-          </div>
+            </div>
+          )}
 
           <div className="border-t border-dashed border-surface-container-highest dark:border-slate-700 pt-3 space-y-2 text-xs">
             <div className="flex items-center justify-between">

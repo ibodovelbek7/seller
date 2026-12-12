@@ -62,17 +62,19 @@ export const StoreAnalyticsScreen: React.FC = () => {
   const peakHours = data?.hourly_peak_hours ?? [];
   const maxPeakOrders = Math.max(1, ...peakHours.map((h) => h.orders_count));
 
-  const revenueSources = data
+  const revSource = data?.revenue_by_source;
+  const revenueSources = revSource
     ? [
-        { label: 'POS Naqd', amount: data.revenue_by_source.pos_cash, color: 'bg-emerald-500' },
-        { label: 'POS Karta', amount: data.revenue_by_source.pos_card, color: 'bg-blue-500' },
-        { label: 'Online buyurtmalar', amount: data.revenue_by_source.online_orders, color: 'bg-indigo-500' },
-        { label: 'POS Nasiya', amount: data.revenue_by_source.pos_debt_nasiya, color: 'bg-amber-500' },
-        ...(data.revenue_by_source.pos_unallocated > 0
-          ? [{ label: 'Taqsimlanmagan POS', amount: data.revenue_by_source.pos_unallocated, color: 'bg-slate-400' }]
+        { label: 'POS Naqd', amount: revSource.pos_cash ?? 0, color: 'bg-emerald-500' },
+        { label: 'POS Karta', amount: revSource.pos_card ?? 0, color: 'bg-blue-500' },
+        { label: 'Online buyurtmalar', amount: revSource.online_orders ?? 0, color: 'bg-indigo-500' },
+        { label: 'POS Nasiya', amount: revSource.pos_debt_nasiya ?? 0, color: 'bg-amber-500' },
+        ...((revSource.pos_unallocated ?? 0) > 0
+          ? [{ label: 'Taqsimlanmagan POS', amount: revSource.pos_unallocated, color: 'bg-slate-400' }]
           : []),
       ]
     : [];
+  const topProducts = Array.isArray(data?.top_products) ? data.top_products : [];
 
   const totalSourceRevenue = Math.max(
     1,
@@ -129,7 +131,7 @@ export const StoreAnalyticsScreen: React.FC = () => {
             <KpiRowSkeleton count={4} />
             <ListRowSkeleton rows={4} />
           </div>
-        ) : data ? (
+        ) : data?.kpi ? (
           <>
             {/* KPI Cards */}
             <section className="grid grid-cols-2 lg:grid-cols-4 gap-3.5">
@@ -302,13 +304,13 @@ export const StoreAnalyticsScreen: React.FC = () => {
                 <h3 className="text-sm font-bold text-on-surface dark:text-white">
                   Eng ko‘p sotilgan mahsulotlar
                 </h3>
-                {data.top_products.length === 0 ? (
+                {topProducts.length === 0 ? (
                   <div className="py-8 text-center text-xs text-on-surface-variant dark:text-slate-400">
                     Ushbu davrda sotilgan mahsulotlar topilmadi.
                   </div>
                 ) : (
                   <div className="divide-y divide-surface-container dark:divide-slate-800">
-                    {data.top_products.map((prod, idx) => (
+                    {topProducts.map((prod, idx) => (
                       <div
                         key={`${prod.product_id}-${idx}`}
                         className="py-3 flex items-center justify-between gap-3"

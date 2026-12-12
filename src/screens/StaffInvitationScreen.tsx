@@ -1,7 +1,7 @@
 import React, { useState } from 'react';
 import { AppShell } from '../components/AppShell';
 import { useApp } from '../context/AppContext';
-import { formatSum, PERMISSION_GROUPS } from '../data/seedData';
+import { getPermissionLabelUz } from '../utils/staffHelpers';
 
 export const StaffInvitationScreen: React.FC = () => {
   const {
@@ -13,7 +13,6 @@ export const StaffInvitationScreen: React.FC = () => {
     approveStaffInvitation,
     rejectStaffInvitation,
     cancelStaffInvitation,
-    resendStaffInvitation,
     navigate,
   } = useApp();
 
@@ -38,15 +37,13 @@ export const StaffInvitationScreen: React.FC = () => {
   }
 
   const invStore = stores.find((s) => s.id === invitation.storeId) || store;
-  const initials = invitation.fullName
+  const initials = (invitation.fullName || 'X')
     .split(' ')
+    .filter(Boolean)
     .map((w) => w[0])
     .join('')
     .slice(0, 2)
     .toUpperCase();
-
-  const permLabels = new Map<string, string>();
-  PERMISSION_GROUPS.forEach((g) => g.items.forEach((it) => permLabels.set(it.key, it.title)));
 
   const currentStep =
     invitation.status === 'pending_acceptance'
@@ -57,7 +54,8 @@ export const StaffInvitationScreen: React.FC = () => {
       ? 5
       : 4;
 
-  const isDecisionAvailable =
+  const isAwaitingOwnerApproval = invitation.status === 'accepted_awaiting_owner';
+  const isCancelable =
     invitation.status === 'pending_acceptance' ||
     invitation.status === 'accepted_awaiting_owner';
 
@@ -66,14 +64,14 @@ export const StaffInvitationScreen: React.FC = () => {
     navigate('staff', { storeId: invStore.id });
   };
 
-  const handleConfirmReject = () => {
-    rejectStaffInvitation(invitation.id, rejectReason);
+  const handleConfirmReject = async () => {
+    await rejectStaffInvitation(invitation.id, rejectReason);
     setRejectModalOpen(false);
     setRejectReason('');
   };
 
-  const handleConfirmCancel = () => {
-    cancelStaffInvitation(invitation.id);
+  const handleConfirmCancel = async () => {
+    await cancelStaffInvitation(invitation.id);
     setCancelModalOpen(false);
     navigate('staff', { storeId: invStore.id });
   };
@@ -153,11 +151,11 @@ export const StaffInvitationScreen: React.FC = () => {
               </div>
               <p className="text-xs sm:text-sm text-on-surface dark:text-slate-200 leading-relaxed">
                 {invitation.status === 'accepted_awaiting_owner'
-                  ? `${invitation.fullName} taklif shartlariga rozi bo‘ldi. Tizimga to‘liq operatsion kirish huquqini ochish uchun do‘kon egasining yakuniy tasdig‘i zarur.`
+                  ? `${invitation.fullName} taklif shartlariga rozi bo‘ldi. Tizimga kirish huquqini ochish uchun do‘kon egasining yakuniy tasdig‘i zarur.`
                   : invitation.status === 'pending_acceptance'
-                  ? `${invitation.fullName} ga SMS havola yuborilgan. Nomzod shartlarni ko‘rib chiqib qabul qilganidan so‘ng sizga tasdiq bildirishnomasi keladi.`
+                  ? `${invitation.fullName} ga taklif yuborilgan. Nomzod OlibKel ilovasidan qabul qilganidan so‘ng tasdiqlash tugmasi ochiladi.`
                   : invitation.status === 'approved'
-                  ? `${invitation.fullName} filial tizimiga rasman qo‘shildi va ishchi interfeysi ochildi.`
+                  ? `${invitation.fullName} filial tizimiga rasman qo‘shildi.`
                   : invitation.rejectionReason || 'Ushbu taklif yakunlangan yoki bekor qilingan.'}
               </p>
             </div>
@@ -170,24 +168,11 @@ export const StaffInvitationScreen: React.FC = () => {
             <span className="text-[11px] font-bold uppercase tracking-wider text-outline dark:text-slate-400">
               Taklif etilgan nomzod
             </span>
-            <button
-              type="button"
-              onClick={() => navigate('staff-offer-preview', { invitationId: invitation.id })}
-              className="text-xs font-bold text-primary hover:underline inline-flex items-center gap-1 cursor-pointer"
-            >
-              <span>Xodim ko‘rinishini ochish</span>
-              <span className="material-symbols-outlined text-[15px]">open_in_new</span>
-            </button>
           </div>
 
           <div className="flex items-center gap-4">
-            <div className="relative shrink-0">
-              <div className="w-16 h-16 rounded-full bg-primary text-on-primary flex items-center justify-center text-xl font-bold">
-                {initials}
-              </div>
-              <div className="absolute -bottom-1 -right-1 w-6 h-6 rounded-full bg-emerald-500 text-white flex items-center justify-center ring-2 ring-white dark:ring-slate-900">
-                <span className="material-symbols-outlined text-[14px]">verified</span>
-              </div>
+            <div className="w-14 h-14 rounded-full bg-primary text-on-primary flex items-center justify-center text-lg font-bold shrink-0">
+              {initials}
             </div>
             <div className="min-w-0 space-y-1">
               <h2 className="text-lg font-bold text-on-surface dark:text-white truncate">
@@ -213,43 +198,47 @@ export const StaffInvitationScreen: React.FC = () => {
                 <span className="material-symbols-outlined text-[18px]">assignment</span>
               </div>
               <h3 className="text-sm font-bold text-on-surface dark:text-white">
-                Kelishilgan shartlar
+                Taklif tafsilotlari
               </h3>
             </div>
             <span className="px-2.5 py-0.5 rounded-full bg-surface-container dark:bg-slate-800 text-[11px] font-semibold text-outline">
-              Rasmiy taklif
+              {invitation.code}
             </span>
           </div>
 
           <div className="grid grid-cols-2 gap-2.5">
             <div className="bg-surface-container-low dark:bg-slate-800 rounded-xl p-3">
-              <span className="text-[11px] text-outline dark:text-slate-400 block">Lavozim</span>
+              <span className="text-[11px] text-outline dark:text-slate-400 block">Rol</span>
               <span className="text-xs sm:text-sm font-bold text-on-surface dark:text-white block mt-0.5 truncate">
                 {invitation.customTitle}
               </span>
             </div>
             <div className="bg-surface-container-low dark:bg-slate-800 rounded-xl p-3">
-              <span className="text-[11px] text-outline dark:text-slate-400 block">Oylik maosh</span>
-              <span className="text-xs sm:text-sm font-bold text-primary block mt-0.5 tabular-nums">
-                {formatSum(invitation.monthlySalary)} so‘m
-              </span>
-              <span className="text-[10px] text-outline dark:text-slate-400">
-                Har oyning {invitation.paymentDay}-kunida
+              <span className="text-[11px] text-outline dark:text-slate-400 block">Yuborilgan vaqt</span>
+              <span className="text-xs sm:text-sm font-bold text-on-surface dark:text-white block mt-0.5">
+                {invitation.invitedAtLabel}
               </span>
             </div>
             <div className="bg-surface-container-low dark:bg-slate-800 rounded-xl p-3">
-              <span className="text-[11px] text-outline dark:text-slate-400 block">Ish boshlash</span>
+              <span className="text-[11px] text-outline dark:text-slate-400 block">Amal qilish muddati</span>
               <span className="text-xs sm:text-sm font-bold text-on-surface dark:text-white block mt-0.5">
-                {invitation.startDateLabel}
+                {invitation.expiresAtLabel || '7 kun'}
               </span>
             </div>
             <div className="bg-surface-container-low dark:bg-slate-800 rounded-xl p-3">
               <span className="text-[11px] text-outline dark:text-slate-400 block">Huquq paketi</span>
               <span className="text-xs sm:text-sm font-bold text-on-surface dark:text-white block mt-0.5 tabular-nums">
-                {invitation.permissionKeys.length} ta amal faol
+                {invitation.permissionKeys.length} ta amal
               </span>
             </div>
           </div>
+
+          {invitation.note && (
+            <div className="rounded-xl bg-surface-container-low dark:bg-slate-800 p-3 text-xs text-on-surface-variant dark:text-slate-300">
+              <span className="text-[11px] text-outline block mb-0.5">Izoh:</span>
+              {invitation.note}
+            </div>
+          )}
         </div>
 
         {/* 5-Step State Machine Timeline */}
@@ -280,15 +269,15 @@ export const StaffInvitationScreen: React.FC = () => {
                 step: 2,
                 title: '2. Xabarnoma yetkazildi',
                 time: invitation.invitedAtLabel,
-                desc: 'SMS xabarnoma va mobil havola orqali yuborildi',
+                desc: 'Nomzodning OlibKel akkauntiga taklif yuborildi',
               },
               {
                 step: 3,
                 title: '3. Nomzod shartlarni qabul qildi',
-                time: invitation.acceptedAtLabel || 'Kutilmoqda',
+                time: invitation.acceptedAtLabel || (currentStep >= 3 ? 'Qabul qilindi' : 'Kutilmoqda'),
                 desc:
                   currentStep >= 3
-                    ? `${invitation.fullName} mehnat va to‘lov shartlariga rozi bo‘ldi`
+                    ? `${invitation.fullName} taklifga rozi bo‘ldi`
                     : 'Nomzodning ilova orqali tasdig‘i kutilmoqda',
               },
               {
@@ -354,43 +343,36 @@ export const StaffInvitationScreen: React.FC = () => {
         </div>
 
         {/* Assigned Permissions Preview */}
-        <div className="bg-surface-container-lowest dark:bg-slate-900 rounded-2xl p-5 shadow-sm border border-surface-container/60 dark:border-slate-800 space-y-3">
-          <div className="flex items-center justify-between">
+        {invitation.permissionKeys.length > 0 && (
+          <div className="bg-surface-container-lowest dark:bg-slate-900 rounded-2xl p-5 shadow-sm border border-surface-container/60 dark:border-slate-800 space-y-3">
             <h3 className="text-sm font-bold text-on-surface dark:text-white">
               Biriktirilgan amallar ({invitation.permissionKeys.length})
             </h3>
-            <button
-              type="button"
-              onClick={() => navigate('staff-roles')}
-              className="text-xs font-bold text-primary hover:underline cursor-pointer"
-            >
-              Matritsani ochish
-            </button>
-          </div>
-          <div className="space-y-2">
-            {invitation.permissionKeys.slice(0, 5).map((key) => (
-              <div
-                key={key}
-                className="flex items-center justify-between p-2.5 rounded-xl bg-surface-container-low dark:bg-slate-800"
-              >
-                <div className="flex items-center gap-2 min-w-0">
-                  <span className="material-symbols-outlined text-[18px] text-primary">
-                    check_circle
-                  </span>
-                  <span className="text-xs font-medium text-on-surface dark:text-white truncate">
-                    {permLabels.get(key) || key}
+            <div className="space-y-2">
+              {invitation.permissionKeys.map((key) => (
+                <div
+                  key={key}
+                  className="flex items-center justify-between p-2.5 rounded-xl bg-surface-container-low dark:bg-slate-800"
+                >
+                  <div className="flex items-center gap-2 min-w-0">
+                    <span className="material-symbols-outlined text-[18px] text-primary">
+                      check_circle
+                    </span>
+                    <span className="text-xs font-medium text-on-surface dark:text-white truncate">
+                      {getPermissionLabelUz(key)}
+                    </span>
+                  </div>
+                  <span className="px-2 py-0.5 rounded-full bg-secondary-container text-on-secondary-container text-[10px] font-bold">
+                    Faol
                   </span>
                 </div>
-                <span className="px-2 py-0.5 rounded-full bg-secondary-container text-on-secondary-container text-[10px] font-bold">
-                  Faol
-                </span>
-              </div>
-            ))}
+              ))}
+            </div>
           </div>
-        </div>
+        )}
 
         {/* Owner Decision Frame */}
-        {isDecisionAvailable && (
+        {isCancelable && (
           <div className="bg-surface-container-lowest dark:bg-slate-900 rounded-2xl p-5 shadow-sm border border-surface-container/60 dark:border-slate-800 space-y-3.5">
             <div className="flex items-start gap-3">
               <div className="w-10 h-10 rounded-xl bg-primary text-on-primary flex items-center justify-center shrink-0">
@@ -398,49 +380,45 @@ export const StaffInvitationScreen: React.FC = () => {
               </div>
               <div>
                 <h4 className="text-sm font-bold text-on-surface dark:text-white">
-                  Egasi sifatida yakuniy qaror
+                  {isAwaitingOwnerApproval ? 'Egasi sifatida yakuniy qaror' : 'Taklif boshqaruvi'}
                 </h4>
                 <p className="text-xs text-outline dark:text-slate-400 mt-0.5 leading-relaxed">
-                  Tasdiqlasangiz, {invitation.fullName} {invStore.name} tizimida ish boshlashi va POS/ombor amallarini bajarishi mumkin bo‘ladi.
+                  {isAwaitingOwnerApproval
+                    ? `Tasdiqlasangiz, ${invitation.fullName} ${invStore.name} tizimida ish boshlashi mumkin bo‘ladi.`
+                    : `Nomzod taklifni hali qabul qilmagan. Zarur bo‘lsa taklifni bekor qilishingiz mumkin.`}
                 </p>
               </div>
             </div>
 
-            <button
-              type="button"
-              onClick={handleApprove}
-              className="w-full h-12 rounded-xl bg-primary hover:bg-primary-container text-on-primary text-sm font-bold shadow-md flex items-center justify-center gap-2 cursor-pointer"
-            >
-              <span className="material-symbols-outlined text-[20px]">check_circle</span>
-              <span>Xodimni tasdiqlash va faollashtirish</span>
-            </button>
-
-            <div className="grid grid-cols-2 sm:grid-cols-3 gap-2">
-              {invitation.status === 'pending_acceptance' && (
-                <button
-                  type="button"
-                  onClick={() => resendStaffInvitation(invitation.id)}
-                  className="h-10 rounded-xl bg-blue-100 hover:bg-blue-200 text-blue-900 dark:bg-blue-950/60 dark:text-blue-200 text-xs font-bold flex items-center justify-center gap-1.5 cursor-pointer"
-                >
-                  <span className="material-symbols-outlined text-[16px]">sms</span>
-                  <span>Qayta yuborish</span>
-                </button>
-              )}
+            {isAwaitingOwnerApproval && (
               <button
                 type="button"
-                onClick={() => setRejectModalOpen(true)}
-                className="h-10 rounded-xl bg-error-container/70 hover:bg-error-container text-on-error-container text-xs font-bold flex items-center justify-center gap-1.5 cursor-pointer"
+                onClick={() => void handleApprove()}
+                className="w-full h-12 rounded-xl bg-primary hover:bg-primary-container text-on-primary text-sm font-bold shadow-md flex items-center justify-center gap-2 cursor-pointer"
               >
-                <span className="material-symbols-outlined text-[16px]">block</span>
-                <span>Rad etish</span>
+                <span className="material-symbols-outlined text-[20px]">check_circle</span>
+                <span>Xodimni tasdiqlash va faollashtirish</span>
               </button>
+            )}
+
+            <div className={`grid gap-2 ${isAwaitingOwnerApproval ? 'grid-cols-2' : 'grid-cols-1'}`}>
+              {isAwaitingOwnerApproval && (
+                <button
+                  type="button"
+                  onClick={() => setRejectModalOpen(true)}
+                  className="h-10 rounded-xl bg-error-container/70 hover:bg-error-container text-on-error-container text-xs font-bold flex items-center justify-center gap-1.5 cursor-pointer"
+                >
+                  <span className="material-symbols-outlined text-[16px]">block</span>
+                  <span>Rad etish</span>
+                </button>
+              )}
               <button
                 type="button"
                 onClick={() => setCancelModalOpen(true)}
                 className="h-10 rounded-xl bg-surface-container dark:bg-slate-800 hover:bg-surface-container-high text-on-surface-variant dark:text-slate-300 text-xs font-bold flex items-center justify-center gap-1.5 cursor-pointer"
               >
                 <span className="material-symbols-outlined text-[16px]">cancel</span>
-                <span>Bekor qilish</span>
+                <span>Taklifni bekor qilish</span>
               </button>
             </div>
           </div>

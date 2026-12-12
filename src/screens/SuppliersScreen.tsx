@@ -204,7 +204,7 @@ export const SuppliersScreen: React.FC = () => {
 
                 <div className="flex flex-wrap items-center gap-x-4 gap-y-1.5 text-on-surface-variant dark:text-slate-400 text-xs">
                   <a
-                    href={`tel:${sup.phone.replace(/\s+/g, '')}`}
+                    href={`tel:${(sup.phone || '').replace(/\s+/g, '')}`}
                     className="inline-flex items-center gap-1.5 hover:text-primary"
                   >
                     <span className="material-symbols-outlined text-[16px] text-primary">

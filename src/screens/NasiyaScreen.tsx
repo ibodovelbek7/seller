@@ -1,173 +1,151 @@
-import React, { useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useState } from 'react';
 import { AppShell } from '../components/AppShell';
 import { ListRowSkeleton } from '../components/Skeleton';
 import { useApp } from '../context/AppContext';
-import { formatSum } from '../data/seedData';
-import { getDebtorDocuments } from '../store/nasiyaPosStore';
-import { NasiyaRecord } from '../types';
+import { formatDateShort, formatDateTime, formatSum } from '../data/seedData';
+import {
+  DebtReportResponseDto,
+  DebtorDto,
+  DebtorsListResponseDto,
+  debtsApi,
+} from '../services/debtsApi';
+import { mapDebtorStatusLabelUz } from '../utils/posDebtsHelpers';
 
-type FilterTab = 'all' | 'overdue' | 'today' | 'upcoming_7d' | 'closed';
-type SortMode = 'debt_desc' | 'due_asc' | 'name_asc';
+type StatusTab = 'all' | 'overdue' | 'active' | 'paid';
+type SortMode = 'highest_debt' | 'newest' | 'nearest_due_date' | 'name_asc';
 
 export const NasiyaScreen: React.FC = () => {
-  const {
-    stores,
-    selectedStoreId,
-    nasiyaRecords,
-    navigate,
-    sendDebtReminder,
-    showToast,
-  } = useApp();
+  const { stores, selectedStoreId, navigate, sendDebtReminder, showToast } = useApp();
 
   const store = stores.find((s) => s.id === selectedStoreId) || stores[0];
-  const storeRecords = useMemo(
-    () => nasiyaRecords.filter((r) => r.storeId === store.id),
-    [nasiyaRecords, store.id]
-  );
-
-  const [tab, setTab] = useState<FilterTab>('all');
-  const [sortMode, setSortMode] = useState<SortMode>('debt_desc');
+  const [statusTab, setStatusTab] = useState<StatusTab>('all');
+  const [sortMode, setSortMode] = useState<SortMode>('highest_debt');
   const [search, setSearch] = useState('');
-  const [listLoading, setListLoading] = useState(false);
+  const [debouncedSearch, setDebouncedSearch] = useState('');
+  const [page, setPage] = useState(1);
 
-  const triggerFilterLoading = (nextTab: FilterTab) => {
-    if (nextTab === tab) return;
-    setTab(nextTab);
-    setListLoading(true);
-    window.setTimeout(() => setListLoading(false), 180);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState<string | null>(null);
+  const [data, setData] = useState<DebtorsListResponseDto | null>(null);
+
+  const [reportModalOpen, setReportModalOpen] = useState(false);
+  const [reportFrom, setReportFrom] = useState(() => {
+    const d = new Date();
+    return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-01`;
+  });
+  const [reportTo, setReportTo] = useState(() => new Date().toISOString().slice(0, 10));
+  const [reportLoading, setReportLoading] = useState(false);
+  const [reportData, setReportData] = useState<DebtReportResponseDto | null>(null);
+  const [exportingFormat, setExportingFormat] = useState<'pdf' | 'xlsx' | null>(null);
+
+  useEffect(() => {
+    const t = window.setTimeout(() => {
+      setDebouncedSearch(search.trim());
+      setPage(1);
+    }, 300);
+    return () => window.clearTimeout(t);
+  }, [search]);
+
+  const fetchDebtors = useCallback(async () => {
+    if (!store?.id) return;
+    setLoading(true);
+    setError(null);
+    try {
+      const res = await debtsApi.getDebtors(store.id, {
+        search: debouncedSearch || undefined,
+        status: statusTab,
+        sort: sortMode,
+        page,
+        limit: 20,
+      });
+      setData(res);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Qarzdorlar ro‘yxatini yuklab bo‘lmadi');
+    } finally {
+      setLoading(false);
+    }
+  }, [store?.id, debouncedSearch, statusTab, sortMode, page]);
+
+  useEffect(() => {
+    void fetchDebtors();
+  }, [fetchDebtors]);
+
+  const loadReport = useCallback(async () => {
+    if (!store?.id || !reportFrom || !reportTo) return;
+    setReportLoading(true);
+    try {
+      const res = await debtsApi.getReport(store.id, {
+        from: reportFrom,
+        to: reportTo,
+        format: 'json',
+      });
+      setReportData(res);
+    } catch (err) {
+      showToast(err instanceof Error ? err.message : 'Hisobotni yuklab bo‘lmadi', 'error');
+    } finally {
+      setReportLoading(false);
+    }
+  }, [store?.id, reportFrom, reportTo, showToast]);
+
+  const handleOpenReport = () => {
+    setReportModalOpen(true);
+    void loadReport();
   };
 
-  const stats = useMemo(() => {
-    let totalRemaining = 0;
-    let overdueRemaining = 0;
-    let todayExpected = 0;
-    let upcoming7d = 0;
-    let collectedTotal = 0;
-    let overdueCount = 0;
-    let todayCount = 0;
-    let upcomingCount = 0;
-    let closedCount = 0;
+  const handleExportReport = async (format: 'pdf' | 'xlsx') => {
+    if (!store?.id || exportingFormat) return;
+    setExportingFormat(format);
+    try {
+      await debtsApi.exportReportFile(store.id, {
+        from: reportFrom,
+        to: reportTo,
+        format,
+      });
+      showToast(`Qarz hisoboti (${format.toUpperCase()}) yuklab olindi`, 'download');
+    } catch (err) {
+      showToast(err instanceof Error ? err.message : 'Eksportda xatolik', 'error');
+    } finally {
+      setExportingFormat(null);
+    }
+  };
 
-    storeRecords.forEach((r) => {
-      const rem = Math.max(0, r.totalDebt - r.paidAmount);
-      totalRemaining += rem;
-      collectedTotal += r.paidAmount;
-      const docs = getDebtorDocuments(r);
-      const hasOverdueDoc = docs.some((d) => d.status === 'overdue' && d.totalAmount - d.paidAmount > 0);
-      const hasTodayDoc = docs.some((d) => d.status === 'due_today' && d.totalAmount - d.paidAmount > 0);
-
-      if (rem === 0 || r.status === 'closed') {
-        closedCount += 1;
-      } else if (r.status === 'overdue' || r.dueBucket === 'overdue' || hasOverdueDoc) {
-        overdueRemaining += rem;
-        overdueCount += 1;
-      } else if (r.dueBucket === 'today' || hasTodayDoc) {
-        todayExpected += rem;
-        todayCount += 1;
-      } else {
-        upcoming7d += rem;
-        upcomingCount += 1;
-      }
-    });
-
-    return {
-      totalRemaining,
-      overdueRemaining,
-      todayExpected,
-      upcoming7d,
-      collectedTotal,
-      overdueCount,
-      todayCount,
-      upcomingCount,
-      closedCount,
-      activeCount: storeRecords.filter((r) => r.totalDebt - r.paidAmount > 0).length,
-    };
-  }, [storeRecords]);
-
-  const filtered = useMemo(() => {
-    const q = search.trim().toLowerCase();
-    const list = storeRecords.filter((r) => {
-      const rem = Math.max(0, r.totalDebt - r.paidAmount);
-      const docs = getDebtorDocuments(r);
-      const isOverdue =
-        rem > 0 &&
-        (r.status === 'overdue' ||
-          r.dueBucket === 'overdue' ||
-          docs.some((d) => d.status === 'overdue' && d.totalAmount - d.paidAmount > 0));
-      const isToday =
-        rem > 0 &&
-        (r.dueBucket === 'today' ||
-          docs.some((d) => d.status === 'due_today' && d.totalAmount - d.paidAmount > 0));
-      const isClosed = rem === 0 || r.status === 'closed';
-
-      if (tab === 'overdue' && !isOverdue) return false;
-      if (tab === 'today' && !isToday) return false;
-      if (tab === 'upcoming_7d' && (isClosed || isOverdue || isToday)) return false;
-      if (tab === 'closed' && !isClosed) return false;
-
-      if (q) {
-        const hit =
-          r.customerName.toLowerCase().includes(q) ||
-          r.customerPhone.toLowerCase().includes(q) ||
-          r.itemsNote.toLowerCase().includes(q) ||
-          docs.some((d) => d.docNumber.toLowerCase().includes(q));
-        if (!hit) return false;
-      }
-      return true;
-    });
-
-    return [...list].sort((a, b) => {
-      const remA = Math.max(0, a.totalDebt - a.paidAmount);
-      const remB = Math.max(0, b.totalDebt - b.paidAmount);
-      if (sortMode === 'debt_desc') return remB - remA;
-      if (sortMode === 'name_asc') return a.customerName.localeCompare(b.customerName);
-      return (a.dueIsoDate || a.dueDate).localeCompare(b.dueIsoDate || b.dueDate);
-    });
-  }, [storeRecords, tab, search, sortMode]);
+  const summary = data?.summary;
+  const items: DebtorDto[] = data?.items || [];
+  const pagination = data?.pagination;
 
   const cycleSortMode = () => {
-    const next: SortMode =
-      sortMode === 'debt_desc' ? 'due_asc' : sortMode === 'due_asc' ? 'name_asc' : 'debt_desc';
+    const order: SortMode[] = ['highest_debt', 'nearest_due_date', 'newest', 'name_asc'];
+    const next = order[(order.indexOf(sortMode) + 1) % order.length];
     setSortMode(next);
+    setPage(1);
     const labelMap: Record<SortMode, string> = {
-      debt_desc: 'Eng katta qarz bo‘yicha',
-      due_asc: 'Eng yaqin muddat bo‘yicha',
+      highest_debt: 'Eng katta qarz bo‘yicha',
+      nearest_due_date: 'Eng yaqin muddat bo‘yicha',
+      newest: 'Eng yangi bo‘yicha',
       name_asc: 'Alifbo bo‘yicha (A–Z)',
     };
     showToast(`Saralash: ${labelMap[next]}`, 'sort');
   };
 
-  const getDebtorTone = (rec: NasiyaRecord) => {
-    const rem = Math.max(0, rec.totalDebt - rec.paidAmount);
-    if (rem === 0 || rec.status === 'closed') {
+  const getDebtorTone = (d: DebtorDto) => {
+    if (d.status === 'paid' || d.total_debt <= 0) {
       return {
-        label: 'Yopilgan',
+        label: mapDebtorStatusLabelUz(d.status),
         badgeCls: 'bg-emerald-100 text-emerald-800 dark:bg-emerald-950/60 dark:text-emerald-300',
         amountCls: 'text-emerald-600 dark:text-emerald-400',
-        icon: 'task_alt',
       };
     }
-    if (rec.status === 'overdue' || rec.dueBucket === 'overdue') {
+    if (d.status === 'overdue' || d.overdue_amount > 0) {
       return {
-        label: 'Muddati o‘tgan',
+        label: mapDebtorStatusLabelUz(d.status),
         badgeCls: 'bg-error-container text-error dark:bg-rose-950/60 dark:text-rose-300',
         amountCls: 'text-error dark:text-rose-400',
-        icon: 'warning',
-      };
-    }
-    if (rec.dueBucket === 'today') {
-      return {
-        label: 'Bugun to‘lanadi',
-        badgeCls: 'bg-amber-100 text-amber-800 dark:bg-amber-950/50 dark:text-amber-300',
-        amountCls: 'text-amber-600 dark:text-amber-400',
-        icon: 'today',
       };
     }
     return {
-      label: 'Faol',
+      label: mapDebtorStatusLabelUz(d.status),
       badgeCls: 'bg-secondary-container text-on-secondary-container dark:bg-emerald-950/50 dark:text-emerald-300',
       amountCls: 'text-on-surface dark:text-white',
-      icon: 'schedule',
     };
   };
 
@@ -182,6 +160,14 @@ export const NasiyaScreen: React.FC = () => {
       }
       rightAction={
         <div className="flex items-center gap-1.5">
+          <button
+            type="button"
+            onClick={handleOpenReport}
+            className="h-9 px-3 rounded-xl bg-surface-container dark:bg-slate-800 text-xs font-bold flex items-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer"
+          >
+            <span className="material-symbols-outlined text-[17px] text-primary">summarize</span>
+            <span className="hidden sm:inline">Hisobot</span>
+          </button>
           <button
             type="button"
             onClick={() => navigate('debt-calendar')}
@@ -211,11 +197,14 @@ export const NasiyaScreen: React.FC = () => {
                 <span>Jami Nasiya Balansi ({store.name})</span>
               </div>
               <div className="text-3xl sm:text-4xl font-extrabold mt-2 tabular-nums tracking-tight">
-                {formatSum(stats.totalRemaining)}{' '}
-                <span className="text-base font-semibold text-emerald-100">so‘m</span>
+                {formatSum(summary?.total_debt_amount ?? 0)}{' '}
+                <span className="text-base font-semibold text-emerald-100">
+                  {summary?.currency || 'so‘m'}
+                </span>
               </div>
               <div className="text-xs text-emerald-100/90 mt-1.5">
-                {stats.activeCount} ta faol qarzdor · Undirilgan: {formatSum(stats.collectedTotal)} so‘m
+                {summary?.total_debtors_count ?? 0} ta qarzdor · Bugun undirilgan:{' '}
+                <strong className="tabular-nums">{formatSum(summary?.collected_today ?? 0)} so‘m</strong>
               </div>
             </div>
 
@@ -229,86 +218,40 @@ export const NasiyaScreen: React.FC = () => {
             </button>
           </div>
 
-          <div className="grid grid-cols-2 gap-3 mt-5 pt-4 border-t border-white/15">
+          <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 mt-5 pt-4 border-t border-white/15">
             <div className="rounded-2xl bg-black/20 p-3">
               <div className="flex items-center gap-1.5 text-[11px] font-semibold text-rose-200">
                 <span className="material-symbols-outlined text-[15px]">warning</span>
                 <span>Muddati o‘tgan qarzlar</span>
               </div>
               <div className="text-lg font-extrabold text-white mt-1 tabular-nums">
-                {formatSum(stats.overdueRemaining)} so‘m
+                {formatSum(summary?.overdue_amount ?? 0)} so‘m
               </div>
               <div className="text-[11px] text-rose-200/90 mt-0.5 tabular-nums">
-                {stats.overdueCount} ta kechikkan mijoz
+                {summary?.overdue_debtors_count ?? 0} ta kechikkan mijoz
               </div>
             </div>
             <div className="rounded-2xl bg-white/10 p-3">
               <div className="flex items-center gap-1.5 text-[11px] font-semibold text-emerald-100">
                 <span className="material-symbols-outlined text-[15px]">payments</span>
-                <span>Bugun kutilayotgan tushum</span>
+                <span>Bugun undirilgan tushum</span>
               </div>
               <div className="text-lg font-extrabold text-white mt-1 tabular-nums">
-                {formatSum(stats.todayExpected)} so‘m
+                {formatSum(summary?.collected_today ?? 0)} so‘m
               </div>
-              <div className="text-[11px] text-emerald-100/90 mt-0.5 tabular-nums">
-                {stats.todayCount} ta rejalashtirilgan to‘lov
+              <div className="text-[11px] text-emerald-100/90 mt-0.5">Qarz to‘lovlari</div>
+            </div>
+            <div className="rounded-2xl bg-white/10 p-3">
+              <div className="flex items-center gap-1.5 text-[11px] font-semibold text-emerald-100">
+                <span className="material-symbols-outlined text-[15px]">group</span>
+                <span>Jami qarzdorlar soni</span>
               </div>
+              <div className="text-lg font-extrabold text-white mt-1 tabular-nums">
+                {summary?.total_debtors_count ?? 0} ta
+              </div>
+              <div className="text-[11px] text-emerald-100/90 mt-0.5">Filial bo‘yicha</div>
             </div>
           </div>
-        </section>
-
-        {/* Micro-Metrics Strip */}
-        <section className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-          <button
-            type="button"
-            onClick={() => triggerFilterLoading('today')}
-            className="text-left p-4 rounded-2xl bg-surface-container-lowest dark:bg-slate-900 border border-surface-container dark:border-slate-800 hover:border-primary/40 transition-colors cursor-pointer"
-          >
-            <div className="flex items-center justify-between">
-              <span className="text-[11px] font-bold uppercase tracking-wider text-outline">
-                Bugun kutilmoqda
-              </span>
-              <span className="material-symbols-outlined text-[18px] text-amber-500">today</span>
-            </div>
-            <div className="text-lg font-extrabold text-on-surface dark:text-white mt-1 tabular-nums">
-              {formatSum(stats.todayExpected)} so‘m
-            </div>
-            <div className="text-xs text-outline mt-0.5">{stats.todayCount} ta mijoz</div>
-          </button>
-
-          <button
-            type="button"
-            onClick={() => triggerFilterLoading('upcoming_7d')}
-            className="text-left p-4 rounded-2xl bg-surface-container-lowest dark:bg-slate-900 border border-surface-container dark:border-slate-800 hover:border-primary/40 transition-colors cursor-pointer"
-          >
-            <div className="flex items-center justify-between">
-              <span className="text-[11px] font-bold uppercase tracking-wider text-outline">
-                Yaqin 7 kun
-              </span>
-              <span className="material-symbols-outlined text-[18px] text-primary">date_range</span>
-            </div>
-            <div className="text-lg font-extrabold text-on-surface dark:text-white mt-1 tabular-nums">
-              {formatSum(stats.upcoming7d)} so‘m
-            </div>
-            <div className="text-xs text-outline mt-0.5">{stats.upcomingCount} ta faol hujjat</div>
-          </button>
-
-          <button
-            type="button"
-            onClick={() => triggerFilterLoading('overdue')}
-            className="text-left p-4 rounded-2xl bg-surface-container-lowest dark:bg-slate-900 border border-surface-container dark:border-slate-800 hover:border-error/40 transition-colors cursor-pointer"
-          >
-            <div className="flex items-center justify-between">
-              <span className="text-[11px] font-bold uppercase tracking-wider text-error">
-                Kechikkanlar
-              </span>
-              <span className="material-symbols-outlined text-[18px] text-error">notification_important</span>
-            </div>
-            <div className="text-lg font-extrabold text-error mt-1 tabular-nums">
-              {formatSum(stats.overdueRemaining)} so‘m
-            </div>
-            <div className="text-xs text-error/80 mt-0.5">{stats.overdueCount} ta mijoz kechikmoqda</div>
-          </button>
         </section>
 
         {/* Search + Sort + Filter Tabs */}
@@ -322,7 +265,7 @@ export const NasiyaScreen: React.FC = () => {
                 type="text"
                 value={search}
                 onChange={(e) => setSearch(e.target.value)}
-                placeholder="Mijoz ismi, telefon yoki #QZ raqami..."
+                placeholder="Mijoz ismi yoki telefon raqami..."
                 className="w-full h-11 pl-10 pr-11 rounded-xl bg-surface-container-lowest dark:bg-slate-900 text-sm border border-surface-container dark:border-slate-800 focus:outline-none focus:ring-2 focus:ring-primary/40"
               />
               {search && (
@@ -345,20 +288,22 @@ export const NasiyaScreen: React.FC = () => {
               >
                 <span className="material-symbols-outlined text-[18px] text-primary">sort</span>
                 <span>
-                  {sortMode === 'debt_desc'
+                  {sortMode === 'highest_debt'
                     ? 'Qarz: Yuqoridan'
-                    : sortMode === 'due_asc'
+                    : sortMode === 'nearest_due_date'
                     ? 'Muddat: Yaqin'
+                    : sortMode === 'newest'
+                    ? 'Eng yangi'
                     : 'Ism: A–Z'}
                 </span>
               </button>
               <button
                 type="button"
-                onClick={() => showToast('Qarzdorlar ro‘yxati Excel (.xlsx) fayliga tayyorlandi', 'download')}
+                onClick={handleOpenReport}
                 className="h-11 px-3.5 rounded-xl bg-surface-container-lowest dark:bg-slate-900 border border-surface-container dark:border-slate-800 text-xs font-semibold flex items-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer"
               >
                 <span className="material-symbols-outlined text-[18px] text-primary">table_view</span>
-                <span className="hidden sm:inline">Excel</span>
+                <span className="hidden sm:inline">Hisobot / Excel</span>
               </button>
             </div>
           </div>
@@ -366,19 +311,21 @@ export const NasiyaScreen: React.FC = () => {
           <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar pb-1">
             {(
               [
-                { id: 'all', label: `Barchasi (${storeRecords.length})` },
-                { id: 'overdue', label: `Muddati o‘tgan (${stats.overdueCount})` },
-                { id: 'today', label: `Bugun (${stats.todayCount})` },
-                { id: 'upcoming_7d', label: `Yaqin 7 kun (${stats.upcomingCount})` },
-                { id: 'closed', label: `Yopilganlar (${stats.closedCount})` },
-              ] as { id: FilterTab; label: string }[]
+                { id: 'all', label: 'Barchasi' },
+                { id: 'overdue', label: `Muddati o‘tgan (${summary?.overdue_debtors_count ?? 0})` },
+                { id: 'active', label: 'Faol' },
+                { id: 'paid', label: 'Yopilganlar' },
+              ] as { id: StatusTab; label: string }[]
             ).map((item) => (
               <button
                 key={item.id}
                 type="button"
-                onClick={() => triggerFilterLoading(item.id)}
+                onClick={() => {
+                  setStatusTab(item.id);
+                  setPage(1);
+                }}
                 className={`px-3.5 py-2 rounded-xl text-xs font-semibold whitespace-nowrap shrink-0 cursor-pointer transition-colors ${
-                  tab === item.id
+                  statusTab === item.id
                     ? 'bg-primary text-on-primary shadow-xs'
                     : 'bg-surface-container-lowest dark:bg-slate-900 text-on-surface-variant dark:text-slate-300 border border-surface-container dark:border-slate-800'
                 }`}
@@ -390,9 +337,20 @@ export const NasiyaScreen: React.FC = () => {
         </section>
 
         {/* Debtors List */}
-        {listLoading ? (
+        {loading ? (
           <ListRowSkeleton rows={4} />
-        ) : filtered.length === 0 ? (
+        ) : error ? (
+          <div className="p-6 rounded-2xl bg-rose-50 dark:bg-rose-950/30 border border-rose-200 dark:border-rose-900/50 text-center space-y-3">
+            <p className="text-xs font-semibold text-error">{error}</p>
+            <button
+              type="button"
+              onClick={() => void fetchDebtors()}
+              className="h-9 px-4 rounded-xl bg-error text-on-error text-xs font-bold cursor-pointer"
+            >
+              Qayta yuklash
+            </button>
+          </div>
+        ) : items.length === 0 ? (
           <div className="bg-surface-container-lowest dark:bg-slate-900 rounded-2xl p-8 text-center space-y-3 border border-surface-container dark:border-slate-800">
             <span className="material-symbols-outlined text-[40px] text-outline">credit_score</span>
             <h3 className="text-sm font-bold">Qarzdorlar topilmadi</h3>
@@ -410,26 +368,28 @@ export const NasiyaScreen: React.FC = () => {
           </div>
         ) : (
           <div className="grid grid-cols-1 lg:grid-cols-2 gap-3.5">
-            {filtered.map((rec) => {
-              const remaining = Math.max(0, rec.totalDebt - rec.paidAmount);
-              const pct = rec.totalDebt > 0 ? Math.round((rec.paidAmount / rec.totalDebt) * 100) : 100;
-              const docs = getDebtorDocuments(rec);
-              const activeDocCount = docs.filter((d) => d.totalAmount - d.paidAmount > 0).length;
-              const tone = getDebtorTone(rec);
+            {items.map((d) => {
+              const remaining = Math.max(0, Number(d.total_debt || 0));
+              const totalPaid = Math.max(0, Number(d.total_paid || 0));
+              const denom = remaining + totalPaid;
+              const pct = denom > 0 ? Math.round((totalPaid / denom) * 100) : 100;
+              const tone = getDebtorTone(d);
+              const limitExceeded =
+                d.credit_limit !== null && d.credit_limit !== undefined && remaining > d.credit_limit;
 
               return (
                 <div
-                  key={rec.id}
+                  key={d.id}
                   className="bg-surface-container-lowest dark:bg-slate-900 rounded-2xl p-4 shadow-xs border border-surface-container dark:border-slate-800 flex flex-col justify-between gap-3.5"
                 >
                   <div
-                    onClick={() => navigate('debtor-profile', { debtorId: rec.id })}
+                    onClick={() => navigate('debtor-profile', { debtorId: String(d.id) })}
                     className="space-y-3 cursor-pointer"
                   >
                     <div className="flex items-start justify-between gap-3">
                       <div className="flex items-center gap-3 min-w-0">
                         <div className="w-11 h-11 rounded-2xl bg-primary/10 text-primary dark:bg-emerald-950/60 dark:text-emerald-300 font-extrabold text-sm flex items-center justify-center shrink-0">
-                          {rec.customerName
+                          {d.full_name
                             .split(' ')
                             .slice(0, 2)
                             .map((w) => w[0])
@@ -439,43 +399,63 @@ export const NasiyaScreen: React.FC = () => {
                         <div className="min-w-0">
                           <div className="flex items-center gap-2 flex-wrap">
                             <h4 className="text-base font-bold text-on-surface dark:text-white truncate">
-                              {rec.customerName}
+                              {d.full_name}
                             </h4>
                             <span className={`px-2 py-0.5 rounded-full text-[10px] font-bold ${tone.badgeCls}`}>
                               {tone.label}
                             </span>
+                            {limitExceeded && (
+                              <span className="px-2 py-0.5 rounded-full bg-rose-100 text-error text-[10px] font-bold">
+                                Limit oshgan
+                              </span>
+                            )}
                           </div>
-                          <div className="text-xs text-outline mt-0.5 flex items-center gap-2">
-                            <span>{rec.customerPhone}</span>
-                            <span>·</span>
-                            <span>{activeDocCount || docs.length} ta hujjat</span>
+                          <div className="text-xs text-outline mt-0.5 flex flex-wrap items-center gap-x-2">
+                            <span>{d.phone || 'Telefon yo‘q'}</span>
+                            {d.last_transaction_at && (
+                              <span>· Oxirgi: {formatDateShort(d.last_transaction_at)}</span>
+                            )}
                           </div>
                         </div>
                       </div>
 
                       <div className="text-right shrink-0">
-                        <div className="text-[11px] text-outline">Muddat: {rec.dueDate}</div>
+                        <div className="text-[11px] text-outline">
+                          Muddat: {d.nearest_due_date ? formatDateShort(d.nearest_due_date) : '—'}
+                        </div>
                         <div className={`text-base font-extrabold tabular-nums ${tone.amountCls}`}>
                           {formatSum(remaining)} so‘m
                         </div>
+                        {d.overdue_amount > 0 && (
+                          <div className="text-[10px] text-error font-bold tabular-nums">
+                            Kechikkan: {formatSum(d.overdue_amount)}
+                          </div>
+                        )}
                       </div>
                     </div>
 
-                    <p className="text-xs text-on-surface-variant dark:text-slate-300 bg-surface-container-low dark:bg-slate-800/80 px-3 py-2 rounded-xl line-clamp-2">
-                      {rec.itemsNote}
-                    </p>
+                    {(d.note || d.credit_limit) && (
+                      <div className="text-xs text-on-surface-variant dark:text-slate-300 bg-surface-container-low dark:bg-slate-800/80 px-3 py-2 rounded-xl flex items-center justify-between gap-2">
+                        <span className="truncate">{d.note || 'Izoh kiritilmagan'}</span>
+                        {d.credit_limit ? (
+                          <span className="text-[11px] font-semibold text-outline shrink-0 tabular-nums">
+                            Limit: {formatSum(d.credit_limit)}
+                          </span>
+                        ) : null}
+                      </div>
+                    )}
 
                     <div className="space-y-1">
                       <div className="flex items-center justify-between text-[11px] text-outline tabular-nums">
-                        <span>To‘langan: {formatSum(rec.paidAmount)} so‘m ({pct}%)</span>
-                        <span>Jami: {formatSum(rec.totalDebt)} so‘m</span>
+                        <span>To‘langan: {formatSum(totalPaid)} so‘m ({pct}%)</span>
+                        <span>Qolgan: {formatSum(remaining)} so‘m</span>
                       </div>
                       <div className="w-full h-2 rounded-full bg-surface-container dark:bg-slate-800 overflow-hidden">
                         <div
                           className={`h-full rounded-full transition-all ${
                             remaining === 0
                               ? 'bg-emerald-500'
-                              : rec.status === 'overdue'
+                              : d.status === 'overdue'
                               ? 'bg-error'
                               : 'bg-primary'
                           }`}
@@ -488,8 +468,8 @@ export const NasiyaScreen: React.FC = () => {
                   {/* Card Quick Actions */}
                   <div className="flex items-center gap-2 pt-2 border-t border-surface-container dark:border-slate-800">
                     <a
-                      href={`tel:${rec.customerPhone.replace(/\s/g, '')}`}
-                      onClick={() => showToast(`${rec.customerName}ga qo‘ng‘iroq qilinmoqda`, 'call')}
+                      href={`tel:${(d.phone || '').replace(/\s/g, '')}`}
+                      onClick={() => showToast(`${d.full_name}ga qo‘ng‘iroq qilinmoqda`, 'call')}
                       className="w-10 h-10 rounded-xl bg-surface-container dark:bg-slate-800 text-on-surface dark:text-slate-200 flex items-center justify-center shrink-0 hover:bg-surface-container-high transition-colors"
                       title="Qo‘ng‘iroq qilish"
                     >
@@ -500,7 +480,7 @@ export const NasiyaScreen: React.FC = () => {
                       onClick={() =>
                         sendDebtReminder({
                           storeId: store.id,
-                          debtorId: rec.id,
+                          debtorId: String(d.id),
                           channel: 'sms',
                         })
                       }
@@ -512,7 +492,7 @@ export const NasiyaScreen: React.FC = () => {
 
                     <button
                       type="button"
-                      onClick={() => navigate('debtor-profile', { debtorId: rec.id })}
+                      onClick={() => navigate('debtor-profile', { debtorId: String(d.id) })}
                       className="flex-1 h-10 px-3 rounded-xl bg-surface-container dark:bg-slate-800 text-xs font-semibold flex items-center justify-center gap-1 whitespace-nowrap cursor-pointer"
                     >
                       <span className="material-symbols-outlined text-[16px]">person</span>
@@ -522,7 +502,7 @@ export const NasiyaScreen: React.FC = () => {
                     {remaining > 0 && (
                       <button
                         type="button"
-                        onClick={() => navigate('repay-debt', { debtorId: rec.id })}
+                        onClick={() => navigate('repay-debt', { debtorId: String(d.id) })}
                         className="flex-1 h-10 px-3 rounded-xl bg-primary hover:bg-primary-container text-on-primary text-xs font-bold flex items-center justify-center gap-1.5 whitespace-nowrap cursor-pointer"
                       >
                         <span className="material-symbols-outlined text-[17px]">payments</span>
@@ -533,6 +513,33 @@ export const NasiyaScreen: React.FC = () => {
                 </div>
               );
             })}
+          </div>
+        )}
+
+        {/* Pagination */}
+        {pagination && pagination.total_pages > 1 && (
+          <div className="flex items-center justify-between gap-3 pt-1">
+            <span className="text-xs text-outline tabular-nums">
+              Sahifa {pagination.current_page} / {pagination.total_pages} ({pagination.total_items} ta)
+            </span>
+            <div className="flex items-center gap-2">
+              <button
+                type="button"
+                disabled={pagination.current_page <= 1}
+                onClick={() => setPage((p) => Math.max(1, p - 1))}
+                className="h-9 px-3 rounded-xl bg-surface-container dark:bg-slate-800 text-xs font-bold disabled:opacity-40 cursor-pointer"
+              >
+                Oldingi
+              </button>
+              <button
+                type="button"
+                disabled={!pagination.has_next}
+                onClick={() => setPage((p) => p + 1)}
+                className="h-9 px-3 rounded-xl bg-primary text-on-primary text-xs font-bold disabled:opacity-40 cursor-pointer"
+              >
+                Keyingi
+              </button>
+            </div>
           </div>
         )}
       </div>
@@ -556,6 +563,109 @@ export const NasiyaScreen: React.FC = () => {
           <span>Yangi Nasiya Qo‘shish</span>
         </button>
       </div>
+
+      {/* Debt Report & Export Modal */}
+      {reportModalOpen && (
+        <div className="fixed inset-0 z-50 bg-inverse-surface/55 backdrop-blur-sm flex items-end sm:items-center justify-center p-0 sm:p-4">
+          <div className="w-full max-w-lg bg-surface-container-lowest dark:bg-slate-900 rounded-t-3xl sm:rounded-3xl p-5 shadow-2xl space-y-4">
+            <div className="flex items-center justify-between">
+              <div>
+                <h3 className="text-base font-extrabold">Nasiya hisoboti va eksport</h3>
+                <p className="text-xs text-outline">{store.name}</p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setReportModalOpen(false)}
+                className="w-9 h-9 rounded-full bg-surface-container dark:bg-slate-800 flex items-center justify-center cursor-pointer"
+              >
+                <span className="material-symbols-outlined text-[18px]">close</span>
+              </button>
+            </div>
+
+            <div className="grid grid-cols-2 gap-2.5 items-end">
+              <div>
+                <label className="text-[11px] font-semibold text-outline block mb-1">Dan</label>
+                <input
+                  type="date"
+                  value={reportFrom}
+                  onChange={(e) => setReportFrom(e.target.value)}
+                  className="w-full h-10 px-3 rounded-xl bg-surface-container-low dark:bg-slate-800 text-xs"
+                />
+              </div>
+              <div>
+                <label className="text-[11px] font-semibold text-outline block mb-1">Gacha</label>
+                <input
+                  type="date"
+                  value={reportTo}
+                  onChange={(e) => setReportTo(e.target.value)}
+                  className="w-full h-10 px-3 rounded-xl bg-surface-container-low dark:bg-slate-800 text-xs"
+                />
+              </div>
+            </div>
+
+            <button
+              type="button"
+              onClick={() => void loadReport()}
+              disabled={reportLoading}
+              className="w-full h-10 rounded-xl bg-surface-container dark:bg-slate-800 text-xs font-bold cursor-pointer"
+            >
+              {reportLoading ? 'Hisoblanmoqda...' : 'Hisobotni ko‘rish'}
+            </button>
+
+            {reportData && (
+              <div className="grid grid-cols-2 gap-2.5 text-xs">
+                <div className="p-3 rounded-xl bg-surface-container-low dark:bg-slate-800">
+                  <span className="text-outline block">Davr boshi qoldiq (opening_balance)</span>
+                  <strong className="text-sm tabular-nums mt-0.5 block">
+                    {formatSum(reportData.opening_balance)} {reportData.currency}
+                  </strong>
+                </div>
+                <div className="p-3 rounded-xl bg-surface-container-low dark:bg-slate-800">
+                  <span className="text-outline block">Berilgan nasiyalar (total_issued)</span>
+                  <strong className="text-sm text-amber-600 tabular-nums mt-0.5 block">
+                    +{formatSum(reportData.total_issued)} {reportData.currency}
+                  </strong>
+                </div>
+                <div className="p-3 rounded-xl bg-emerald-50/70 dark:bg-emerald-950/30">
+                  <span className="text-emerald-700 dark:text-emerald-300 block">
+                    Undirilgan (total_collected)
+                  </span>
+                  <strong className="text-sm text-emerald-700 dark:text-emerald-300 tabular-nums mt-0.5 block">
+                    -{formatSum(reportData.total_collected)} {reportData.currency}
+                  </strong>
+                </div>
+                <div className="p-3 rounded-xl bg-rose-50/70 dark:bg-rose-950/30">
+                  <span className="text-error block">Qolgan balans (outstanding_balance)</span>
+                  <strong className="text-sm text-error tabular-nums mt-0.5 block">
+                    {formatSum(reportData.outstanding_balance)} {reportData.currency}
+                  </strong>
+                </div>
+              </div>
+            )}
+
+            <div className="grid grid-cols-2 gap-2.5 pt-1">
+              <button
+                type="button"
+                disabled={Boolean(exportingFormat)}
+                onClick={() => void handleExportReport('pdf')}
+                className="h-11 rounded-xl bg-rose-50 dark:bg-rose-950/40 text-error text-xs font-bold flex items-center justify-center gap-1.5 cursor-pointer"
+              >
+                <span className="material-symbols-outlined text-[18px]">picture_as_pdf</span>
+                <span>{exportingFormat === 'pdf' ? 'Yuklanmoqda...' : 'PDF yuklash'}</span>
+              </button>
+              <button
+                type="button"
+                disabled={Boolean(exportingFormat)}
+                onClick={() => void handleExportReport('xlsx')}
+                className="h-11 rounded-xl bg-primary text-on-primary text-xs font-bold flex items-center justify-center gap-1.5 cursor-pointer"
+              >
+                <span className="material-symbols-outlined text-[18px]">table_view</span>
+                <span>{exportingFormat === 'xlsx' ? 'Yuklanmoqda...' : 'Excel (.xlsx)'}</span>
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
     </AppShell>
   );
 };

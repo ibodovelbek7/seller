@@ -1,5 +1,6 @@
 import React, { useState } from 'react';
 import { AppShell } from '../components/AppShell';
+import { PosStepBar } from '../components/PosStepBar';
 import { useApp } from '../context/AppContext';
 import { formatSum } from '../data/seedData';
 import { PosCheckoutDraft } from '../types';
@@ -9,16 +10,32 @@ export const PosCheckoutScreen: React.FC = () => {
     posCart,
     posDiscount,
     posCheckoutDraft,
+    posCurrentShift,
+    nasiyaRecords,
     updatePosCheckoutDraft,
+    completePosCheckoutSale,
     navigate,
+    showToast,
   } = useApp();
 
   const [showItems, setShowItems] = useState(false);
+  const [submitting, setSubmitting] = useState(false);
 
   const subtotal = posCart.reduce((acc, item) => acc + item.qty * item.unitPrice, 0);
   const effectiveDiscount = Math.min(subtotal, Math.max(0, posDiscount));
   const finalTotal = Math.max(0, subtotal - effectiveDiscount);
   const totalQty = posCart.reduce((acc, item) => acc + item.qty, 0);
+
+  const mixCash = Math.max(0, posCheckoutDraft.mixCashAmount || 0);
+  const mixCard = Math.max(0, posCheckoutDraft.mixCardAmount || 0);
+  const mixPaid = mixCash + mixCard;
+  const mixDebtDiff = Math.max(0, finalTotal - mixPaid);
+  const mixChange = Math.max(0, mixPaid - finalTotal);
+
+  const selectedDebtor = !posCheckoutDraft.newDebtor
+    ? nasiyaRecords.find((r) => r.id === posCheckoutDraft.debtorId) || null
+    : null;
+  const hasDebtorForPartialMix = Boolean(posCheckoutDraft.newDebtor || selectedDebtor);
 
   const options: {
     id: PosCheckoutDraft['paymentChannel'];
@@ -49,6 +66,13 @@ export const PosCheckoutScreen: React.FC = () => {
       toneClass: 'bg-purple-50 dark:bg-purple-950/50 text-purple-700 dark:text-purple-400',
     },
     {
+      id: 'mix',
+      title: 'Aralash to‘lov (Naqd + Karta)',
+      subtitle: 'Bir qismi naqd, bir qismi karta (yoki qoldiq nasiya)',
+      icon: 'splitscreen',
+      toneClass: 'bg-teal-50 dark:bg-teal-950/50 text-teal-700 dark:text-teal-400',
+    },
+    {
       id: 'nasiya',
       title: 'Nasiya (Qarzga savdo)',
       subtitle: 'Mijoz nomiga qarz hujjati va muddat biriktirish',
@@ -57,7 +81,20 @@ export const PosCheckoutScreen: React.FC = () => {
     },
   ];
 
-  const handleContinue = () => {
+  const handleSelectChannel = (id: PosCheckoutDraft['paymentChannel']) => {
+    if (id === 'mix' && posCheckoutDraft.mixCashAmount === 0 && posCheckoutDraft.mixCardAmount === 0) {
+      const half = Math.round(finalTotal / 2);
+      updatePosCheckoutDraft({
+        paymentChannel: 'mix',
+        mixCashAmount: half,
+        mixCardAmount: Math.max(0, finalTotal - half),
+      });
+      return;
+    }
+    updatePosCheckoutDraft({ paymentChannel: id });
+  };
+
+  const handleContinue = async () => {
     if (posCart.length === 0) {
       navigate('pos');
       return;
@@ -71,14 +108,40 @@ export const PosCheckoutScreen: React.FC = () => {
     } else if (ch === 'online') {
       updatePosCheckoutDraft({ cardSubTab: 'qr' });
       navigate('pos-card-payment');
+    } else if (ch === 'mix') {
+      if (mixPaid <= 0) {
+        showToast('Naqd yoki karta summasini kiriting', 'warning');
+        return;
+      }
+      if (mixDebtDiff > 0 && !hasDebtorForPartialMix) {
+        navigate('pos-debtor-search');
+        return;
+      }
+      setSubmitting(true);
+      const receipt = await completePosCheckoutSale({
+        cashAmount: mixCash,
+        cardAmount: mixCard,
+      });
+      setSubmitting(false);
+      if (receipt) {
+        navigate('pos-receipt', { posTransactionId: receipt.id });
+      }
     } else {
       navigate('pos-nasiya-setup');
     }
   };
 
+  const isMix = posCheckoutDraft.paymentChannel === 'mix';
+
   return (
     <AppShell mode="stack" title="To‘lov turini tanlang">
       <div className="max-w-2xl mx-auto flex flex-col gap-4 pb-28">
+        <PosStepBar
+          currentStep={3}
+          shiftOpen={Boolean(posCurrentShift?.is_open)}
+          cartCount={totalQty}
+        />
+
         {/* Total Summary Hero */}
         <div className="bg-surface-container-lowest dark:bg-slate-900 rounded-3xl p-5 border border-surface-container/70 dark:border-slate-800 shadow-xs space-y-3">
           <div className="text-xs font-semibold text-outline uppercase tracking-wider">
@@ -107,7 +170,7 @@ export const PosCheckoutScreen: React.FC = () => {
               <button
                 key={opt.id}
                 type="button"
-                onClick={() => updatePosCheckoutDraft({ paymentChannel: opt.id })}
+                onClick={() => handleSelectChannel(opt.id)}
                 className={`w-full text-left p-4 rounded-2xl bg-surface-container-lowest dark:bg-slate-900 border transition-all flex items-center justify-between gap-3 cursor-pointer ${
                   selected
                     ? 'border-primary ring-2 ring-primary/15 shadow-sm'
@@ -143,6 +206,95 @@ export const PosCheckoutScreen: React.FC = () => {
           })}
         </div>
 
+        {/* Mixed Payment Split Panel */}
+        {isMix && (
+          <div className="bg-surface-container-lowest dark:bg-slate-900 rounded-2xl p-4 border border-primary/30 space-y-3.5">
+            <div className="flex items-center justify-between">
+              <span className="text-xs font-extrabold uppercase tracking-wider text-primary">
+                Aralash to‘lov taqsimoti
+              </span>
+              <button
+                type="button"
+                onClick={() => {
+                  const half = Math.round(finalTotal / 2);
+                  updatePosCheckoutDraft({
+                    mixCashAmount: half,
+                    mixCardAmount: Math.max(0, finalTotal - half),
+                  });
+                }}
+                className="text-xs font-bold text-primary cursor-pointer"
+              >
+                50% / 50% bo‘lish
+              </button>
+            </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <div>
+                <label className="text-xs font-bold block mb-1">Naqd summa (so‘m)</label>
+                <input
+                  type="text"
+                  inputMode="numeric"
+                  value={mixCash ? String(mixCash) : ''}
+                  onChange={(e) => {
+                    const v = Number(e.target.value.replace(/\D/g, '') || 0);
+                    updatePosCheckoutDraft({ mixCashAmount: v });
+                  }}
+                  placeholder="0"
+                  className="w-full h-11 px-3.5 rounded-xl bg-surface-container-low dark:bg-slate-800 text-sm font-extrabold tabular-nums focus:outline-none focus:ring-2 focus:ring-primary"
+                />
+              </div>
+              <div>
+                <label className="text-xs font-bold block mb-1">Karta summa (so‘m)</label>
+                <input
+                  type="text"
+                  inputMode="numeric"
+                  value={mixCard ? String(mixCard) : ''}
+                  onChange={(e) => {
+                    const v = Number(e.target.value.replace(/\D/g, '') || 0);
+                    updatePosCheckoutDraft({ mixCardAmount: v });
+                  }}
+                  placeholder="0"
+                  className="w-full h-11 px-3.5 rounded-xl bg-surface-container-low dark:bg-slate-800 text-sm font-extrabold tabular-nums focus:outline-none focus:ring-2 focus:ring-primary"
+                />
+              </div>
+            </div>
+
+            {mixDebtDiff > 0 ? (
+              <div className="p-3 rounded-xl bg-amber-50 dark:bg-amber-950/40 border border-amber-200 dark:border-amber-800 space-y-2 text-xs">
+                <div className="flex items-center justify-between font-bold text-amber-900 dark:text-amber-200">
+                  <span>Nasiyaga qoladigan qism:</span>
+                  <span className="tabular-nums">{formatSum(mixDebtDiff)} so‘m</span>
+                </div>
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-amber-800 dark:text-amber-300 truncate">
+                    {posCheckoutDraft.newDebtor
+                      ? `Yangi mijoz: ${posCheckoutDraft.newDebtor.fullName}`
+                      : selectedDebtor
+                      ? `Mijoz: ${selectedDebtor.customerName}`
+                      : 'Yetmagan qism uchun qarzdor tanlang'}
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => navigate('pos-debtor-search')}
+                    className="px-2.5 py-1 rounded-lg bg-primary text-on-primary text-[11px] font-bold shrink-0 cursor-pointer"
+                  >
+                    {hasDebtorForPartialMix ? 'Almashtirish' : 'Mijoz tanlash'}
+                  </button>
+                </div>
+              </div>
+            ) : (
+              <div className="p-3 rounded-xl bg-emerald-50 dark:bg-emerald-950/40 border border-emerald-200 dark:border-emerald-800 flex items-center justify-between text-xs font-bold text-emerald-800 dark:text-emerald-200">
+                <span>To‘liq qoplandi {mixChange > 0 ? '(Qaytim mavjud)' : ''}</span>
+                <span className="tabular-nums">
+                  {mixChange > 0
+                    ? `Qaytim: ${formatSum(mixChange)} so‘m`
+                    : `${formatSum(mixPaid)} so‘m`}
+                </span>
+              </div>
+            )}
+          </div>
+        )}
+
         {/* Collapsible Items Accordion */}
         <div className="bg-surface-container-lowest dark:bg-slate-900 rounded-2xl border border-surface-container/70 dark:border-slate-800 overflow-hidden">
           <button
@@ -177,11 +329,19 @@ export const PosCheckoutScreen: React.FC = () => {
         <div className="max-w-2xl mx-auto">
           <button
             type="button"
-            disabled={posCart.length === 0}
-            onClick={handleContinue}
+            disabled={posCart.length === 0 || submitting}
+            onClick={() => void handleContinue()}
             className="w-full h-12 rounded-xl bg-primary hover:bg-primary-container disabled:opacity-40 text-on-primary text-sm font-bold flex items-center justify-center gap-2 shadow-sm cursor-pointer"
           >
-            <span>Davom etish</span>
+            <span>
+              {submitting
+                ? 'Chek yaratilmoqda...'
+                : isMix
+                ? mixDebtDiff > 0 && !hasDebtorForPartialMix
+                  ? 'Qarzdor tanlashga o‘tish'
+                  : 'Aralash to‘lovni tasdiqlash'
+                : 'Davom etish'}
+            </span>
             <span className="material-symbols-outlined text-[19px]">arrow_forward</span>
           </button>
         </div>

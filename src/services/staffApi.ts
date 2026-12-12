@@ -3,16 +3,33 @@ import { apiEnvelope, generateIdempotencyKey } from './apiClient';
 export interface StaffListItemDto {
   staff_id: number | null;
   invitation_id?: number | null;
-  user_id: number | null;
+  user_id?: number | null;
   full_name: string;
   phone: string;
-  avatar_url: string | null;
-  role: { id: number | null; name: string };
+  avatar_url?: string | null;
+  role: { id: number | null; name: string } | null;
   status: 'active' | 'suspended' | 'invited' | string;
   invitation_status?: string | null;
-  salary_type: 'fixed' | 'percent' | 'fixed_plus_percent' | null;
-  joined_at: string | null;
-  permissions: string[];
+  salary_type?: 'fixed' | 'percent' | 'fixed_plus_percent' | null;
+  monthly_salary?: number | null;
+  payment_day?: number | null;
+  joined_at?: string | null;
+  invited_at?: string | null;
+  permissions?: string[];
+  notifications?: {
+    push: boolean;
+    sms: boolean;
+    telegram: boolean;
+  };
+  telegram_linked?: boolean;
+}
+
+export interface StaffTelegramLinkDto {
+  staff_id: number;
+  full_name: string;
+  link: string;
+  code: string;
+  expires_at: string;
 }
 
 export interface StaffListResponseDto {
@@ -219,12 +236,30 @@ export const staffApi = {
   updateStaffMember(
     storeId: number | string,
     staffId: number,
-    payload: { role_id?: number; status?: 'active' | 'suspended' }
+    payload: {
+      role_id?: number;
+      status?: 'active' | 'suspended';
+      receive_bot_notification?: boolean;
+      receive_push_notification?: boolean;
+      receive_sms?: boolean;
+    }
   ): Promise<StaffListItemDto> {
     return apiEnvelope<StaffListItemDto>(`/api/v1/stores/${storeId}/staff/${staffId}`, {
       method: 'PATCH',
       body: payload,
     });
+  },
+
+  generateTelegramLink(
+    storeId: number | string,
+    staffId: number
+  ): Promise<StaffTelegramLinkDto> {
+    return apiEnvelope<StaffTelegramLinkDto>(
+      `/api/v1/stores/${storeId}/staff/${staffId}/telegram-link`,
+      {
+        method: 'POST',
+      }
+    );
   },
 
   getRoles(storeId: number | string): Promise<RolesListResponseDto> {

@@ -63,6 +63,26 @@ export function resolveMediaUrlWithBase(
   return `${cleanBase}/${trimmed}`;
 }
 
+export function joinApiUrl(baseUrl: string | null | undefined, endpoint: string): string {
+  const trimmedEndpoint = endpoint.trim();
+  if (/^https?:\/\//i.test(trimmedEndpoint)) {
+    return trimmedEndpoint;
+  }
+  const normalizedEndpoint = trimmedEndpoint.startsWith('/')
+    ? trimmedEndpoint
+    : `/${trimmedEndpoint}`;
+  const cleanBase = (baseUrl || '').trim().replace(/\/+$/, '');
+  if (!cleanBase) return normalizedEndpoint;
+
+  if (/\/api\/v1$/i.test(cleanBase) && /^\/api\/v1(\/|$|\?)/i.test(normalizedEndpoint)) {
+    return `${cleanBase}${normalizedEndpoint.slice('/api/v1'.length)}`;
+  }
+  if (/\/api$/i.test(cleanBase) && /^\/api(\/|$|\?)/i.test(normalizedEndpoint)) {
+    return `${cleanBase}${normalizedEndpoint.slice('/api'.length)}`;
+  }
+  return `${cleanBase}${normalizedEndpoint}`;
+}
+
 function normalizeTimeHHMM(raw: string | null | undefined, fallback: string): string {
   if (!raw) return fallback;
   const match = raw.trim().match(/^(\d{1,2}):(\d{2})/);

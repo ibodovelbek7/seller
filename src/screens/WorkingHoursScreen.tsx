@@ -3,13 +3,25 @@ import { AppShell } from '../components/AppShell';
 import { useApp } from '../context/AppContext';
 import { DaySchedule } from '../types';
 
+const DEFAULT_WEEK_SCHEDULE: DaySchedule[] = [
+  { key: 'mon', short: 'Du', label: 'Dushanba', isOpen: true, openTime: '09:00', closeTime: '22:00' },
+  { key: 'tue', short: 'Se', label: 'Seshanba', isOpen: true, openTime: '09:00', closeTime: '22:00' },
+  { key: 'wed', short: 'Ch', label: 'Chorshanba', isOpen: true, openTime: '09:00', closeTime: '22:00' },
+  { key: 'thu', short: 'Pa', label: 'Payshanba', isOpen: true, openTime: '09:00', closeTime: '22:00' },
+  { key: 'fri', short: 'Ju', label: 'Juma', isOpen: true, openTime: '09:00', closeTime: '22:00' },
+  { key: 'sat', short: 'Sh', label: 'Shanba', isOpen: true, openTime: '09:00', closeTime: '22:00' },
+  { key: 'sun', short: 'Ya', label: 'Yakshanba', isOpen: true, openTime: '10:00', closeTime: '21:00' },
+];
+
 export const WorkingHoursScreen: React.FC = () => {
   const { stores, selectedStoreId, saveStoreWorkingHours, goBack, showToast } = useApp();
   const store = stores.find((s) => s.id === selectedStoreId) || stores[0];
 
   const [is247, setIs247] = useState<boolean>(store?.is247 ?? false);
   const [days, setDays] = useState<DaySchedule[]>(() =>
-    store ? store.workingHours.map((d) => ({ ...d })) : []
+    store && store.workingHours.length > 0
+      ? store.workingHours.map((d) => ({ ...d }))
+      : DEFAULT_WEEK_SCHEDULE.map((d) => ({ ...d }))
   );
   const [isModified, setIsModified] = useState(false);
   const [saving, setSaving] = useState(false);
@@ -17,7 +29,11 @@ export const WorkingHoursScreen: React.FC = () => {
   useEffect(() => {
     if (!store) return;
     setIs247(store.is247);
-    setDays(store.workingHours.map((d) => ({ ...d })));
+    setDays(
+      store.workingHours.length > 0
+        ? store.workingHours.map((d) => ({ ...d }))
+        : DEFAULT_WEEK_SCHEDULE.map((d) => ({ ...d }))
+    );
     setIsModified(false);
   }, [store?.id, store?.hoursLabel, store?.workingHours]);
 

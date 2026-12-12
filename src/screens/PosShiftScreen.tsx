@@ -1,87 +1,93 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { AppShell } from '../components/AppShell';
+import { PosStepBar } from '../components/PosStepBar';
 import { useApp } from '../context/AppContext';
-import { formatSum } from '../data/seedData';
-import { computeShiftReconciliation } from '../store/nasiyaPosStore';
+import { formatDateTime, formatSum } from '../data/seedData';
 
 export const PosShiftScreen: React.FC = () => {
   const {
     stores,
     selectedStoreId,
-    posShiftOpen,
-    posShifts,
-    posTransactions,
+    posCurrentShift,
+    lastClosedShift,
     zReports,
-    togglePosShift,
-    addPosCashMovement,
+    openPosShift,
     closePosShiftWithZReport,
+    refreshPosState,
     navigate,
     showToast,
   } = useApp();
 
   const store = stores.find((s) => s.id === selectedStoreId) || stores[0];
-  const isOpen = posShiftOpen[store.id] ?? true;
-  const shift = posShifts[store.id] || {
-    storeId: store.id,
-    shiftNumber: 1,
-    registerName: 'Kassa #01',
-    openedAtLabel: 'Bugun, 09:00',
-    openedBy: 'Kassir',
-    openingFloat: 300000,
-    movements: [],
-  };
+  const isOpen = Boolean(posCurrentShift?.is_open);
 
-  const todayTx = useMemo(
-    () =>
-      posTransactions.filter(
-        (t) => t.storeId === store.id && (t.dateBucket ?? 'today') === 'today'
-      ),
-    [posTransactions, store.id]
-  );
+  const openingCash = Number(posCurrentShift?.opening_cash ?? 0);
+  const cashRevenue = Number(posCurrentShift?.cash_revenue ?? 0);
+  const cardRevenue = Number(posCurrentShift?.card_revenue ?? 0);
+  const cashRefunds = Number(posCurrentShift?.cash_refunds ?? 0);
+  const cardRefunds = Number(posCurrentShift?.card_refunds ?? 0);
+  const expectedCash = Number(posCurrentShift?.expected_cash ?? 0);
+  const salesCount = Number(posCurrentShift?.sales_count ?? 0);
+  const totalTurnover = cashRevenue + cardRevenue;
 
-  const recon = useMemo(
-    () => computeShiftReconciliation(shift, todayTx),
-    [shift, todayTx]
-  );
-
-  const [countedCashStr, setCountedCashStr] = useState(String(recon.expectedCashInDrawer));
-  const [movementModal, setMovementModal] = useState<'cash_in' | 'encashment' | null>(null);
-  const [movAmount, setMovAmount] = useState('');
-  const [movReason, setMovReason] = useState('');
+  const [countedCashStr, setCountedCashStr] = useState<string>(String(expectedCash));
+  const [closeNote, setCloseNote] = useState<string>('');
   const [confirmCloseOpen, setConfirmCloseOpen] = useState(false);
+  const [openModalOpen, setOpenModalOpen] = useState(false);
+  const [openingCashInput, setOpeningCashInput] = useState('300000');
+  const [submitting, setSubmitting] = useState(false);
 
-  const countedCash = Number(countedCashStr.replace(/\D/g, '')) || 0;
-  const discrepancy = countedCash - recon.expectedCashInDrawer;
+  useEffect(() => {
+    if (store?.id) {
+      void refreshPosState(store.id);
+    }
+  }, [store?.id, refreshPosState]);
+
+  useEffect(() => {
+    setCountedCashStr(String(expectedCash));
+  }, [expectedCash, posCurrentShift?.id]);
+
+  const countedCash = Math.max(0, Number(countedCashStr.replace(/[^\d.]/g, '')) || 0);
+  const discrepancy = Math.round((countedCash - expectedCash) * 100) / 100;
   const storeZReports = zReports.filter((z) => z.storeId === store.id);
 
-  const handleSaveMovement = (e: React.FormEvent) => {
+  const handleOpenShift = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!movementModal) return;
-    const numeric = Number(movAmount.replace(/\D/g, ''));
-    if (!numeric || numeric <= 0) return;
-    addPosCashMovement({
-      storeId: store.id,
-      type: movementModal,
-      amount: numeric,
-      reason: movReason,
-    });
-    setMovementModal(null);
-    setMovAmount('');
-    setMovReason('');
+    if (submitting) return;
+    setSubmitting(true);
+    try {
+      const amount = Math.max(0, Number(openingCashInput.replace(/\D/g, '')) || 0);
+      const res = await openPosShift(store.id, amount);
+      if (res) {
+        setOpenModalOpen(false);
+      }
+    } finally {
+      setSubmitting(false);
+    }
   };
 
   const handleCloseShift = async () => {
-    await closePosShiftWithZReport({
-      storeId: store.id,
-      actualCash: countedCash,
-    });
-    setConfirmCloseOpen(false);
+    if (submitting || !posCurrentShift?.is_open) return;
+    setSubmitting(true);
+    try {
+      const report = await closePosShiftWithZReport({
+        storeId: store.id,
+        actualCash: countedCash,
+        note: closeNote.trim() || undefined,
+      });
+      if (report) {
+        setConfirmCloseOpen(false);
+        setCloseNote('');
+      }
+    } finally {
+      setSubmitting(false);
+    }
   };
 
   return (
     <AppShell
       mode="stack"
-      title="Kassa Navbatchiligi & Z-Hisobot"
+      title="Kassa Smenasi & Z-Hisobot"
       headerBadge={
         <span
           className={`px-2.5 py-1 rounded-full text-[11px] font-bold ${
@@ -90,23 +96,23 @@ export const PosShiftScreen: React.FC = () => {
               : 'bg-error-container text-error'
           }`}
         >
-          {isOpen ? `Smena #${shift.shiftNumber} ochiq` : 'Smena yopiq'}
+          {isOpen ? `Smena #${posCurrentShift?.id} ochiq` : 'Smena yopiq'}
         </span>
       }
       rightAction={
         <button
           type="button"
-          onClick={() =>
-            showToast(`X-Hisobot (#${shift.shiftNumber}) printerga chiqarildi`, 'print')
-          }
+          onClick={() => void refreshPosState(store.id)}
           className="h-9 px-3 rounded-xl bg-surface-container dark:bg-slate-800 text-xs font-bold flex items-center gap-1.5 cursor-pointer"
         >
-          <span className="material-symbols-outlined text-[17px] text-primary">receipt</span>
-          <span className="hidden sm:inline">X-Hisobot</span>
+          <span className="material-symbols-outlined text-[17px] text-primary">refresh</span>
+          <span className="hidden sm:inline">Yangilash</span>
         </button>
       }
     >
-      <div className="flex flex-col gap-5 pb-24 lg:pb-12">
+      <div className="flex flex-col gap-5 pb-28 lg:pb-12">
+        <PosStepBar currentStep={1} shiftOpen={isOpen} />
+
         {/* Active Shift Banner */}
         <section className="rounded-2xl bg-surface-container-lowest dark:bg-slate-900 border border-surface-container dark:border-slate-800 p-5 shadow-xs flex flex-wrap items-center justify-between gap-4">
           <div className="flex items-center gap-3.5">
@@ -117,26 +123,42 @@ export const PosShiftScreen: React.FC = () => {
                   : 'bg-rose-100 text-error dark:bg-rose-950/60'
               }`}
             >
-              <span className="material-symbols-outlined text-[26px]">point_of_sale</span>
+              <span className="material-symbols-outlined text-[26px]">
+                {isOpen ? 'point_of_sale' : 'lock'}
+              </span>
             </div>
             <div>
               <div className="text-sm font-extrabold text-on-surface dark:text-white">
-                {shift.registerName} · Smena #{shift.shiftNumber}
+                {isOpen ? `${store.name} · Smena #${posCurrentShift?.id}` : `${store.name} · Smena yopiq`}
               </div>
               <div className="text-xs text-outline mt-0.5">
-                Ochildi: {shift.openedAtLabel} · Operator: {shift.openedBy}
+                {isOpen && posCurrentShift
+                  ? `Ochildi: ${formatDateTime(posCurrentShift.opened_at)} · Kassir: ${
+                      posCurrentShift.cashier_name || 'Kassir'
+                    }`
+                  : 'Savdo qilishdan avval yangi kassa smenasini oching'}
               </div>
             </div>
           </div>
 
           <div className="flex items-center gap-2">
-            {!isOpen && (
+            {!isOpen ? (
               <button
                 type="button"
-                onClick={() => togglePosShift(store.id)}
-                className="h-10 px-4 rounded-xl bg-primary text-on-primary text-xs font-bold cursor-pointer"
+                onClick={() => setOpenModalOpen(true)}
+                className="h-10 px-4 rounded-xl bg-primary text-on-primary text-xs font-bold flex items-center gap-1.5 cursor-pointer"
               >
-                Yangi smenani ochish
+                <span className="material-symbols-outlined text-[18px]">lock_open</span>
+                <span>Yangi smena ochish</span>
+              </button>
+            ) : (
+              <button
+                type="button"
+                onClick={() => navigate('pos')}
+                className="h-10 px-4 rounded-xl bg-primary text-on-primary text-xs font-bold flex items-center gap-1.5 cursor-pointer"
+              >
+                <span className="material-symbols-outlined text-[18px]">shopping_bag</span>
+                <span>Kassaga o‘tish</span>
               </button>
             )}
             <button
@@ -144,205 +166,206 @@ export const PosShiftScreen: React.FC = () => {
               onClick={() => navigate('pos-history')}
               className="h-10 px-3.5 rounded-xl bg-surface-container dark:bg-slate-800 text-xs font-bold cursor-pointer"
             >
-              Cheklar ({recon.receiptCount})
+              Cheklar ({salesCount})
             </button>
           </div>
         </section>
 
-        {/* Cash Drawer Reconciliation Matrix */}
-        <section className="rounded-2xl bg-surface-container-lowest dark:bg-slate-900 border border-surface-container dark:border-slate-800 p-5 shadow-xs space-y-4">
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <div>
-              <h3 className="text-sm font-extrabold text-on-surface dark:text-white">
-                Kassa qutisi naqd pul balansi
-              </h3>
-              <p className="text-xs text-outline">Boshlang‘ich qoldiq + tushumlar - chiqimlar</p>
-            </div>
-            <div className="flex items-center gap-2">
-              <button
-                type="button"
-                disabled={!isOpen}
-                onClick={() => setMovementModal('cash_in')}
-                className="h-9 px-3 rounded-xl bg-emerald-50 dark:bg-emerald-950/40 text-emerald-700 dark:text-emerald-300 text-xs font-bold disabled:opacity-40 cursor-pointer"
+        {isOpen && posCurrentShift && (
+          <>
+            {/* Server Cash Drawer Reconciliation Matrix */}
+            <section className="rounded-2xl bg-surface-container-lowest dark:bg-slate-900 border border-surface-container dark:border-slate-800 p-5 shadow-xs space-y-4">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div>
+                  <h3 className="text-sm font-extrabold text-on-surface dark:text-white">
+                    Kassa qutisi naqd pul hisobi
+                  </h3>
+                  <p className="text-xs text-outline">
+                    Boshlang‘ich naqd + naqd tushum - naqd qaytarishlar
+                  </p>
+                </div>
+                <span className="px-2.5 py-1 rounded-full bg-surface-container dark:bg-slate-800 text-[11px] font-bold tabular-nums">
+                  {salesCount} ta savdo
+                </span>
+              </div>
+
+              <div className="divide-y divide-surface-container dark:divide-slate-800 text-xs">
+                <div className="py-2.5 flex items-center justify-between">
+                  <span className="text-outline">Boshlang‘ich qoldiq (opening_cash)</span>
+                  <span className="font-bold tabular-nums">{formatSum(openingCash)} so‘m</span>
+                </div>
+                <div className="py-2.5 flex items-center justify-between">
+                  <span className="text-outline">Naqd savdo tushumi (cash_revenue)</span>
+                  <span className="font-bold text-emerald-600 tabular-nums">
+                    +{formatSum(cashRevenue)} so‘m
+                  </span>
+                </div>
+                <div className="py-2.5 flex items-center justify-between">
+                  <span className="text-outline">Naqd qaytarishlar (cash_refunds)</span>
+                  <span className="font-bold text-error tabular-nums">
+                    -{formatSum(cashRefunds)} so‘m
+                  </span>
+                </div>
+                <div className="pt-3 flex items-center justify-between text-sm font-extrabold">
+                  <span>Kutilayotgan naqd qoldiq (expected_cash)</span>
+                  <span className="text-primary text-lg tabular-nums">
+                    {formatSum(expectedCash)} so‘m
+                  </span>
+                </div>
+              </div>
+            </section>
+
+            {/* Live Actual Cash Count & Note */}
+            <section className="rounded-2xl bg-surface-container-lowest dark:bg-slate-900 border border-surface-container dark:border-slate-800 p-5 shadow-xs space-y-3">
+              <div className="flex items-center justify-between">
+                <label className="text-xs font-bold uppercase tracking-wider text-outline">
+                  Sanalgan haqiqiy naqd pul (actual_cash, so‘m)
+                </label>
+                <button
+                  type="button"
+                  onClick={() => setCountedCashStr(String(expectedCash))}
+                  className="text-xs font-bold text-primary cursor-pointer"
+                >
+                  Tizim summasini qo‘yish
+                </button>
+              </div>
+              <input
+                type="number"
+                min={0}
+                value={countedCashStr}
+                onChange={(e) => setCountedCashStr(e.target.value)}
+                className="w-full h-13 px-4 rounded-xl bg-surface-container-low dark:bg-slate-800 text-xl font-extrabold tabular-nums focus:outline-none focus:ring-2 focus:ring-primary"
+              />
+
+              <div
+                className={`p-3.5 rounded-xl flex items-center justify-between text-xs font-bold ${
+                  discrepancy === 0
+                    ? 'bg-emerald-50 dark:bg-emerald-950/40 text-emerald-700 dark:text-emerald-300'
+                    : discrepancy > 0
+                    ? 'bg-amber-50 dark:bg-amber-950/40 text-amber-800 dark:text-amber-300'
+                    : 'bg-rose-50 dark:bg-rose-950/40 text-error dark:text-rose-300'
+                }`}
               >
-                + Pul kiritish
-              </button>
-              <button
-                type="button"
-                disabled={!isOpen}
-                onClick={() => setMovementModal('encashment')}
-                className="h-9 px-3 rounded-xl bg-rose-50 dark:bg-rose-950/40 text-error text-xs font-bold disabled:opacity-40 cursor-pointer"
-              >
-                - Inkassatsiya
-              </button>
-            </div>
-          </div>
+                <span className="inline-flex items-center gap-1.5">
+                  <span className="material-symbols-outlined text-[18px]">
+                    {discrepancy === 0 ? 'verified' : 'warning'}
+                  </span>
+                  <span>
+                    {discrepancy === 0
+                      ? 'Aniq muvozanat (Farq yo‘q)'
+                      : discrepancy > 0
+                      ? 'Kassada ortiqcha pul aniqlandi'
+                      : 'Kassada kamomad aniqlandi'}
+                  </span>
+                </span>
+                <span className="text-sm font-extrabold tabular-nums">
+                  {discrepancy > 0 ? `+${formatSum(discrepancy)}` : formatSum(discrepancy)} so‘m
+                </span>
+              </div>
 
-          <div className="divide-y divide-surface-container dark:divide-slate-800 text-xs">
-            <div className="py-2.5 flex items-center justify-between">
-              <span className="text-outline">Boshlang‘ich qoldiq (Razmen)</span>
-              <span className="font-bold tabular-nums">{formatSum(recon.openingFloat)} so‘m</span>
-            </div>
-            <div className="py-2.5 flex items-center justify-between">
-              <span className="text-outline">Kunlik naqd savdolar</span>
-              <span className="font-bold text-emerald-600 tabular-nums">
-                +{formatSum(recon.cashSalesTotal)} so‘m
-              </span>
-            </div>
-            <div className="py-2.5 flex items-center justify-between">
-              <span className="text-outline">Nasiya qarz qaytarishlari (Naqd)</span>
-              <span className="font-bold text-emerald-600 tabular-nums">
-                +{formatSum(recon.nasiyaCashRepaymentTotal)} so‘m
-              </span>
-            </div>
-            <div className="py-2.5 flex items-center justify-between">
-              <span className="text-outline">Kassaga qo‘lda kiritilgan pul</span>
-              <span className="font-bold text-emerald-600 tabular-nums">
-                +{formatSum(recon.cashInTotal)} so‘m
-              </span>
-            </div>
-            <div className="py-2.5 flex items-center justify-between">
-              <span className="text-outline">Oraliq inkassatsiya (Seyfga olingan)</span>
-              <span className="font-bold text-error tabular-nums">
-                -{formatSum(recon.encashmentTotal)} so‘m
-              </span>
-            </div>
-            <div className="py-2.5 flex items-center justify-between">
-              <span className="text-outline">Naqd qaytarilgan cheklar (Refund)</span>
-              <span className="font-bold text-error tabular-nums">
-                -{formatSum(recon.refundCashOutTotal)} so‘m
-              </span>
-            </div>
-            <div className="pt-3 flex items-center justify-between text-sm font-extrabold">
-              <span>Kutilayotgan naqd qoldiq (Tizim bo‘yicha)</span>
-              <span className="text-primary text-lg tabular-nums">
-                {formatSum(recon.expectedCashInDrawer)} so‘m
-              </span>
-            </div>
-          </div>
-        </section>
+              <div>
+                <label className="text-xs font-semibold block mb-1 text-outline">
+                  Smena yopish izohi (note, ixtiyoriy)
+                </label>
+                <input
+                  type="text"
+                  value={closeNote}
+                  onChange={(e) => setCloseNote(e.target.value)}
+                  placeholder="Masalan: Kassa muvozanatda, inkassatsiya topshirildi"
+                  className="w-full h-11 px-3.5 rounded-xl bg-surface-container-low dark:bg-slate-800 text-sm focus:outline-none focus:ring-2 focus:ring-primary"
+                />
+              </div>
+            </section>
 
-        {/* Live Actual Cash Count & Discrepancy Detector */}
-        <section className="rounded-2xl bg-surface-container-lowest dark:bg-slate-900 border border-surface-container dark:border-slate-800 p-5 shadow-xs space-y-3">
-          <div className="flex items-center justify-between">
-            <label className="text-xs font-bold uppercase tracking-wider text-outline">
-              Sanalgan haqiqiy naqd pul (so‘m)
-            </label>
-            <button
-              type="button"
-              onClick={() => setCountedCashStr(String(recon.expectedCashInDrawer))}
-              className="text-xs font-bold text-primary cursor-pointer"
-            >
-              Tizim summasini qo‘yish
-            </button>
-          </div>
-          <input
-            type="number"
-            value={countedCashStr}
-            onChange={(e) => setCountedCashStr(e.target.value)}
-            className="w-full h-13 px-4 rounded-xl bg-surface-container-low dark:bg-slate-800 text-xl font-extrabold tabular-nums focus:outline-none focus:ring-2 focus:ring-primary"
-          />
+            {/* Card & Total Turnover Breakdown */}
+            <section className="rounded-2xl bg-surface-container-lowest dark:bg-slate-900 border border-surface-container dark:border-slate-800 p-5 shadow-xs space-y-3">
+              <div className="flex items-center justify-between">
+                <h3 className="text-sm font-extrabold">Jami smena aylanmasi (Naqd + Karta)</h3>
+                <span className="text-base font-extrabold text-primary tabular-nums">
+                  {formatSum(totalTurnover)} so‘m
+                </span>
+              </div>
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5 text-xs">
+                <div className="p-3 rounded-xl bg-surface-container-low dark:bg-slate-800">
+                  <span className="text-outline block">Naqd savdo</span>
+                  <strong className="text-sm tabular-nums mt-0.5 block">
+                    {formatSum(cashRevenue)} so‘m
+                  </strong>
+                </div>
+                <div className="p-3 rounded-xl bg-surface-container-low dark:bg-slate-800">
+                  <span className="text-outline block">Karta savdo (card_revenue)</span>
+                  <strong className="text-sm tabular-nums mt-0.5 block">
+                    {formatSum(cardRevenue)} so‘m
+                  </strong>
+                </div>
+                <div className="p-3 rounded-xl bg-rose-50/70 dark:bg-rose-950/30">
+                  <span className="text-error block font-semibold">Karta qaytarishlar (card_refunds)</span>
+                  <strong className="text-sm text-error tabular-nums mt-0.5 block">
+                    -{formatSum(cardRefunds)} so‘m
+                  </strong>
+                </div>
+              </div>
+            </section>
+          </>
+        )}
 
-          <div
-            className={`p-3.5 rounded-xl flex items-center justify-between text-xs font-bold ${
-              discrepancy === 0
-                ? 'bg-emerald-50 dark:bg-emerald-950/40 text-emerald-700 dark:text-emerald-300'
-                : discrepancy > 0
-                ? 'bg-amber-50 dark:bg-amber-950/40 text-amber-800 dark:text-amber-300'
-                : 'bg-rose-50 dark:bg-rose-950/40 text-error dark:text-rose-300'
-            }`}
-          >
-            <span className="inline-flex items-center gap-1.5">
-              <span className="material-symbols-outlined text-[18px]">
-                {discrepancy === 0 ? 'verified' : 'warning'}
+        {/* Last Closed Shift Summary */}
+        {lastClosedShift && (
+          <section className="rounded-2xl bg-emerald-50/60 dark:bg-emerald-950/20 border border-emerald-200 dark:border-emerald-900/50 p-5 space-y-3">
+            <div className="flex items-center justify-between gap-2">
+              <div className="flex items-center gap-2">
+                <span className="material-symbols-outlined text-[20px] text-primary">
+                  assignment_turned_in
+                </span>
+                <h3 className="text-sm font-extrabold">
+                  Oxirgi yopilgan smena (#{lastClosedShift.id})
+                </h3>
+              </div>
+              <span className="text-[11px] text-outline">
+                {lastClosedShift.closed_at ? formatDateTime(lastClosedShift.closed_at) : '—'}
               </span>
-              <span>
-                {discrepancy === 0
-                  ? 'Aniq muvozanat (Kamomad/Ortiqcha yo‘q)'
-                  : discrepancy > 0
-                  ? 'Kassada ortiqcha pul aniqlandi'
-                  : 'Kassada kamomad aniqlandi'}
-              </span>
-            </span>
-            <span className="text-sm font-extrabold tabular-nums">
-              {discrepancy > 0 ? `+${formatSum(discrepancy)}` : formatSum(discrepancy)} so‘m
-            </span>
-          </div>
-        </section>
-
-        {/* Non-cash & Total Turnover Breakdown */}
-        <section className="rounded-2xl bg-surface-container-lowest dark:bg-slate-900 border border-surface-container dark:border-slate-800 p-5 shadow-xs space-y-3">
-          <div className="flex items-center justify-between">
-            <h3 className="text-sm font-extrabold">Jami smena aylanmasi</h3>
-            <span className="text-base font-extrabold text-primary tabular-nums">
-              {formatSum(recon.totalTurnover)} so‘m
-            </span>
-          </div>
-          <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5 text-xs">
-            <div className="p-3 rounded-xl bg-surface-container-low dark:bg-slate-800">
-              <span className="text-outline block">Terminal (Uzcard/Humo)</span>
-              <strong className="text-sm tabular-nums mt-0.5 block">
-                {formatSum(recon.cardSalesTotal)} so‘m
-              </strong>
             </div>
-            <div className="p-3 rounded-xl bg-surface-container-low dark:bg-slate-800">
-              <span className="text-outline block">Onlayn (Click/Payme)</span>
-              <strong className="text-sm tabular-nums mt-0.5 block">
-                {formatSum(recon.onlineSalesTotal)} so‘m
-              </strong>
+            <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5 text-xs">
+              <div className="p-2.5 rounded-xl bg-white/80 dark:bg-slate-900/60">
+                <span className="text-outline block">Kutilgan naqd</span>
+                <strong className="tabular-nums">{formatSum(lastClosedShift.expected_cash)} so‘m</strong>
+              </div>
+              <div className="p-2.5 rounded-xl bg-white/80 dark:bg-slate-900/60">
+                <span className="text-outline block">Sanalgan naqd</span>
+                <strong className="tabular-nums">
+                  {formatSum(lastClosedShift.actual_cash ?? 0)} so‘m
+                </strong>
+              </div>
+              <div className="p-2.5 rounded-xl bg-white/80 dark:bg-slate-900/60">
+                <span className="text-outline block">Farq</span>
+                <strong
+                  className={`tabular-nums ${
+                    (lastClosedShift.difference ?? 0) === 0 ? 'text-primary' : 'text-error'
+                  }`}
+                >
+                  {formatSum(lastClosedShift.difference ?? 0)} so‘m
+                </strong>
+              </div>
+              <div className="p-2.5 rounded-xl bg-white/80 dark:bg-slate-900/60">
+                <span className="text-outline block">Savdolar / Karta</span>
+                <strong className="tabular-nums">
+                  {lastClosedShift.sales_count} ta · {formatSum(lastClosedShift.card_revenue)}
+                </strong>
+              </div>
             </div>
-            <button
-              type="button"
-              onClick={() => navigate('nasiya')}
-              className="text-left p-3 rounded-xl bg-amber-50/70 dark:bg-amber-950/30 border border-amber-200/70 dark:border-amber-900/40 cursor-pointer"
-            >
-              <span className="text-amber-700 dark:text-amber-300 block font-semibold">
-                Nasiya savdo →
-              </span>
-              <strong className="text-sm tabular-nums mt-0.5 block">
-                {formatSum(recon.nasiyaSalesTotal)} so‘m
-              </strong>
-            </button>
-          </div>
-        </section>
-
-        {/* Recent Cash Drawer Movements */}
-        {shift.movements.length > 0 && (
-          <section className="rounded-2xl bg-surface-container-lowest dark:bg-slate-900 border border-surface-container dark:border-slate-800 p-4 space-y-2.5">
-            <h3 className="text-xs font-bold uppercase tracking-wider text-outline">
-              Smena ichidagi kassa harakatlari ({shift.movements.length})
-            </h3>
-            <div className="divide-y divide-surface-container dark:divide-slate-800 text-xs">
-              {shift.movements.map((m) => {
-                const isIn = m.type === 'cash_in' || m.type === 'nasiya_cash_in';
-                return (
-                  <div key={m.id} className="py-2.5 flex items-center justify-between gap-2">
-                    <div className="min-w-0">
-                      <div className="font-semibold truncate">{m.reason}</div>
-                      <div className="text-[11px] text-outline">
-                        {m.timeLabel} · {m.actorName}
-                      </div>
-                    </div>
-                    <span
-                      className={`font-extrabold tabular-nums shrink-0 ${
-                        isIn ? 'text-emerald-600' : 'text-error'
-                      }`}
-                    >
-                      {isIn ? '+' : '-'}
-                      {formatSum(m.amount)} so‘m
-                    </span>
-                  </div>
-                );
-              })}
-            </div>
+            {lastClosedShift.note && (
+              <div className="text-xs text-outline bg-white/60 dark:bg-slate-900/40 px-3 py-2 rounded-xl">
+                Izoh: {lastClosedShift.note}
+              </div>
+            )}
           </section>
         )}
 
-        {/* Previous Z-Reports */}
+        {/* Saved Z-Reports */}
         {storeZReports.length > 0 && (
           <section className="rounded-2xl bg-surface-container-lowest dark:bg-slate-900 border border-surface-container dark:border-slate-800 p-4 space-y-2.5">
             <h3 className="text-xs font-bold uppercase tracking-wider text-outline">
-              Saqlangan Z-Hisobotlar ({storeZReports.length})
+              Sessiyadagi Z-Hisobotlar ({storeZReports.length})
             </h3>
             <div className="space-y-2">
               {storeZReports.map((z) => (
@@ -389,66 +412,50 @@ export const PosShiftScreen: React.FC = () => {
         </div>
       )}
 
-      {/* Cash In / Encashment Modal */}
-      {movementModal && (
+      {/* Open Shift Modal */}
+      {openModalOpen && (
         <div className="fixed inset-0 z-50 bg-inverse-surface/55 backdrop-blur-sm flex items-end sm:items-center justify-center p-0 sm:p-4">
           <form
-            onSubmit={handleSaveMovement}
+            onSubmit={handleOpenShift}
             className="w-full max-w-md bg-surface-container-lowest dark:bg-slate-900 rounded-t-3xl sm:rounded-3xl p-5 shadow-2xl space-y-4"
           >
             <div className="flex items-center justify-between">
-              <h3 className="text-base font-bold">
-                {movementModal === 'cash_in'
-                  ? 'Kassaga pul kiritish'
-                  : 'Kassadan inkassatsiya olish'}
-              </h3>
+              <h3 className="text-base font-bold">Yangi smena ochish</h3>
               <button
                 type="button"
-                onClick={() => setMovementModal(null)}
+                onClick={() => setOpenModalOpen(false)}
                 className="w-9 h-9 rounded-full bg-surface-container dark:bg-slate-800 flex items-center justify-center cursor-pointer"
               >
                 <span className="material-symbols-outlined text-[18px]">close</span>
               </button>
             </div>
             <div>
-              <label className="text-xs font-semibold block mb-1">Summa (so‘m) *</label>
+              <label className="text-xs font-semibold block mb-1">
+                Kassadagi boshlang‘ich naqd pul (opening_cash, so‘m)
+              </label>
               <input
                 type="number"
+                min={0}
                 required
-                min={1000}
-                value={movAmount}
-                onChange={(e) => setMovAmount(e.target.value)}
-                placeholder="200000"
-                className="w-full h-12 px-3 rounded-xl bg-surface-container-low dark:bg-slate-800 text-base font-bold tabular-nums focus:outline-none focus:ring-2 focus:ring-primary"
-              />
-            </div>
-            <div>
-              <label className="text-xs font-semibold block mb-1">Sabab / Izoh</label>
-              <input
-                type="text"
-                value={movReason}
-                onChange={(e) => setMovReason(e.target.value)}
-                placeholder={
-                  movementModal === 'cash_in'
-                    ? 'Masalan: Qaytim uchun mayda pul'
-                    : 'Masalan: Seyfga topshirildi'
-                }
-                className="w-full h-11 px-3 rounded-xl bg-surface-container-low dark:bg-slate-800 text-sm focus:outline-none focus:ring-2 focus:ring-primary"
+                value={openingCashInput}
+                onChange={(e) => setOpeningCashInput(e.target.value)}
+                className="w-full h-12 px-3.5 rounded-xl bg-surface-container-low dark:bg-slate-800 text-lg font-extrabold tabular-nums focus:outline-none focus:ring-2 focus:ring-primary"
               />
             </div>
             <div className="grid grid-cols-2 gap-2.5">
               <button
                 type="button"
-                onClick={() => setMovementModal(null)}
+                onClick={() => setOpenModalOpen(false)}
                 className="h-11 rounded-xl bg-surface-container dark:bg-slate-800 text-xs font-bold cursor-pointer"
               >
                 Bekor qilish
               </button>
               <button
                 type="submit"
-                className="h-11 rounded-xl bg-primary text-on-primary text-xs font-bold cursor-pointer"
+                disabled={submitting}
+                className="h-11 rounded-xl bg-primary text-on-primary text-xs font-bold disabled:opacity-50 cursor-pointer"
               >
-                Tasdiqlash
+                {submitting ? 'Ochilmoqda...' : 'Smenani ochish'}
               </button>
             </div>
           </form>
@@ -456,15 +463,20 @@ export const PosShiftScreen: React.FC = () => {
       )}
 
       {/* Confirm Close Shift Modal */}
-      {confirmCloseOpen && (
+      {confirmCloseOpen && posCurrentShift && (
         <div className="fixed inset-0 z-50 bg-inverse-surface/55 backdrop-blur-sm flex items-center justify-center p-4">
           <div className="w-full max-w-sm bg-surface-container-lowest dark:bg-slate-900 rounded-3xl p-5 shadow-2xl space-y-4">
             <h3 className="text-base font-extrabold">Smenani yopishni tasdiqlang</h3>
             <p className="text-xs text-outline leading-relaxed">
-              Smena #{shift.shiftNumber} yopiladi va Z-Hisobot fiskal xotiraga muhrlanadi.
-              Sanalgan naqd: <strong>{formatSum(countedCash)} so‘m</strong> (Farq:{' '}
+              Smena #{posCurrentShift.id} yopiladi. Sanalgan naqd:{' '}
+              <strong>{formatSum(countedCash)} so‘m</strong> (Farq:{' '}
               <strong>{formatSum(discrepancy)} so‘m</strong>).
             </p>
+            {closeNote.trim() && (
+              <div className="p-2.5 rounded-xl bg-surface-container-low dark:bg-slate-800 text-xs">
+                Izoh: {closeNote.trim()}
+              </div>
+            )}
             <div className="grid grid-cols-2 gap-2.5">
               <button
                 type="button"
@@ -475,10 +487,11 @@ export const PosShiftScreen: React.FC = () => {
               </button>
               <button
                 type="button"
+                disabled={submitting}
                 onClick={handleCloseShift}
-                className="h-11 rounded-xl bg-error text-on-error text-xs font-bold cursor-pointer"
+                className="h-11 rounded-xl bg-error text-on-error text-xs font-bold disabled:opacity-50 cursor-pointer"
               >
-                Z-Hisobot yopish
+                {submitting ? 'Yopilmoqda...' : 'Z-Hisobot yopish'}
               </button>
             </div>
           </div>

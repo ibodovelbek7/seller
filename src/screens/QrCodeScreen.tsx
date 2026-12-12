@@ -137,7 +137,7 @@ export const QrCodeScreen: React.FC = () => {
             </div>
             <div className="px-2.5 py-1 rounded-full bg-secondary-container text-on-secondary-container text-[11px] font-semibold shrink-0 flex items-center gap-1">
               <span className="w-1.5 h-1.5 rounded-full bg-primary" />
-              <span>{store.category.split('&')[0].trim()}</span>
+              <span>{(store.category || 'Do‘kon').split('&')[0].trim()}</span>
             </div>
           </div>
 

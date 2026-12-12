@@ -209,18 +209,26 @@ export const AppShell: React.FC<AppShellProps> = ({
               { target: 'products' as ScreenId, label: 'Mahsulotlar (Katalog)', icon: 'inventory_2' },
               { target: 'warehouse' as ScreenId, label: 'Ombor va Nakladnoylar', icon: 'warehouse' },
               { target: 'suppliers' as ScreenId, label: 'Ta’minotchilar', icon: 'local_shipping' },
-              { target: 'staff' as ScreenId, label: 'Filial Xodimlari', icon: 'group' },
-              { target: 'staff-invite' as ScreenId, label: 'Xodim taklif qilish', icon: 'person_add' },
-              { target: 'staff-roles' as ScreenId, label: 'Vakolatlar Matritsasi', icon: 'admin_panel_settings' },
-              { target: 'custom-role-editor' as ScreenId, label: 'Maxsus Rollar', icon: 'tune' },
-              { target: 'payroll' as ScreenId, label: 'Ish Haqi (Payroll)', icon: 'payments' },
-              { target: 'staff-audit' as ScreenId, label: 'Xodim Faoliyati Auditi', icon: 'history_edu' },
+              { target: 'staff' as ScreenId, label: 'Xodimlar', icon: 'group' },
               { target: 'reviews' as ScreenId, label: 'Mijozlar Sharhlari', icon: 'reviews' },
               { target: 'working-hours' as ScreenId, label: 'Ish vaqtlari', icon: 'schedule' },
               { target: 'gallery' as ScreenId, label: 'Do‘kon galereyasi', icon: 'photo_library' },
               { target: 'qr-code' as ScreenId, label: 'Do‘kon QR kodi', icon: 'qr_code_2' },
             ].map((sub) => {
-              const active = screen === sub.target;
+              const isStaffRoute =
+                screen === 'staff' ||
+                screen === 'staff-invite' ||
+                screen === 'staff-invitation' ||
+                screen === 'staff-offer-preview' ||
+                screen === 'staff-profile' ||
+                screen === 'staff-roles' ||
+                screen === 'custom-role-editor' ||
+                screen === 'payroll' ||
+                screen === 'salary-settings' ||
+                screen === 'salary-payment' ||
+                screen === 'staff-audit';
+              const active =
+                sub.target === 'staff' ? isStaffRoute : screen === sub.target;
               return (
                 <button
                   key={sub.target}

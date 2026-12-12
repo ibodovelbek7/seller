@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { AppShell } from '../components/AppShell';
 import { SafeImage } from '../components/SafeImage';
 import { useApp } from '../context/AppContext';
@@ -15,14 +15,26 @@ export const EditStoreScreen: React.FC = () => {
   const { stores, selectedStoreId, updateStoreInfo, goBack } = useApp();
   const store = stores.find((s) => s.id === selectedStoreId) || stores[0];
 
-  const [name, setName] = useState(store.name);
-  const [category, setCategory] = useState(store.category);
-  const [phone, setPhone] = useState(store.phone);
-  const [address, setAddress] = useState(store.address);
-  const [landmark, setLandmark] = useState(store.landmark);
-  const [description, setDescription] = useState(store.description);
-  const [coverImage, setCoverImage] = useState(store.coverImage);
-  const [logoImage, setLogoImage] = useState(store.logoImage);
+  const [name, setName] = useState(store?.name || '');
+  const [category, setCategory] = useState(store?.category || STORE_CATEGORIES[0]);
+  const [phone, setPhone] = useState(store?.phone || '');
+  const [address, setAddress] = useState(store?.address || '');
+  const [landmark, setLandmark] = useState(store?.landmark || '');
+  const [description, setDescription] = useState(store?.description || '');
+  const [coverImage, setCoverImage] = useState(store?.coverImage || '');
+  const [logoImage, setLogoImage] = useState(store?.logoImage || '');
+
+  useEffect(() => {
+    if (!store) return;
+    setName(store.name || '');
+    setCategory(store.category || STORE_CATEGORIES[0]);
+    setPhone(store.phone || '');
+    setAddress(store.address || '');
+    setLandmark(store.landmark || '');
+    setDescription(store.description || '');
+    setCoverImage(store.coverImage || '');
+    setLogoImage(store.logoImage || '');
+  }, [store?.id, store?.phone, store?.address]);
 
   const handleImageUpload = (
     e: React.ChangeEvent<HTMLInputElement>,

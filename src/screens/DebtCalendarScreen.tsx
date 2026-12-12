@@ -1,114 +1,148 @@
-import React, { useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { AppShell } from '../components/AppShell';
 import { ListRowSkeleton } from '../components/Skeleton';
 import { useApp } from '../context/AppContext';
-import { formatSum } from '../data/seedData';
-import { getDebtorDocuments } from '../store/nasiyaPosStore';
+import { formatDateShort, formatSum } from '../data/seedData';
+import { DebtCalendarResponseDto, debtsApi } from '../services/debtsApi';
 
-type ViewMode = 'month' | 'week' | 'list';
+const UZ_MONTHS = [
+  'Yanvar',
+  'Fevral',
+  'Mart',
+  'Aprel',
+  'May',
+  'Iyun',
+  'Iyul',
+  'Avgust',
+  'Sentabr',
+  'Oktabr',
+  'Noyabr',
+  'Dekabr',
+];
 
-interface CalendarEventItem {
-  id: string;
-  debtorId: string;
-  docId: string;
-  docNumber: string;
-  customerName: string;
-  customerPhone: string;
-  remaining: number;
-  status: 'overdue' | 'due_today' | 'active' | 'closed';
-  isoDate: string;
-  dayNum: number;
-  monthKey: '2025-02' | '2025-03';
-  dateLabel: string;
+function shiftMonthKey(monthKey: string, delta: number): string {
+  const [yStr, mStr] = monthKey.split('-');
+  const d = new Date(Number(yStr), Number(mStr) - 1 + delta, 1);
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`;
 }
 
 export const DebtCalendarScreen: React.FC = () => {
-  const {
-    stores,
-    selectedStoreId,
-    nasiyaRecords,
-    navigate,
-    sendDebtReminder,
-    showToast,
-  } = useApp();
+  const { stores, selectedStoreId, navigate, showToast } = useApp();
 
   const store = stores.find((s) => s.id === selectedStoreId) || stores[0];
-  const [viewMode, setViewMode] = useState<ViewMode>('month');
-  const [monthKey, setMonthKey] = useState<'2025-02' | '2025-03'>('2025-02');
-  const [selectedDay, setSelectedDay] = useState<number>(28);
-  const [loadingView, setLoadingView] = useState(false);
+  const [monthKey, setMonthKey] = useState<string>(() => new Date().toISOString().slice(0, 7));
+  const [selectedDay, setSelectedDay] = useState<number>(() => new Date().getDate());
+  const [viewMode, setViewMode] = useState<'month' | 'list'>('month');
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState<string | null>(null);
+  const [calendarData, setCalendarData] = useState<DebtCalendarResponseDto | null>(null);
 
-  const switchView = (next: ViewMode) => {
-    if (next === viewMode) return;
-    setViewMode(next);
-    setLoadingView(true);
-    window.setTimeout(() => setLoadingView(false), 160);
-  };
+  const fetchCalendar = useCallback(async () => {
+    if (!store?.id || !monthKey) return;
+    setLoading(true);
+    setError(null);
+    try {
+      const res = await debtsApi.getCalendar(store.id, monthKey);
+      setCalendarData(res);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'To‘lov taqvimini yuklab bo‘lmadi');
+    } finally {
+      setLoading(false);
+    }
+  }, [store?.id, monthKey]);
 
-  const events = useMemo<CalendarEventItem[]>(() => {
-    const list: CalendarEventItem[] = [];
-    nasiyaRecords
-      .filter((r) => r.storeId === store.id)
-      .forEach((rec) => {
-        const docs = getDebtorDocuments(rec);
-        docs.forEach((doc) => {
-          const rem = Math.max(0, doc.totalAmount - doc.paidAmount);
-          const iso = doc.dueIsoDate || rec.dueIsoDate || '2025-02-28';
-          const parts = iso.split('-');
-          const mKey: '2025-02' | '2025-03' =
-            parts[1] === '03' ? '2025-03' : '2025-02';
-          const dayNum = Number(parts[2]) || 28;
-          list.push({
-            id: `${rec.id}-${doc.id}`,
-            debtorId: rec.id,
-            docId: doc.id,
-            docNumber: doc.docNumber,
-            customerName: rec.customerName,
-            customerPhone: rec.customerPhone,
-            remaining: rem,
-            status: rem === 0 ? 'closed' : doc.status,
-            isoDate: iso,
-            dayNum,
-            monthKey: mKey,
-            dateLabel: doc.dueDateLabel,
-          });
-        });
-      });
-    return list;
-  }, [nasiyaRecords, store.id]);
+  useEffect(() => {
+    void fetchCalendar();
+  }, [fetchCalendar]);
 
-  const monthEvents = useMemo(
-    () => events.filter((e) => e.monthKey === monthKey),
-    [events, monthKey]
+  const { year, monthIndex, monthLabel, daysInMonth, startOffset } = useMemo(() => {
+    const [yStr, mStr] = monthKey.split('-');
+    const y = Number(yStr) || new Date().getFullYear();
+    const mIdx = Math.max(0, Math.min(11, (Number(mStr) || 1) - 1));
+    const firstDay = new Date(y, mIdx, 1);
+    const jsDay = firstDay.getDay(); // 0=Sun..6=Sat
+    const monStartOffset = (jsDay + 6) % 7; // Mon=0..Sun=6
+    const totalDays = new Date(y, mIdx + 1, 0).getDate();
+    return {
+      year: y,
+      monthIndex: mIdx,
+      monthLabel: `${UZ_MONTHS[mIdx]} ${y}`,
+      daysInMonth: totalDays,
+      startOffset: monStartOffset,
+    };
+  }, [monthKey]);
+
+  useEffect(() => {
+    if (selectedDay > daysInMonth) {
+      setSelectedDay(1);
+    }
+  }, [daysInMonth, selectedDay]);
+
+  const daysList = calendarData?.days || [];
+  const daysByNumber = useMemo(() => {
+    const map = new Map<
+      number,
+      { date: string; expected_amount: number; debtors_count: number; debts_count: number }
+    >();
+    daysList.forEach((d) => {
+      const dayPart = Number(d.date.split('-')[2]);
+      if (Number.isFinite(dayPart) && dayPart >= 1) {
+        map.set(dayPart, d);
+      }
+    });
+    return map;
+  }, [daysList]);
+
+  const monthExpectedTotal = daysList.reduce(
+    (acc, d) => acc + Number(d.expected_amount || 0),
+    0
+  );
+  const totalScheduledDebts = daysList.reduce(
+    (acc, d) => acc + Number(d.debts_count || 0),
+    0
+  );
+  const selectedIso = `${monthKey}-${String(selectedDay).padStart(2, '0')}`;
+  const selectedDayInfo = daysByNumber.get(selectedDay) || null;
+  const activeDaysSorted = useMemo(
+    () =>
+      [...daysList]
+        .filter((d) => d.expected_amount > 0 || d.debts_count > 0)
+        .sort((a, b) => a.date.localeCompare(b.date)),
+    [daysList]
   );
 
-  const monthExpectedTotal = monthEvents
-    .filter((e) => e.status !== 'closed')
-    .reduce((acc, e) => acc + e.remaining, 0);
-  const monthOverdueTotal = monthEvents
-    .filter((e) => e.status === 'overdue')
-    .reduce((acc, e) => acc + e.remaining, 0);
-
-  const daysInMonth = monthKey === '2025-02' ? 28 : 31;
-  const startOffset = monthKey === '2025-02' ? 5 : 5; // Feb 1 2025 = Sat (index 5 Mon=0), Mar 1 2025 = Sat (index 5)
-
-  const selectedDayEvents = monthEvents.filter((e) => e.dayNum === selectedDay);
-
-  const handleBulkReminder = () => {
-    const overdueList = events.filter((e) => e.status === 'overdue' && e.remaining > 0);
-    if (overdueList.length === 0) {
-      showToast('Kechikkan qarzdorlar mavjud emas', 'check_circle');
+  const handleDownloadIcs = () => {
+    if (activeDaysSorted.length === 0) {
+      showToast('Tanlangan oyda eksport qilinadigan to‘lov sanasi yo‘q', 'info');
       return;
     }
-    overdueList.forEach((ev) => {
-      sendDebtReminder({
-        storeId: store.id,
-        debtorId: ev.debtorId,
-        docId: ev.docId,
-        channel: 'sms',
-      });
+    const lines = [
+      'BEGIN:VCALENDAR',
+      'VERSION:2.0',
+      'PRODID:-//OlibKel Seller//Debt Calendar//UZ',
+    ];
+    activeDaysSorted.forEach((d) => {
+      const compactDate = d.date.replace(/-/g, '');
+      lines.push('BEGIN:VEVENT');
+      lines.push(`UID:debt-${store.id}-${compactDate}@olibkel.app`);
+      lines.push(`DTSTART;VALUE=DATE:${compactDate}`);
+      lines.push(
+        `SUMMARY:Nasiya tushumi: ${formatSum(d.expected_amount)} ${calendarData?.currency || 'UZS'}`
+      );
+      lines.push(
+        `DESCRIPTION:${d.debtors_count} ta qarzdor, ${d.debts_count} ta qarz hujjati (${store.name})`
+      );
+      lines.push('END:VEVENT');
     });
-    showToast(`${overdueList.length} ta kechikkan mijozga SMS eslatma yuborildi`, 'sms');
+    lines.push('END:VCALENDAR');
+    const blob = new Blob([lines.join('\r\n')], { type: 'text/calendar;charset=utf-8;' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `debt-calendar-${store.id}-${monthKey}.ics`;
+    a.click();
+    URL.revokeObjectURL(url);
+    showToast('Taqvim (.ics) fayli yuklab olindi', 'event_available');
   };
 
   return (
@@ -118,68 +152,67 @@ export const DebtCalendarScreen: React.FC = () => {
       rightAction={
         <button
           type="button"
-          onClick={() => showToast('Taqvim (.ics) fayli yuklab olindi', 'event_available')}
+          onClick={handleDownloadIcs}
           className="h-9 px-3 rounded-xl bg-surface-container dark:bg-slate-800 text-xs font-bold flex items-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer"
         >
           <span className="material-symbols-outlined text-[17px] text-primary">download</span>
-          <span className="hidden sm:inline">.ICS Sinxron</span>
+          <span className="hidden sm:inline">.ICS yuklash</span>
         </button>
       }
     >
       <div className="flex flex-col gap-5 pb-14">
-        {/* Top Switcher & Month Nav */}
+        {/* Top Switcher & Dynamic Month Nav */}
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div className="flex bg-surface-container dark:bg-slate-800 p-1 rounded-xl">
-            {(
-              [
-                { id: 'month', label: 'Oylik' },
-                { id: 'week', label: 'Haftalik' },
-                { id: 'list', label: 'Ro‘yxat' },
-              ] as { id: ViewMode; label: string }[]
-            ).map((v) => (
-              <button
-                key={v.id}
-                type="button"
-                onClick={() => switchView(v.id)}
-                className={`px-3.5 py-1.5 rounded-lg text-xs font-bold cursor-pointer ${
-                  viewMode === v.id
-                    ? 'bg-surface-container-lowest dark:bg-slate-900 text-primary shadow-xs'
-                    : 'text-outline'
-                }`}
-              >
-                {v.label}
-              </button>
-            ))}
-          </div>
-
-          <div className="flex items-center gap-2">
             <button
               type="button"
-              onClick={() => {
-                setMonthKey('2025-02');
-                setSelectedDay(25);
-              }}
-              className={`h-9 px-3 rounded-xl text-xs font-bold cursor-pointer ${
-                monthKey === '2025-02'
-                  ? 'bg-primary text-on-primary'
-                  : 'bg-surface-container dark:bg-slate-800'
+              onClick={() => setViewMode('month')}
+              className={`px-3.5 py-1.5 rounded-lg text-xs font-bold cursor-pointer ${
+                viewMode === 'month'
+                  ? 'bg-surface-container-lowest dark:bg-slate-900 text-primary shadow-xs'
+                  : 'text-outline'
               }`}
             >
-              Fevral 2025
+              Oylik panjara
             </button>
             <button
               type="button"
-              onClick={() => {
-                setMonthKey('2025-03');
-                setSelectedDay(4);
-              }}
-              className={`h-9 px-3 rounded-xl text-xs font-bold cursor-pointer ${
-                monthKey === '2025-03'
-                  ? 'bg-primary text-on-primary'
-                  : 'bg-surface-container dark:bg-slate-800'
+              onClick={() => setViewMode('list')}
+              className={`px-3.5 py-1.5 rounded-lg text-xs font-bold cursor-pointer ${
+                viewMode === 'list'
+                  ? 'bg-surface-container-lowest dark:bg-slate-900 text-primary shadow-xs'
+                  : 'text-outline'
               }`}
             >
-              Mart 2025
+              Ro‘yxat
+            </button>
+          </div>
+
+          <div className="flex items-center gap-1.5">
+            <button
+              type="button"
+              aria-label="Oldingi oy"
+              onClick={() => setMonthKey((prev) => shiftMonthKey(prev, -1))}
+              className="w-9 h-9 rounded-xl bg-surface-container dark:bg-slate-800 flex items-center justify-center cursor-pointer"
+            >
+              <span className="material-symbols-outlined text-[18px]">chevron_left</span>
+            </button>
+            <input
+              type="month"
+              aria-label="Oy tanlash"
+              value={monthKey}
+              onChange={(e) => {
+                if (e.target.value) setMonthKey(e.target.value);
+              }}
+              className="h-9 px-3 rounded-xl bg-surface-container-lowest dark:bg-slate-900 border border-surface-container dark:border-slate-800 text-xs font-bold"
+            />
+            <button
+              type="button"
+              aria-label="Keyingi oy"
+              onClick={() => setMonthKey((prev) => shiftMonthKey(prev, 1))}
+              className="w-9 h-9 rounded-xl bg-surface-container dark:bg-slate-800 flex items-center justify-center cursor-pointer"
+            >
+              <span className="material-symbols-outlined text-[18px]">chevron_right</span>
             </button>
           </div>
         </div>
@@ -188,27 +221,41 @@ export const DebtCalendarScreen: React.FC = () => {
         <div className="grid grid-cols-2 gap-3">
           <div className="p-4 rounded-2xl bg-surface-container-lowest dark:bg-slate-900 border border-surface-container dark:border-slate-800">
             <span className="text-[11px] font-bold uppercase tracking-wider text-outline">
-              {monthKey === '2025-02' ? 'Fevral' : 'Mart'} kutilayotgan tushum
+              {monthLabel} kutilayotgan tushum
             </span>
             <div className="text-xl font-extrabold text-primary mt-1 tabular-nums">
-              {formatSum(monthExpectedTotal)} so‘m
+              {formatSum(monthExpectedTotal)} {calendarData?.currency || 'so‘m'}
             </div>
           </div>
-          <div className="p-4 rounded-2xl bg-rose-50/70 dark:bg-rose-950/25 border border-rose-200/70 dark:border-rose-900/50">
-            <span className="text-[11px] font-bold uppercase tracking-wider text-error">
-              Muddati o‘tgan qarzlar
+          <div className="p-4 rounded-2xl bg-surface-container-lowest dark:bg-slate-900 border border-surface-container dark:border-slate-800">
+            <span className="text-[11px] font-bold uppercase tracking-wider text-outline">
+              Rejalashtirilgan qarz hujjatlari
             </span>
-            <div className="text-xl font-extrabold text-error mt-1 tabular-nums">
-              {formatSum(monthOverdueTotal)} so‘m
+            <div className="text-xl font-extrabold text-on-surface dark:text-white mt-1 tabular-nums">
+              {totalScheduledDebts} ta hujjat
+            </div>
+            <div className="text-[11px] text-outline mt-0.5 tabular-nums">
+              {activeDaysSorted.length} ta to‘lov kuni ({year})
             </div>
           </div>
         </div>
 
-        {loadingView ? (
+        {loading ? (
           <ListRowSkeleton rows={4} />
+        ) : error ? (
+          <div className="p-6 rounded-2xl bg-rose-50 dark:bg-rose-950/30 border border-rose-200 dark:border-rose-900/50 text-center space-y-3">
+            <p className="text-xs font-semibold text-error">{error}</p>
+            <button
+              type="button"
+              onClick={() => void fetchCalendar()}
+              className="h-9 px-4 rounded-xl bg-error text-on-error text-xs font-bold cursor-pointer"
+            >
+              Qayta yuklash
+            </button>
+          </div>
         ) : viewMode === 'month' ? (
           <>
-            {/* Interactive Calendar Matrix */}
+            {/* Interactive Dynamic Calendar Matrix */}
             <section className="rounded-2xl bg-surface-container-lowest dark:bg-slate-900 border border-surface-container dark:border-slate-800 p-4 space-y-3">
               <div className="grid grid-cols-7 text-center text-[11px] font-bold text-outline">
                 {['Du', 'Se', 'Ch', 'Pa', 'Ju', 'Sh', 'Ya'].map((d) => (
@@ -220,15 +267,12 @@ export const DebtCalendarScreen: React.FC = () => {
 
               <div className="grid grid-cols-7 gap-1.5">
                 {Array.from({ length: startOffset }).map((_, idx) => (
-                  <div key={`empty-${idx}`} className="h-12" />
+                  <div key={`empty-${idx}`} className="h-14" />
                 ))}
                 {Array.from({ length: daysInMonth }).map((_, idx) => {
                   const day = idx + 1;
-                  const dayEvs = monthEvents.filter((e) => e.dayNum === day);
-                  const hasOverdue = dayEvs.some((e) => e.status === 'overdue');
-                  const hasToday = dayEvs.some((e) => e.status === 'due_today');
-                  const hasActive = dayEvs.some((e) => e.status === 'active');
-                  const hasClosed = dayEvs.some((e) => e.status === 'closed');
+                  const info = daysByNumber.get(day);
+                  const hasExpected = Boolean(info && (info.expected_amount > 0 || info.debts_count > 0));
                   const isSelected = selectedDay === day;
 
                   return (
@@ -236,175 +280,110 @@ export const DebtCalendarScreen: React.FC = () => {
                       key={day}
                       type="button"
                       onClick={() => setSelectedDay(day)}
-                      className={`h-12 rounded-xl flex flex-col items-center justify-center gap-1 text-xs font-bold cursor-pointer transition-colors ${
+                      className={`h-14 rounded-xl flex flex-col items-center justify-center gap-0.5 text-xs font-bold cursor-pointer transition-colors px-1 ${
                         isSelected
                           ? 'bg-primary text-on-primary shadow-sm'
+                          : hasExpected
+                          ? 'bg-emerald-50/70 dark:bg-emerald-950/30 text-on-surface dark:text-slate-100 border border-emerald-200/70 dark:border-emerald-900/40'
                           : 'hover:bg-surface-container-low dark:hover:bg-slate-800 text-on-surface dark:text-slate-200'
                       }`}
                     >
                       <span className="tabular-nums">{day}</span>
-                      <div className="flex items-center gap-0.5 h-1.5">
-                        {hasOverdue && (
-                          <span className={`w-1.5 h-1.5 rounded-full ${isSelected ? 'bg-white' : 'bg-error'}`} />
-                        )}
-                        {hasToday && (
-                          <span className={`w-1.5 h-1.5 rounded-full ${isSelected ? 'bg-amber-200' : 'bg-amber-500'}`} />
-                        )}
-                        {hasActive && (
-                          <span className={`w-1.5 h-1.5 rounded-full ${isSelected ? 'bg-emerald-200' : 'bg-primary'}`} />
-                        )}
-                        {hasClosed && !hasOverdue && !hasActive && (
-                          <span className={`w-1.5 h-1.5 rounded-full ${isSelected ? 'bg-white/70' : 'bg-emerald-400'}`} />
-                        )}
-                      </div>
+                      {hasExpected && info ? (
+                        <span
+                          className={`text-[9px] font-bold tabular-nums truncate max-w-full ${
+                            isSelected ? 'text-emerald-100' : 'text-primary'
+                          }`}
+                        >
+                          {info.debts_count} ta
+                        </span>
+                      ) : (
+                        <span className="h-2.5" />
+                      )}
                     </button>
                   );
                 })}
               </div>
-
-              <div className="flex flex-wrap items-center gap-4 pt-2 border-t border-surface-container dark:border-slate-800 text-[11px] text-outline">
-                <span className="inline-flex items-center gap-1.5">
-                  <span className="w-2 h-2 rounded-full bg-error" /> Muddati o‘tgan
-                </span>
-                <span className="inline-flex items-center gap-1.5">
-                  <span className="w-2 h-2 rounded-full bg-amber-500" /> Bugun
-                </span>
-                <span className="inline-flex items-center gap-1.5">
-                  <span className="w-2 h-2 rounded-full bg-primary" /> Kutilmoqda
-                </span>
-                <span className="inline-flex items-center gap-1.5">
-                  <span className="w-2 h-2 rounded-full bg-emerald-400" /> To‘langan
-                </span>
-              </div>
             </section>
 
-            {/* Selected Day Details */}
-            <section className="space-y-2.5">
-              <div className="flex items-center justify-between">
+            {/* Selected Day Breakdown */}
+            <section className="rounded-2xl bg-surface-container-lowest dark:bg-slate-900 border border-surface-container dark:border-slate-800 p-4 space-y-3">
+              <div className="flex items-center justify-between gap-2">
                 <h3 className="text-xs font-bold uppercase tracking-wider text-outline">
-                  {selectedDay}-{monthKey === '2025-02' ? 'Fevral' : 'Mart'} to‘lovlari ({selectedDayEvents.length})
+                  {selectedDay} {UZ_MONTHS[monthIndex]} ({selectedIso})
                 </h3>
                 <button
                   type="button"
-                  onClick={handleBulkReminder}
+                  onClick={() => navigate('nasiya')}
                   className="text-xs font-bold text-primary cursor-pointer"
                 >
-                  Kechikkanlarga SMS yuborish
+                  Qarzdorlar ro‘yxati →
                 </button>
               </div>
 
-              {selectedDayEvents.length === 0 ? (
-                <div className="p-6 rounded-2xl bg-surface-container-lowest dark:bg-slate-900 border border-surface-container dark:border-slate-800 text-center text-xs text-outline">
-                  Ushbu sana uchun belgilangan nasiya to‘lovi yo‘q
+              {selectedDayInfo &&
+              (selectedDayInfo.expected_amount > 0 || selectedDayInfo.debts_count > 0) ? (
+                <div className="grid grid-cols-3 gap-2.5 text-xs">
+                  <div className="p-3 rounded-xl bg-emerald-50/70 dark:bg-emerald-950/30">
+                    <span className="text-outline block">Kutilayotgan summa</span>
+                    <strong className="text-sm text-primary tabular-nums mt-0.5 block">
+                      {formatSum(selectedDayInfo.expected_amount)} {calendarData?.currency || 'so‘m'}
+                    </strong>
+                  </div>
+                  <div className="p-3 rounded-xl bg-surface-container-low dark:bg-slate-800">
+                    <span className="text-outline block">Qarzdorlar</span>
+                    <strong className="text-sm tabular-nums mt-0.5 block">
+                      {selectedDayInfo.debtors_count} ta mijoz
+                    </strong>
+                  </div>
+                  <div className="p-3 rounded-xl bg-surface-container-low dark:bg-slate-800">
+                    <span className="text-outline block">Qarz hujjatlari</span>
+                    <strong className="text-sm tabular-nums mt-0.5 block">
+                      {selectedDayInfo.debts_count} ta hujjat
+                    </strong>
+                  </div>
                 </div>
               ) : (
-                selectedDayEvents.map((ev) => (
-                  <div
-                    key={ev.id}
-                    className="p-4 rounded-2xl bg-surface-container-lowest dark:bg-slate-900 border border-surface-container dark:border-slate-800 flex flex-wrap items-center justify-between gap-3"
-                  >
-                    <div
-                      onClick={() => navigate('debtor-profile', { debtorId: ev.debtorId })}
-                      className="cursor-pointer min-w-0"
-                    >
-                      <div className="flex items-center gap-2">
-                        <span className="text-sm font-bold">{ev.customerName}</span>
-                        <span className="text-[11px] font-mono text-outline">{ev.docNumber}</span>
-                      </div>
-                      <div className="text-xs text-outline mt-0.5">{ev.customerPhone}</div>
-                    </div>
-
-                    <div className="flex items-center gap-2">
-                      <span
-                        className={`text-sm font-extrabold tabular-nums mr-1 ${
-                          ev.status === 'overdue'
-                            ? 'text-error'
-                            : ev.status === 'closed'
-                            ? 'text-emerald-600'
-                            : 'text-on-surface dark:text-white'
-                        }`}
-                      >
-                        {formatSum(ev.remaining)} so‘m
-                      </span>
-                      <button
-                        type="button"
-                        onClick={() =>
-                          sendDebtReminder({
-                            storeId: store.id,
-                            debtorId: ev.debtorId,
-                            docId: ev.docId,
-                            channel: 'sms',
-                          })
-                        }
-                        className="w-9 h-9 rounded-xl bg-surface-container dark:bg-slate-800 text-primary flex items-center justify-center cursor-pointer"
-                        title="SMS Eslatma"
-                      >
-                        <span className="material-symbols-outlined text-[18px]">sms</span>
-                      </button>
-                      {ev.remaining > 0 && (
-                        <button
-                          type="button"
-                          onClick={() =>
-                            navigate('repay-debt', {
-                              debtorId: ev.debtorId,
-                              debtDocId: ev.docId,
-                            })
-                          }
-                          className="h-9 px-3 rounded-xl bg-primary text-on-primary text-xs font-bold cursor-pointer"
-                        >
-                          To‘lov olish
-                        </button>
-                      )}
-                    </div>
-                  </div>
-                ))
+                <div className="p-4 rounded-xl bg-surface-container-low dark:bg-slate-800/60 text-center text-xs text-outline">
+                  Ushbu sana uchun belgilangan nasiya to‘lovi yo‘q
+                </div>
               )}
             </section>
           </>
         ) : (
-          /* Week / Full List View */
+          /* List View */
           <section className="space-y-2.5">
-            {events.map((ev) => (
-              <div
-                key={ev.id}
-                className="p-4 rounded-2xl bg-surface-container-lowest dark:bg-slate-900 border border-surface-container dark:border-slate-800 flex flex-wrap items-center justify-between gap-3"
-              >
+            {activeDaysSorted.length === 0 ? (
+              <div className="p-8 rounded-2xl bg-surface-container-lowest dark:bg-slate-900 border border-surface-container dark:border-slate-800 text-center text-xs text-outline">
+                {monthLabel} oyida rejalashtirilgan to‘lovlar mavjud emas
+              </div>
+            ) : (
+              activeDaysSorted.map((d) => (
                 <div
-                  onClick={() =>
-                    navigate('debt-detail', { debtorId: ev.debtorId, debtDocId: ev.docId })
-                  }
-                  className="cursor-pointer min-w-0"
+                  key={d.date}
+                  className="p-4 rounded-2xl bg-surface-container-lowest dark:bg-slate-900 border border-surface-container dark:border-slate-800 flex flex-wrap items-center justify-between gap-3"
                 >
+                  <div>
+                    <div className="text-sm font-bold">{formatDateShort(d.date)}</div>
+                    <div className="text-xs text-outline mt-0.5">
+                      {d.debtors_count} ta qarzdor · {d.debts_count} ta hujjat
+                    </div>
+                  </div>
                   <div className="flex items-center gap-2">
-                    <span className="text-sm font-bold">{ev.customerName}</span>
-                    <span className="text-[11px] font-mono text-outline">{ev.docNumber}</span>
-                  </div>
-                  <div className="text-xs text-outline mt-0.5">
-                    Muddat: {ev.dateLabel} · {ev.customerPhone}
-                  </div>
-                </div>
-                <div className="flex items-center gap-2">
-                  <span
-                    className={`text-sm font-extrabold tabular-nums ${
-                      ev.status === 'overdue' ? 'text-error' : 'text-on-surface dark:text-white'
-                    }`}
-                  >
-                    {formatSum(ev.remaining)} so‘m
-                  </span>
-                  {ev.remaining > 0 && (
+                    <span className="text-sm font-extrabold text-primary tabular-nums">
+                      {formatSum(d.expected_amount)} {calendarData?.currency || 'so‘m'}
+                    </span>
                     <button
                       type="button"
-                      onClick={() =>
-                        navigate('repay-debt', { debtorId: ev.debtorId, debtDocId: ev.docId })
-                      }
-                      className="h-9 px-3 rounded-xl bg-primary text-on-primary text-xs font-bold cursor-pointer"
+                      onClick={() => navigate('nasiya')}
+                      className="h-9 px-3 rounded-xl bg-surface-container dark:bg-slate-800 text-xs font-bold cursor-pointer"
                     >
-                      To‘lov
+                      Ochish
                     </button>
-                  )}
+                  </div>
                 </div>
-              </div>
-            ))}
+              ))
+            )}
           </section>
         )}
       </div>

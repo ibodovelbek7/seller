@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
   formatWorkingHoursSummary,
+  joinApiUrl,
   mapWorkingHoursFromServer,
   mapWorkingHoursToServer,
   mergeTelegramBotState,
@@ -101,4 +102,27 @@ test('mergeTelegramBotState merges real backend status and link code cleanly', (
   assert.equal(next.verificationCode, 'OBK-991');
   assert.equal(next.deepLink, 'https://t.me/OlibKelNotifyBot?start=OBK-991');
   assert.equal(next.expiresInSeconds, 600);
+});
+
+test('joinApiUrl prevents duplicated /api/v1 and /api prefixes across all env shapes', () => {
+  assert.equal(
+    joinApiUrl('https://api.olibkel.app/api/v1', '/api/v1/auth/seller/login'),
+    'https://api.olibkel.app/api/v1/auth/seller/login'
+  );
+  assert.equal(
+    joinApiUrl('https://api.olibkel.app/api/v1/', '/api/v1/auth/seller/login'),
+    'https://api.olibkel.app/api/v1/auth/seller/login'
+  );
+  assert.equal(
+    joinApiUrl('https://api.olibkel.app/api', '/api/v1/auth/seller/login'),
+    'https://api.olibkel.app/api/v1/auth/seller/login'
+  );
+  assert.equal(
+    joinApiUrl('https://api.olibkel.app', '/api/v1/auth/seller/login'),
+    'https://api.olibkel.app/api/v1/auth/seller/login'
+  );
+  assert.equal(
+    joinApiUrl('', '/api/v1/auth/seller/login'),
+    '/api/v1/auth/seller/login'
+  );
 });

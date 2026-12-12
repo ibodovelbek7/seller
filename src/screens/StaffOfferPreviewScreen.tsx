@@ -2,7 +2,8 @@ import React, { useState } from 'react';
 import { AppShell } from '../components/AppShell';
 import { SafeImage } from '../components/SafeImage';
 import { useApp } from '../context/AppContext';
-import { formatSum, PERMISSION_GROUPS } from '../data/seedData';
+import { formatSum } from '../data/seedData';
+import { getPermissionLabelUz } from '../utils/staffHelpers';
 
 export const StaffOfferPreviewScreen: React.FC = () => {
   const {
@@ -35,8 +36,6 @@ export const StaffOfferPreviewScreen: React.FC = () => {
   }
 
   const invStore = stores.find((s) => s.id === invitation.storeId) || store;
-  const permLabels = new Map<string, string>();
-  PERMISSION_GROUPS.forEach((g) => g.items.forEach((it) => permLabels.set(it.key, it.title)));
 
   const handleAccept = async () => {
     await respondToStaffOffer(invitation.id, true);
@@ -152,7 +151,7 @@ export const StaffOfferPreviewScreen: React.FC = () => {
                     check_circle
                   </span>
                   <span className="text-xs font-medium text-on-surface dark:text-white truncate">
-                    {permLabels.get(key) || key}
+                    {getPermissionLabelUz(key)}
                   </span>
                 </div>
                 <span className="text-[11px] font-bold text-primary shrink-0">Ochiq</span>

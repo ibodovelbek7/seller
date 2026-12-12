@@ -1,7 +1,12 @@
 import React, { useEffect, useMemo, useState } from 'react';
+import { EmptyStateCard } from '../components/ApiStateNotice';
 import { AppShell } from '../components/AppShell';
 import { useApp } from '../context/AppContext';
 import { formatSum } from '../data/seedData';
+import { staffApi } from '../services/staffApi';
+import { formatIsoDateShortUz } from '../utils/staffHelpers';
+
+type SalaryType = 'fixed' | 'percent' | 'fixed_plus_percent';
 
 export const SalarySettingsScreen: React.FC = () => {
   const {
@@ -11,14 +16,15 @@ export const SalarySettingsScreen: React.FC = () => {
     selectedStaffId,
     salaryAuditLogs,
     updateStaffSalary,
+    navigate,
     goBack,
     showToast,
   } = useApp();
 
   const store = stores.find((s) => s.id === selectedStoreId) || stores[0];
   const storeStaff = useMemo(
-    () => staffMembers.filter((m) => m.storeId === store.id),
-    [staffMembers, store.id]
+    () => (store ? staffMembers.filter((m) => m.storeId === store.id) : []),
+    [staffMembers, store?.id]
   );
 
   const [activeStaffId, setActiveStaffId] = useState<string>(
@@ -27,64 +33,139 @@ export const SalarySettingsScreen: React.FC = () => {
       : storeStaff[0]?.id || ''
   );
 
+  useEffect(() => {
+    if (!activeStaffId && storeStaff.length > 0) {
+      setActiveStaffId(
+        selectedStaffId && storeStaff.some((m) => m.id === selectedStaffId)
+          ? selectedStaffId
+          : storeStaff[0].id
+      );
+    }
+  }, [storeStaff, selectedStaffId, activeStaffId]);
+
   const member =
     storeStaff.find((m) => m.id === activeStaffId) ||
     staffMembers.find((m) => m.id === selectedStaffId) ||
     staffMembers[0];
 
+  const todayIso = new Date().toISOString().slice(0, 10);
+
+  const [salaryType, setSalaryType] = useState<SalaryType>(member?.salaryType || 'fixed');
   const [salaryInput, setSalaryInput] = useState<string>(
-    member ? String(member.monthlySalary) : '4500000'
+    member ? String(member.monthlySalary || 0) : '0'
   );
-  const [effectiveDateLabel, setEffectiveDateLabel] = useState<string>(
-    member?.salaryEffectiveDate || '01 Mart 2025'
-  );
+  const [salesPercentInput, setSalesPercentInput] = useState<string>('0');
+  const [includeOnlineOrders, setIncludeOnlineOrders] = useState<boolean>(false);
+  const [effectiveFromIso, setEffectiveFromIso] = useState<string>(todayIso);
   const [paymentDay, setPaymentDay] = useState<number>(member?.paymentDay || 5);
   const [reason, setReason] = useState<string>('');
+  const [configLoading, setConfigLoading] = useState<boolean>(false);
+  const [saving, setSaving] = useState<boolean>(false);
 
   useEffect(() => {
-    if (!member) return;
-    setSalaryInput(String(member.monthlySalary));
-    setEffectiveDateLabel(member.salaryEffectiveDate || '01 Mart 2025');
-    setPaymentDay(member.paymentDay || 5);
-    setReason('');
-  }, [member?.id]);
+    if (!store || !member) return;
+    const staffIdNum = Number(member.id);
+    if (!Number.isFinite(staffIdNum) || staffIdNum <= 0) return;
+
+    let cancelled = false;
+    setConfigLoading(true);
+    staffApi
+      .getSalaryConfig(store.id, staffIdNum)
+      .then((cfg) => {
+        if (cancelled) return;
+        if (cfg) {
+          setSalaryType(cfg.salary_type || 'fixed');
+          setSalaryInput(String(cfg.fixed_amount ?? 0));
+          setSalesPercentInput(String(cfg.sales_percent ?? 0));
+          setPaymentDay(cfg.payment_day || 5);
+          setIncludeOnlineOrders(Boolean(cfg.include_online_orders));
+          setEffectiveFromIso(cfg.effective_from || todayIso);
+        } else {
+          setSalaryType(member.salaryType || 'fixed');
+          setSalaryInput(String(member.monthlySalary || 0));
+          setSalesPercentInput('0');
+          setPaymentDay(member.paymentDay || 5);
+          setIncludeOnlineOrders(false);
+          setEffectiveFromIso(todayIso);
+        }
+      })
+      .catch(() => {
+        if (cancelled) return;
+        setSalaryType(member.salaryType || 'fixed');
+        setSalaryInput(String(member.monthlySalary || 0));
+        setPaymentDay(member.paymentDay || 5);
+      })
+      .finally(() => {
+        if (!cancelled) setConfigLoading(false);
+      });
+
+    return () => {
+      cancelled = true;
+    };
+  }, [store?.id, member?.id]);
 
   const memberLogs = useMemo(
     () => salaryAuditLogs.filter((l) => l.staffId === member?.id),
     [salaryAuditLogs, member?.id]
   );
 
-  if (!member) return null;
+  if (!member || !store) {
+    return (
+      <AppShell mode="stack" title="Oylik Maosh Sozlamalari" subtitle={store?.name}>
+        <EmptyStateCard
+          icon="payments"
+          title="Xodimlar topilmadi"
+          description="Maosh stavkasini sozlash uchun avval do‘konga xodim qo‘shing."
+          actionLabel="Xodim taklif qilish"
+          onAction={() => navigate('staff-invite', { storeId: store?.id })}
+        />
+      </AppShell>
+    );
+  }
 
-  const newSalary = Number(salaryInput.replace(/\D/g, '')) || 0;
-  const diff = newSalary - member.monthlySalary;
+  const fixedAmount = Number(salaryInput.replace(/\D/g, '')) || 0;
+  const salesPercent = Number(salesPercentInput.replace(',', '.')) || 0;
+  const diff = fixedAmount - member.monthlySalary;
   const diffPct =
     member.monthlySalary > 0 ? Math.round((diff / member.monthlySalary) * 100) : 0;
 
-  const initials = member.fullName
+  const initials = (member.fullName || 'X')
     .split(' ')
+    .filter(Boolean)
     .map((w) => w[0])
     .join('')
-    .slice(0, 2);
+    .slice(0, 2)
+    .toUpperCase();
 
-  const handleSave = (e: React.FormEvent) => {
+  const handleSave = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (newSalary <= 0) {
-      showToast('Yangi oylik stavka 0 dan katta bo‘lishi kerak', 'error');
+    if (salaryType !== 'percent' && fixedAmount <= 0) {
+      showToast('Fiks oylik stavka 0 dan katta bo‘lishi kerak', 'error');
       return;
     }
-    if (!reason.trim()) {
-      showToast('Iltimos, o‘zgarish sababini kiriting', 'edit_note');
+    if (salaryType !== 'fixed' && (salesPercent <= 0 || salesPercent > 100)) {
+      showToast('Savdo foizi 0 dan 100 gacha bo‘lishi kerak', 'error');
       return;
     }
-    updateStaffSalary({
-      staffId: member.id,
-      newSalary,
-      effectiveDateLabel,
-      paymentDay,
-      reason: reason.trim(),
-    });
-    goBack();
+    setSaving(true);
+    try {
+      const ok = await updateStaffSalary({
+        staffId: member.id,
+        salaryType,
+        newSalary: salaryType === 'percent' ? 0 : fixedAmount,
+        salesPercent: salaryType === 'fixed' ? 0 : salesPercent,
+        includeOnlineOrders,
+        effectiveFromIso: effectiveFromIso || undefined,
+        effectiveDateLabel: formatIsoDateShortUz(effectiveFromIso),
+        paymentDay,
+        reason: reason.trim() || 'Maosh stavkasi yangilandi',
+      });
+      if (ok) {
+        goBack();
+      }
+    } finally {
+      setSaving(false);
+    }
   };
 
   return (
@@ -93,7 +174,7 @@ export const SalarySettingsScreen: React.FC = () => {
       title="Oylik Maosh Sozlamalari"
       headerBadge={
         <span className="px-2.5 py-0.5 rounded-full bg-secondary-container text-on-secondary-container text-[11px] font-semibold">
-          {member.employeeCode || '#STF'}
+          {member.employeeCode || `STF-${member.id}`}
         </span>
       }
     >
@@ -132,7 +213,8 @@ export const SalarySettingsScreen: React.FC = () => {
                 {member.fullName}
               </h2>
               <p className="text-xs text-outline dark:text-slate-400">
-                Har oyning {member.paymentDay || 5}-kuni to‘lanadi · {member.joinedLabel}
+                {member.customTitle || 'Xodim'} · Har oy {paymentDay}-kuni
+                {configLoading ? ' · Yuklanmoqda...' : ''}
               </p>
             </div>
           </div>
@@ -147,97 +229,169 @@ export const SalarySettingsScreen: React.FC = () => {
           </div>
         </section>
 
-        {/* New Salary Input & Quick Increments */}
-        <section className="bg-surface-container-lowest dark:bg-slate-900 rounded-2xl p-4 sm:p-5 border border-surface-container/70 dark:border-slate-800 space-y-3.5">
-          <div className="flex items-center justify-between gap-2">
-            <label className="text-xs font-bold uppercase tracking-wider text-outline dark:text-slate-400">
-              Yangi oylik stavkasi (so‘m)
-            </label>
-            <button
-              type="button"
-              onClick={() => setSalaryInput(String(member.monthlySalary))}
-              className="text-xs font-semibold text-primary hover:underline cursor-pointer"
-            >
-              Joriy qiymatga qaytarish
-            </button>
-          </div>
-
-          <div className="relative">
-            <input
-              type="text"
-              inputMode="numeric"
-              value={newSalary > 0 ? formatSum(newSalary) : ''}
-              onChange={(e) => setSalaryInput(e.target.value.replace(/\D/g, ''))}
-              className="w-full h-14 px-4 pr-16 rounded-2xl bg-surface-container-low dark:bg-slate-800 text-2xl font-extrabold text-on-surface dark:text-white tabular-nums focus:outline-none focus:ring-2 focus:ring-primary"
-            />
-            <span className="absolute right-4 top-1/2 -translate-y-1/2 text-xs font-bold text-outline">
-              so‘m
-            </span>
-          </div>
-
-          {/* Live Delta Badges */}
-          {diff !== 0 && (
-            <div className="flex items-center gap-2 flex-wrap">
-              <span
-                className={`px-2.5 py-1 rounded-full text-xs font-bold tabular-nums ${
-                  diff > 0
-                    ? 'bg-emerald-100 text-emerald-800 dark:bg-emerald-950/60 dark:text-emerald-300'
-                    : 'bg-error-container text-on-error-container'
-                }`}
-              >
-                {diff > 0 ? '+' : ''}
-                {formatSum(diff)} so‘m
-              </span>
-              <span className="px-2.5 py-1 rounded-full bg-surface-container-low dark:bg-slate-800 text-xs font-semibold text-outline tabular-nums">
-                {diff > 0 ? '+' : ''}
-                {diffPct}% o‘zgarish
-              </span>
-            </div>
-          )}
-
-          {/* Quick Increment Chips */}
-          <div className="flex flex-wrap gap-2">
-            {[200000, 500000, 1000000].map((inc) => (
-              <button
-                key={inc}
-                type="button"
-                onClick={() => setSalaryInput(String(member.monthlySalary + inc))}
-                className="px-3 py-1.5 rounded-full bg-surface-container-low dark:bg-slate-800 hover:bg-secondary-container text-xs font-semibold text-on-surface dark:text-slate-200 cursor-pointer"
-              >
-                +{formatSum(inc)}
-              </button>
-            ))}
-            <button
-              type="button"
-              onClick={() => setSalaryInput(String(Math.round(member.monthlySalary * 1.1)))}
-              className="px-3 py-1.5 rounded-full bg-secondary-container text-on-secondary-container text-xs font-bold cursor-pointer"
-            >
-              +10% indeksatsiya
-            </button>
+        {/* Salary Model Selector */}
+        <section className="bg-surface-container-lowest dark:bg-slate-900 rounded-2xl p-4 sm:p-5 border border-surface-container/70 dark:border-slate-800 space-y-3">
+          <label className="text-xs font-bold uppercase tracking-wider text-outline dark:text-slate-400 block">
+            Maosh hisoblash turi
+          </label>
+          <div className="grid grid-cols-3 gap-2">
+            {(
+              [
+                { id: 'fixed', label: 'Fiks oylik', icon: 'payments' },
+                { id: 'percent', label: 'Savdodan %', icon: 'percent' },
+                { id: 'fixed_plus_percent', label: 'Fiks + %', icon: 'trending_up' },
+              ] as { id: SalaryType; label: string; icon: string }[]
+            ).map((opt) => {
+              const active = salaryType === opt.id;
+              return (
+                <button
+                  key={opt.id}
+                  type="button"
+                  onClick={() => setSalaryType(opt.id)}
+                  className={`p-3 rounded-xl border text-left flex flex-col gap-1 transition-colors cursor-pointer ${
+                    active
+                      ? 'bg-secondary-container/70 border-primary text-primary'
+                      : 'bg-surface-container-low dark:bg-slate-800 border-transparent text-on-surface-variant dark:text-slate-300'
+                  }`}
+                >
+                  <span className="material-symbols-outlined text-[19px]">{opt.icon}</span>
+                  <span className="text-xs font-bold">{opt.label}</span>
+                </button>
+              );
+            })}
           </div>
         </section>
 
-        {/* Effective Date, Payment Day & Mandatory Reason */}
+        {/* Fixed Salary Input */}
+        {salaryType !== 'percent' && (
+          <section className="bg-surface-container-lowest dark:bg-slate-900 rounded-2xl p-4 sm:p-5 border border-surface-container/70 dark:border-slate-800 space-y-3.5">
+            <div className="flex items-center justify-between gap-2">
+              <label className="text-xs font-bold uppercase tracking-wider text-outline dark:text-slate-400">
+                Fiks oylik stavka (so‘m)
+              </label>
+              <button
+                type="button"
+                onClick={() => setSalaryInput(String(member.monthlySalary))}
+                className="text-xs font-semibold text-primary hover:underline cursor-pointer"
+              >
+                Joriy qiymatga qaytarish
+              </button>
+            </div>
+
+            <div className="relative">
+              <input
+                type="text"
+                inputMode="numeric"
+                value={fixedAmount > 0 ? formatSum(fixedAmount) : ''}
+                onChange={(e) => setSalaryInput(e.target.value.replace(/\D/g, ''))}
+                placeholder="3 000 000"
+                className="w-full h-14 px-4 pr-16 rounded-2xl bg-surface-container-low dark:bg-slate-800 text-2xl font-extrabold text-on-surface dark:text-white tabular-nums focus:outline-none focus:ring-2 focus:ring-primary"
+              />
+              <span className="absolute right-4 top-1/2 -translate-y-1/2 text-xs font-bold text-outline">
+                so‘m
+              </span>
+            </div>
+
+            {diff !== 0 && member.monthlySalary > 0 && (
+              <div className="flex items-center gap-2 flex-wrap">
+                <span
+                  className={`px-2.5 py-1 rounded-full text-xs font-bold tabular-nums ${
+                    diff > 0
+                      ? 'bg-emerald-100 text-emerald-800 dark:bg-emerald-950/60 dark:text-emerald-300'
+                      : 'bg-error-container text-on-error-container'
+                  }`}
+                >
+                  {diff > 0 ? '+' : ''}
+                  {formatSum(diff)} so‘m
+                </span>
+                <span className="px-2.5 py-1 rounded-full bg-surface-container-low dark:bg-slate-800 text-xs font-semibold text-outline tabular-nums">
+                  {diff > 0 ? '+' : ''}
+                  {diffPct}% o‘zgarish
+                </span>
+              </div>
+            )}
+
+            <div className="flex flex-wrap gap-2">
+              {[200000, 500000, 1000000].map((inc) => (
+                <button
+                  key={inc}
+                  type="button"
+                  onClick={() => setSalaryInput(String(fixedAmount + inc))}
+                  className="px-3 py-1.5 rounded-full bg-surface-container-low dark:bg-slate-800 hover:bg-secondary-container text-xs font-semibold text-on-surface dark:text-slate-200 cursor-pointer"
+                >
+                  +{formatSum(inc)}
+                </button>
+              ))}
+            </div>
+          </section>
+        )}
+
+        {/* Sales Percent Input */}
+        {salaryType !== 'fixed' && (
+          <section className="bg-surface-container-lowest dark:bg-slate-900 rounded-2xl p-4 sm:p-5 border border-surface-container/70 dark:border-slate-800 space-y-3">
+            <label className="text-xs font-bold uppercase tracking-wider text-outline dark:text-slate-400 block">
+              Savdodan ulush (%)
+            </label>
+            <div className="relative">
+              <input
+                type="number"
+                step="0.5"
+                min="0"
+                max="100"
+                value={salesPercentInput}
+                onChange={(e) => setSalesPercentInput(e.target.value)}
+                placeholder="5"
+                className="w-full h-12 px-4 pr-12 rounded-xl bg-surface-container-low dark:bg-slate-800 text-lg font-bold text-on-surface dark:text-white tabular-nums focus:outline-none focus:ring-2 focus:ring-primary"
+              />
+              <span className="absolute right-4 top-1/2 -translate-y-1/2 text-sm font-bold text-outline">
+                %
+              </span>
+            </div>
+
+            <div className="flex items-center justify-between p-3 rounded-xl bg-surface-container-low dark:bg-slate-800">
+              <div className="pr-3">
+                <div className="text-xs font-semibold text-on-surface dark:text-white">
+                  Onlayn buyurtmalarni ham qo‘shish
+                </div>
+                <div className="text-[11px] text-outline dark:text-slate-400">
+                  POS savdodan tashqari onlayn buyurtmalardan ham bonus hisoblanadi
+                </div>
+              </div>
+              <button
+                type="button"
+                role="switch"
+                aria-checked={includeOnlineOrders}
+                onClick={() => setIncludeOnlineOrders((v) => !v)}
+                className={`w-11 h-6 rounded-full p-0.5 flex items-center transition-colors shrink-0 cursor-pointer ${
+                  includeOnlineOrders
+                    ? 'bg-primary justify-end'
+                    : 'bg-surface-container-highest dark:bg-slate-700 justify-start'
+                }`}
+              >
+                <span className="w-5 h-5 rounded-full bg-white shadow-xs" />
+              </button>
+            </div>
+          </section>
+        )}
+
+        {/* Effective Date, Payment Day & Reason */}
         <section className="bg-surface-container-lowest dark:bg-slate-900 rounded-2xl p-4 sm:p-5 border border-surface-container/70 dark:border-slate-800 space-y-4">
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
             <div>
               <label className="text-xs font-semibold text-outline block mb-1">
-                Kuchga kirish sanasi
+                Kuchga kirish sanasi (YYYY-MM-DD)
               </label>
-              <select
-                value={effectiveDateLabel}
-                onChange={(e) => setEffectiveDateLabel(e.target.value)}
+              <input
+                type="date"
+                value={effectiveFromIso}
+                onChange={(e) => setEffectiveFromIso(e.target.value)}
                 className="w-full h-11 px-3 rounded-xl bg-surface-container-low dark:bg-slate-800 text-sm text-on-surface dark:text-white focus:outline-none focus:ring-2 focus:ring-primary"
-              >
-                <option value="01 Mart 2025">01 Mart 2025 (Keyingi oy boshi)</option>
-                <option value="Bugundan (28 Fev 2025)">Bugundan (28 Fev 2025)</option>
-                <option value="15 Mart 2025">15 Mart 2025</option>
-              </select>
+              />
             </div>
 
             <div>
               <label className="text-xs font-semibold text-outline block mb-1">
-                Oylik to‘lov kuni
+                Oylik to‘lov kuni (1–31)
               </label>
               <div className="grid grid-cols-4 gap-1.5">
                 {[1, 5, 10, 15].map((day) => (
@@ -260,11 +414,10 @@ export const SalarySettingsScreen: React.FC = () => {
 
           <div>
             <label className="text-xs font-semibold text-outline block mb-1">
-              O‘zgarish sababi *
+              Izoh / O‘zgarish sababi
             </label>
             <textarea
               rows={2}
-              required
               value={reason}
               onChange={(e) => setReason(e.target.value)}
               placeholder="Masalan: Savdo rejasi bajarilgani uchun oylik indeksatsiya..."
@@ -279,65 +432,42 @@ export const SalarySettingsScreen: React.FC = () => {
             gavel
           </span>
           <p className="leading-relaxed">
-            Yangi stavka tasdiqlanganda, allaqachon to‘langan oylar o‘zgarmaydi. Kutilayotgan
-            joriy vedomostlar avtomatik yangilanadi va audit jurnaliga yoziladi.
+            Yangi stavka tasdiqlanganda, to‘lov davri boshlangan oylar o‘zgarmaydi. Kutilayotgan
+            joriy vedomostlar avtomatik yangilanadi.
           </p>
         </section>
 
         {/* Historical Salary Audit Timeline */}
-        <section className="bg-surface-container-lowest dark:bg-slate-900 rounded-2xl p-4 sm:p-5 border border-surface-container/70 dark:border-slate-800 space-y-3">
-          <div className="flex items-center justify-between">
-            <h3 className="text-sm font-bold text-on-surface dark:text-white">
-              Maosh o‘zgarishlari tarixi
-            </h3>
-            <span className="text-[11px] font-semibold text-outline">
-              {memberLogs.length} ta yozuv
-            </span>
-          </div>
-
-          {memberLogs.length === 0 ? (
-            <p className="text-xs text-outline py-3">
-              Ushbu xodim bo‘yicha oldingi maosh o‘zgarishlari mavjud emas.
-            </p>
-          ) : (
-            <div className="space-y-3">
-              {memberLogs.map((log) => {
-                const delta = log.newSalary - log.previousSalary;
-                return (
-                  <div
-                    key={log.id}
-                    className="p-3 rounded-xl bg-surface-container-low/70 dark:bg-slate-800/60 space-y-1.5"
-                  >
-                    <div className="flex items-center justify-between gap-2 text-xs">
-                      <span className="font-bold text-on-surface dark:text-white tabular-nums">
-                        {formatSum(log.previousSalary)} → {formatSum(log.newSalary)} so‘m
-                      </span>
-                      <span
-                        className={`px-2 py-0.5 rounded-full text-[10px] font-bold tabular-nums ${
-                          delta >= 0
-                            ? 'bg-emerald-100 text-emerald-800 dark:bg-emerald-950/60 dark:text-emerald-300'
-                            : 'bg-error-container text-on-error-container'
-                        }`}
-                      >
-                        {delta >= 0 ? '+' : ''}
-                        {formatSum(delta)}
-                      </span>
-                    </div>
-                    <p className="text-xs text-on-surface-variant dark:text-slate-300">
-                      {log.reason}
-                    </p>
-                    <div className="flex items-center justify-between text-[11px] text-outline">
-                      <span>Kuchga kirishi: {log.effectiveDateLabel}</span>
-                      <span>
-                        {log.changedBy} · {log.changedAtLabel}
-                      </span>
-                    </div>
-                  </div>
-                );
-              })}
+        {memberLogs.length > 0 && (
+          <section className="bg-surface-container-lowest dark:bg-slate-900 rounded-2xl p-4 sm:p-5 border border-surface-container/70 dark:border-slate-800 space-y-3">
+            <div className="flex items-center justify-between">
+              <h3 className="text-sm font-bold text-on-surface dark:text-white">
+                So‘nggi o‘zgarishlar
+              </h3>
+              <span className="text-[11px] font-semibold text-outline">
+                {memberLogs.length} ta yozuv
+              </span>
             </div>
-          )}
-        </section>
+            <div className="space-y-3">
+              {memberLogs.map((log) => (
+                <div
+                  key={log.id}
+                  className="p-3 rounded-xl bg-surface-container-low/70 dark:bg-slate-800/60 space-y-1.5"
+                >
+                  <div className="flex items-center justify-between gap-2 text-xs">
+                    <span className="font-bold text-on-surface dark:text-white tabular-nums">
+                      {formatSum(log.previousSalary)} → {formatSum(log.newSalary)} so‘m
+                    </span>
+                    <span className="text-[11px] text-outline">{log.effectiveDateLabel}</span>
+                  </div>
+                  <p className="text-xs text-on-surface-variant dark:text-slate-300">
+                    {log.reason}
+                  </p>
+                </div>
+              ))}
+            </div>
+          </section>
+        )}
 
         {/* Sticky Bottom CTA */}
         <div className="fixed bottom-0 inset-x-0 lg:left-72 z-40 bg-surface-container-lowest/95 dark:bg-slate-900/95 backdrop-blur-md border-t border-surface-container dark:border-slate-800 px-4 py-3 pb-safe">
@@ -351,10 +481,11 @@ export const SalarySettingsScreen: React.FC = () => {
             </button>
             <button
               type="submit"
-              className="flex-1 h-11 rounded-xl bg-primary hover:bg-primary-container text-on-primary text-xs font-bold flex items-center justify-center gap-2 shadow-sm cursor-pointer"
+              disabled={saving}
+              className="flex-1 h-11 rounded-xl bg-primary hover:bg-primary-container text-on-primary text-xs font-bold flex items-center justify-center gap-2 shadow-sm disabled:opacity-50 cursor-pointer"
             >
               <span className="material-symbols-outlined text-[18px]">save</span>
-              <span>Oylik sozlamasini saqlash</span>
+              <span>{saving ? 'Saqlanmoqda...' : 'Oylik sozlamasini saqlash'}</span>
             </button>
           </div>
         </div>

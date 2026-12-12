@@ -1,5 +1,6 @@
 import React from 'react';
 import { AppShell } from '../components/AppShell';
+import { PosStepBar } from '../components/PosStepBar';
 import { useApp } from '../context/AppContext';
 import { formatSum } from '../data/seedData';
 
@@ -9,6 +10,7 @@ export const PosNasiyaSetupScreen: React.FC = () => {
     nasiyaRecords,
     posCart,
     posDiscount,
+    posCurrentShift,
     posCheckoutDraft,
     updatePosCheckoutDraft,
     navigate,
@@ -27,6 +29,15 @@ export const PosNasiyaSetupScreen: React.FC = () => {
     nasiyaRecords.find((r) => r.id === posCheckoutDraft.debtorId) ||
     storeDebtors[0] ||
     nasiyaRecords[0];
+
+  const previousDebt = selectedDebtor
+    ? Math.max(0, selectedDebtor.totalDebt - selectedDebtor.paidAmount)
+    : 0;
+  const projectedTotalDebt = previousDebt + remainingDebt;
+  const creditLimit = posCheckoutDraft.newDebtor
+    ? posCheckoutDraft.newDebtor.creditLimit ?? null
+    : selectedDebtor?.creditLimit ?? null;
+  const exceedsLimit = Boolean(creditLimit && creditLimit > 0 && projectedTotalDebt > creditLimit);
 
   const duePresets = [
     { label: '7 kun ichida', days: 7 },
@@ -54,6 +65,8 @@ export const PosNasiyaSetupScreen: React.FC = () => {
   return (
     <AppShell mode="stack" title="Nasiya rasmiylashtirish">
       <div className="max-w-2xl mx-auto flex flex-col gap-4 pb-28">
+        <PosStepBar currentStep={3} shiftOpen={Boolean(posCurrentShift?.is_open)} />
+
         {/* Step Indicator */}
         <div className="bg-secondary-container/60 text-on-secondary-container rounded-2xl px-4 py-2.5 flex items-center justify-between text-xs font-bold">
           <span>1 / 2-qadam · Mijoz va boshlang‘ich to‘lov</span>
@@ -161,6 +174,11 @@ export const PosNasiyaSetupScreen: React.FC = () => {
                   {posCheckoutDraft.newDebtor.fullName}
                 </div>
                 <div className="text-xs text-outline">{posCheckoutDraft.newDebtor.phone}</div>
+                {posCheckoutDraft.newDebtor.creditLimit ? (
+                  <div className="text-[11px] font-semibold text-primary tabular-nums mt-0.5">
+                    Limit: {formatSum(posCheckoutDraft.newDebtor.creditLimit)} so‘m
+                  </div>
+                ) : null}
               </div>
               <span className="px-2.5 py-0.5 rounded-full bg-primary text-on-primary text-[11px] font-bold">
                 Yangi mijoz
@@ -174,8 +192,10 @@ export const PosNasiyaSetupScreen: React.FC = () => {
                 </div>
                 <div className="text-xs text-outline">{selectedDebtor.customerPhone}</div>
                 <div className="text-[11px] font-semibold text-amber-700 dark:text-amber-400 tabular-nums mt-0.5">
-                  Avvalgi qarz:{' '}
-                  {formatSum(Math.max(0, selectedDebtor.totalDebt - selectedDebtor.paidAmount))} so‘m
+                  Avvalgi qarz: {formatSum(previousDebt)} so‘m
+                  {selectedDebtor.creditLimit
+                    ? ` · Limit: ${formatSum(selectedDebtor.creditLimit)} so‘m`
+                    : ''}
                 </div>
               </div>
               <span className="px-2.5 py-1 rounded-full bg-emerald-50 dark:bg-emerald-950/60 text-emerald-700 dark:text-emerald-400 text-[11px] font-bold shrink-0">
@@ -185,6 +205,16 @@ export const PosNasiyaSetupScreen: React.FC = () => {
           ) : (
             <div className="p-4 rounded-xl border border-dashed border-surface-container-highest text-xs text-outline text-center">
               Mijoz tanlanmagan
+            </div>
+          )}
+
+          {exceedsLimit && creditLimit && (
+            <div className="p-3 rounded-xl bg-error-container/60 border border-error/30 text-error text-xs font-bold flex items-center gap-2">
+              <span className="material-symbols-outlined text-[18px]">warning</span>
+              <span>
+                Jami qarz ({formatSum(projectedTotalDebt)} so‘m) belgilangan limitdan (
+                {formatSum(creditLimit)} so‘m) oshmoqda!
+              </span>
             </div>
           )}
 

@@ -1,7 +1,8 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import { AppShell } from '../components/AppShell';
 import { useApp } from '../context/AppContext';
-import { formatSum } from '../data/seedData';
+import { formatDateShort, formatSum } from '../data/seedData';
+import { DebtorDto, debtsApi } from '../services/debtsApi';
 import { DebtReason } from '../types';
 
 const REASONS: DebtReason[] = [
@@ -10,6 +11,11 @@ const REASONS: DebtReason[] = [
   'Kassa orqali Nasiya savdosi',
   'Boshqa sabab',
 ];
+
+function addDaysIso(days: number): string {
+  const d = new Date(Date.now() + days * 86400000);
+  return d.toISOString().slice(0, 10);
+}
 
 export const AddDebtScreen: React.FC = () => {
   const {
@@ -20,6 +26,7 @@ export const AddDebtScreen: React.FC = () => {
     createManualDebt,
     navigate,
     goBack,
+    showToast,
   } = useApp();
 
   const store = stores.find((s) => s.id === selectedStoreId) || stores[0];
@@ -33,42 +40,89 @@ export const AddDebtScreen: React.FC = () => {
 
   const [mode, setMode] = useState<'existing' | 'new'>(initialDebtor ? 'existing' : 'new');
   const [chosenDebtorId, setChosenDebtorId] = useState<string>(initialDebtor?.id || '');
+  const [chosenDebtorSnapshot, setChosenDebtorSnapshot] = useState<{
+    id: string;
+    name: string;
+    phone: string;
+    remaining: number;
+    creditLimit: number | null;
+  } | null>(
+    initialDebtor
+      ? {
+          id: initialDebtor.id,
+          name: initialDebtor.customerName,
+          phone: initialDebtor.customerPhone,
+          remaining: Math.max(0, initialDebtor.totalDebt - initialDebtor.paidAmount),
+          creditLimit: initialDebtor.creditLimit ?? null,
+        }
+      : null
+  );
+
   const [pickerOpen, setPickerOpen] = useState(false);
+  const [pickerSearch, setPickerSearch] = useState('');
+  const [pickerList, setPickerList] = useState<DebtorDto[]>([]);
+  const [pickerLoading, setPickerLoading] = useState(false);
 
   const [newName, setNewName] = useState('');
   const [newPhone, setNewPhone] = useState('+998 90 ');
   const [newAddress, setNewAddress] = useState('');
+  const [newCreditLimit, setNewCreditLimit] = useState('');
 
   const [amountStr, setAmountStr] = useState('250000');
   const [reason, setReason] = useState<DebtReason>('Qo‘lda kiritilgan qarz');
-  const [issueDate, setIssueDate] = useState('28-Fevral');
-  const [durationDays, setDurationDays] = useState<7 | 15 | 30>(15);
-  const [dueDateLabel, setDueDateLabel] = useState('15-Mart');
-  const [dueIsoDate, setDueIsoDate] = useState('2025-03-15');
+  const [durationDays, setDurationDays] = useState<7 | 15 | 30 | null>(15);
+  const [dueIsoDate, setDueIsoDate] = useState<string>(() => addDaysIso(15));
   const [note, setNote] = useState('');
   const [sendSms, setSendSms] = useState(true);
+  const [submitting, setSubmitting] = useState(false);
 
-  const chosenDebtor =
-    mode === 'existing' ? storeDebtors.find((d) => d.id === chosenDebtorId) || null : null;
+  useEffect(() => {
+    if (!pickerOpen || !store?.id) return;
+    const t = window.setTimeout(async () => {
+      setPickerLoading(true);
+      try {
+        const res = await debtsApi.getDebtors(store.id, {
+          search: pickerSearch.trim() || undefined,
+          limit: 30,
+        });
+        setPickerList(res.items || []);
+      } catch {
+        setPickerList(
+          storeDebtors.map((d) => ({
+            id: Number(d.id),
+            full_name: d.customerName,
+            phone: d.customerPhone,
+            note: d.itemsNote || null,
+            credit_limit: d.creditLimit ?? null,
+            total_debt: Math.max(0, d.totalDebt - d.paidAmount),
+            total_paid: d.paidAmount,
+            overdue_amount: d.overdueAmount ?? 0,
+            nearest_due_date: d.dueIsoDate ?? null,
+            status: d.status === 'closed' ? 'paid' : d.status,
+            last_transaction_at: d.lastTransactionAt ?? null,
+          }))
+        );
+      } finally {
+        setPickerLoading(false);
+      }
+    }, 250);
+    return () => window.clearTimeout(t);
+  }, [pickerOpen, pickerSearch, store?.id, storeDebtors]);
 
-  const currentRemaining = chosenDebtor
-    ? Math.max(0, chosenDebtor.totalDebt - chosenDebtor.paidAmount)
-    : 0;
+  const currentRemaining =
+    mode === 'existing' ? chosenDebtorSnapshot?.remaining ?? 0 : 0;
   const addedAmount = Number(amountStr.replace(/\D/g, '')) || 0;
   const projectedTotal = currentRemaining + addedAmount;
 
+  const limitWarning =
+    mode === 'existing' &&
+    chosenDebtorSnapshot?.creditLimit !== null &&
+    chosenDebtorSnapshot?.creditLimit !== undefined &&
+    projectedTotal > chosenDebtorSnapshot.creditLimit;
+
   const applyDuration = (days: 7 | 15 | 30) => {
     setDurationDays(days);
-    if (days === 7) {
-      setDueDateLabel('07-Mart');
-      setDueIsoDate('2025-03-07');
-    } else if (days === 15) {
-      setDueDateLabel('15-Mart');
-      setDueIsoDate('2025-03-15');
-    } else {
-      setDueDateLabel('30-Mart');
-      setDueIsoDate('2025-03-30');
-    }
+    setDueIsoDate(addDaysIso(days));
   };
 
   const addPreset = (delta: number) => {
@@ -76,34 +130,55 @@ export const AddDebtScreen: React.FC = () => {
   };
 
   const canSubmit =
+    !submitting &&
     addedAmount > 0 &&
-    (mode === 'existing' ? Boolean(chosenDebtor) : newName.trim().length >= 2);
+    (mode === 'existing'
+      ? Boolean(chosenDebtorId)
+      : newName.trim().length >= 2 && newPhone.replace(/\D/g, '').length >= 9);
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!canSubmit) return;
-    const res = await createManualDebt({
-      storeId: store.id,
-      debtorId: chosenDebtor?.id,
-      customerName: chosenDebtor ? chosenDebtor.customerName : newName.trim(),
-      customerPhone: chosenDebtor ? chosenDebtor.customerPhone : newPhone.trim(),
-      customerAddress: chosenDebtor ? chosenDebtor.customerAddress : newAddress.trim(),
-      amount: addedAmount,
-      reason,
-      issueDateLabel: issueDate.trim() || 'Bugun',
-      dueDateLabel: dueDateLabel.trim() || '15-Mart',
-      dueIsoDate,
-      note: note.trim() || undefined,
-      sendSms,
-    });
-    if (res) {
-      navigate('debtor-profile', { debtorId: res.debtor.id });
+    if (!canSubmit) {
+      showToast('Mijoz va qarz summasini to‘g‘ri kiriting', 'warning');
+      return;
+    }
+    setSubmitting(true);
+    try {
+      const creditLimitNum = newCreditLimit.trim()
+        ? Number(newCreditLimit.replace(/\D/g, ''))
+        : null;
+      const res = await createManualDebt({
+        storeId: store.id,
+        debtorId: mode === 'existing' ? chosenDebtorId : undefined,
+        customerName:
+          mode === 'existing'
+            ? chosenDebtorSnapshot?.name || 'Mijoz'
+            : newName.trim(),
+        customerPhone:
+          mode === 'existing'
+            ? chosenDebtorSnapshot?.phone || ''
+            : newPhone.trim(),
+        customerAddress: mode === 'new' ? newAddress.trim() : undefined,
+        amount: addedAmount,
+        reason,
+        issueDateLabel: formatDateShort(new Date().toISOString()),
+        dueDateLabel: dueIsoDate ? formatDateShort(dueIsoDate) : 'Belgilanmagan',
+        dueIsoDate: dueIsoDate || undefined,
+        creditLimit: mode === 'new' ? creditLimitNum : undefined,
+        note: note.trim() || undefined,
+        sendSms,
+      });
+      if (res) {
+        navigate('debtor-profile', { debtorId: res.debtor.id });
+      }
+    } finally {
+      setSubmitting(false);
     }
   };
 
   return (
     <AppShell mode="stack" title="Qo‘lda Qarz Qo‘shish" useCloseIcon>
-      <form onSubmit={handleSubmit} className="max-w-2xl mx-auto flex flex-col gap-5 pb-24 lg:pb-12">
+      <form onSubmit={handleSubmit} className="max-w-2xl mx-auto flex flex-col gap-5 pb-28 lg:pb-12">
         {/* Rule Notice Card */}
         <div className="p-4 rounded-2xl bg-amber-50 dark:bg-amber-950/30 border border-amber-200 dark:border-amber-900/60 flex items-start gap-3">
           <span className="material-symbols-outlined text-[20px] text-amber-600 dark:text-amber-400 shrink-0 mt-0.5">
@@ -143,27 +218,37 @@ export const AddDebtScreen: React.FC = () => {
             </div>
           </div>
 
-          {mode === 'existing' && chosenDebtor ? (
-            <div className="p-3.5 rounded-xl bg-surface-container-low dark:bg-slate-800 flex items-center justify-between gap-3">
-              <div className="min-w-0">
-                <div className="text-sm font-bold text-on-surface dark:text-white truncate">
-                  {chosenDebtor.customerName}
+          {mode === 'existing' ? (
+            chosenDebtorSnapshot ? (
+              <div className="p-3.5 rounded-xl bg-surface-container-low dark:bg-slate-800 flex items-center justify-between gap-3">
+                <div className="min-w-0">
+                  <div className="text-sm font-bold text-on-surface dark:text-white truncate">
+                    {chosenDebtorSnapshot.name}
+                  </div>
+                  <div className="text-xs text-outline mt-0.5">
+                    {chosenDebtorSnapshot.phone} · Joriy qarz:{' '}
+                    <strong className="text-error tabular-nums">
+                      {formatSum(currentRemaining)} so‘m
+                    </strong>
+                  </div>
                 </div>
-                <div className="text-xs text-outline mt-0.5">
-                  {chosenDebtor.customerPhone} · Joriy qarz:{' '}
-                  <strong className="text-error tabular-nums">
-                    {formatSum(currentRemaining)} so‘m
-                  </strong>
-                </div>
+                <button
+                  type="button"
+                  onClick={() => setPickerOpen(true)}
+                  className="h-9 px-3 rounded-xl bg-surface-container-lowest dark:bg-slate-900 border border-surface-container dark:border-slate-700 text-xs font-bold text-primary shrink-0 cursor-pointer"
+                >
+                  Almashtirish
+                </button>
               </div>
+            ) : (
               <button
                 type="button"
                 onClick={() => setPickerOpen(true)}
-                className="h-9 px-3 rounded-xl bg-surface-container-lowest dark:bg-slate-900 border border-surface-container dark:border-slate-700 text-xs font-bold text-primary shrink-0 cursor-pointer"
+                className="w-full h-11 rounded-xl border border-dashed border-primary text-primary text-xs font-bold cursor-pointer"
               >
-                Almashtirish
+                Ro‘yxatdan qarzdor tanlash
               </button>
-            </div>
+            )
           ) : (
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
               <div className="sm:col-span-2">
@@ -178,15 +263,30 @@ export const AddDebtScreen: React.FC = () => {
                 />
               </div>
               <div>
-                <label className="text-xs font-semibold block mb-1">Telefon raqam</label>
+                <label className="text-xs font-semibold block mb-1">Telefon raqam *</label>
                 <input
                   type="text"
+                  required={mode === 'new'}
                   value={newPhone}
                   onChange={(e) => setNewPhone(e.target.value)}
+                  placeholder="+998901234567"
                   className="w-full h-11 px-3.5 rounded-xl bg-surface-container-low dark:bg-slate-800 text-sm focus:outline-none focus:ring-2 focus:ring-primary"
                 />
               </div>
               <div>
+                <label className="text-xs font-semibold block mb-1">
+                  Kredit limiti (so‘m, ixtiyoriy)
+                </label>
+                <input
+                  type="number"
+                  min={0}
+                  value={newCreditLimit}
+                  onChange={(e) => setNewCreditLimit(e.target.value)}
+                  placeholder="Masalan: 1500000"
+                  className="w-full h-11 px-3.5 rounded-xl bg-surface-container-low dark:bg-slate-800 text-sm tabular-nums focus:outline-none focus:ring-2 focus:ring-primary"
+                />
+              </div>
+              <div className="sm:col-span-2">
                 <label className="text-xs font-semibold block mb-1">Manzil (ixtiyoriy)</label>
                 <input
                   type="text"
@@ -227,7 +327,7 @@ export const AddDebtScreen: React.FC = () => {
           </div>
         </section>
 
-        {/* Debt Reason & Dates */}
+        {/* Debt Reason & Due Date */}
         <section className="rounded-2xl bg-surface-container-lowest dark:bg-slate-900 border border-surface-container dark:border-slate-800 p-4 space-y-4">
           <div>
             <span className="text-xs font-bold uppercase tracking-wider text-outline block mb-2">
@@ -251,42 +351,33 @@ export const AddDebtScreen: React.FC = () => {
             </div>
           </div>
 
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-            <div>
-              <label className="text-xs font-semibold block mb-1">Berilgan sana</label>
-              <input
-                type="text"
-                value={issueDate}
-                onChange={(e) => setIssueDate(e.target.value)}
-                className="w-full h-11 px-3 rounded-xl bg-surface-container-low dark:bg-slate-800 text-sm focus:outline-none focus:ring-2 focus:ring-primary"
-              />
+          <div className="space-y-2">
+            <label className="text-xs font-semibold block">Qaytarish muddati (due_date)</label>
+            <input
+              type="date"
+              value={dueIsoDate}
+              onChange={(e) => {
+                setDueIsoDate(e.target.value);
+                setDurationDays(null);
+              }}
+              className="w-full h-11 px-3 rounded-xl bg-surface-container-low dark:bg-slate-800 text-sm focus:outline-none focus:ring-2 focus:ring-primary"
+            />
+            <div className="flex items-center gap-2 pt-1">
+              {([7, 15, 30] as const).map((days) => (
+                <button
+                  key={days}
+                  type="button"
+                  onClick={() => applyDuration(days)}
+                  className={`px-3.5 py-1.5 rounded-xl text-xs font-bold cursor-pointer ${
+                    durationDays === days
+                      ? 'bg-primary text-on-primary'
+                      : 'bg-surface-container dark:bg-slate-800 text-on-surface-variant dark:text-slate-300'
+                  }`}
+                >
+                  +{days} kun ({formatDateShort(addDaysIso(days))})
+                </button>
+              ))}
             </div>
-            <div>
-              <label className="text-xs font-semibold block mb-1">Qaytarish muddati</label>
-              <input
-                type="text"
-                value={dueDateLabel}
-                onChange={(e) => setDueDateLabel(e.target.value)}
-                className="w-full h-11 px-3 rounded-xl bg-surface-container-low dark:bg-slate-800 text-sm focus:outline-none focus:ring-2 focus:ring-primary"
-              />
-            </div>
-          </div>
-
-          <div className="flex items-center gap-2">
-            {([7, 15, 30] as const).map((days) => (
-              <button
-                key={days}
-                type="button"
-                onClick={() => applyDuration(days)}
-                className={`px-3.5 py-1.5 rounded-xl text-xs font-bold cursor-pointer ${
-                  durationDays === days
-                    ? 'bg-primary text-on-primary'
-                    : 'bg-surface-container dark:bg-slate-800 text-on-surface-variant dark:text-slate-300'
-                }`}
-              >
-                {days} kun
-              </button>
-            ))}
           </div>
 
           <div>
@@ -317,9 +408,17 @@ export const AddDebtScreen: React.FC = () => {
             </div>
             <div className="text-right">
               <span className="text-outline block">Yangi jami qarz</span>
-              <strong className="text-base text-error tabular-nums">{formatSum(projectedTotal)} so‘m</strong>
+              <strong className="text-base text-error tabular-nums">
+                {formatSum(projectedTotal)} so‘m
+              </strong>
             </div>
           </div>
+
+          {limitWarning && (
+            <div className="p-2.5 rounded-xl bg-rose-50 dark:bg-rose-950/40 text-error text-xs font-semibold">
+              ⚠ Yangi summa mijozning kredit limitidan ({formatSum(chosenDebtorSnapshot!.creditLimit!)} so‘m) oshmoqda.
+            </div>
+          )}
 
           <label className="flex items-center justify-between pt-2 border-t border-emerald-200/70 dark:border-emerald-900/40 cursor-pointer">
             <span className="text-xs font-semibold text-on-surface dark:text-white">
@@ -349,7 +448,7 @@ export const AddDebtScreen: React.FC = () => {
               disabled={!canSubmit}
               className="h-12 rounded-xl bg-primary hover:bg-primary-container disabled:opacity-40 text-on-primary text-xs sm:text-sm font-bold shadow-lg cursor-pointer"
             >
-              Qarzni saqlash
+              {submitting ? 'Saqlanmoqda...' : 'Qarzni saqlash'}
             </button>
           </div>
         </div>
@@ -369,33 +468,50 @@ export const AddDebtScreen: React.FC = () => {
                 <span className="material-symbols-outlined text-[18px]">close</span>
               </button>
             </div>
+            <input
+              type="text"
+              value={pickerSearch}
+              onChange={(e) => setPickerSearch(e.target.value)}
+              placeholder="Ism yoki telefon bo‘yicha qidirish..."
+              className="w-full h-10 px-3 rounded-xl bg-surface-container-low dark:bg-slate-800 text-xs"
+            />
             <div className="space-y-2">
-              {storeDebtors.map((d) => {
-                const rem = Math.max(0, d.totalDebt - d.paidAmount);
-                return (
+              {pickerLoading ? (
+                <div className="py-6 text-center text-xs text-outline">Yuklanmoqda...</div>
+              ) : pickerList.length === 0 ? (
+                <div className="py-6 text-center text-xs text-outline">Mijoz topilmadi</div>
+              ) : (
+                pickerList.map((d) => (
                   <button
                     key={d.id}
                     type="button"
                     onClick={() => {
-                      setChosenDebtorId(d.id);
+                      setChosenDebtorId(String(d.id));
+                      setChosenDebtorSnapshot({
+                        id: String(d.id),
+                        name: d.full_name,
+                        phone: d.phone || '',
+                        remaining: Number(d.total_debt || 0),
+                        creditLimit: d.credit_limit ?? null,
+                      });
                       setPickerOpen(false);
                     }}
                     className={`w-full text-left p-3 rounded-xl border flex items-center justify-between gap-2 cursor-pointer ${
-                      chosenDebtorId === d.id
+                      chosenDebtorId === String(d.id)
                         ? 'bg-primary/10 border-primary'
                         : 'bg-surface-container-low dark:bg-slate-800 border-transparent'
                     }`}
                   >
                     <div>
-                      <div className="text-sm font-bold">{d.customerName}</div>
-                      <div className="text-xs text-outline">{d.customerPhone}</div>
+                      <div className="text-sm font-bold">{d.full_name}</div>
+                      <div className="text-xs text-outline">{d.phone || '—'}</div>
                     </div>
                     <div className="text-xs font-bold text-error tabular-nums">
-                      {formatSum(rem)} so‘m
+                      {formatSum(d.total_debt)} so‘m
                     </div>
                   </button>
-                );
-              })}
+                ))
+              )}
             </div>
           </div>
         </div>

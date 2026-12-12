@@ -251,7 +251,7 @@ export const debtsApi = {
 
   getReport(
     storeId: number | string,
-    params: { from: string; to: string; format?: 'json' | 'pdf' | 'xlsx' }
+    params: { from: string; to: string; format?: 'json' | 'pdf' | 'xlsx'; download?: boolean }
   ): Promise<DebtReportResponseDto> {
     return apiEnvelope<DebtReportResponseDto>(`/api/v1/stores/${storeId}/debts/report`, {
       query: params,
@@ -262,7 +262,7 @@ export const debtsApi = {
     storeId: number | string,
     params: { from: string; to: string; format: 'pdf' | 'xlsx' }
   ): Promise<DebtReportResponseDto> {
-    const report = await this.getReport(storeId, params);
+    const report = await this.getReport(storeId, { ...params, download: true });
     if (report.file_url) {
       await downloadAuthenticatedFile(
         report.file_url,

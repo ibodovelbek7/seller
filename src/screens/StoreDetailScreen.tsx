@@ -1,8 +1,20 @@
 import React, { useState } from 'react';
+import { EmptyStateCard } from '../components/ApiStateNotice';
 import { AppShell } from '../components/AppShell';
 import { SafeImage } from '../components/SafeImage';
 import { useApp } from '../context/AppContext';
 import { formatSum } from '../data/seedData';
+import { isProductLowStock, isProductOutOfStock } from '../utils/productAnalyticsHelpers';
+
+const UZ_WEEKDAYS = [
+  'Dushanba',
+  'Seshanba',
+  'Chorshanba',
+  'Payshanba',
+  'Juma',
+  'Shanba',
+  'Yakshanba',
+];
 
 export const StoreDetailScreen: React.FC = () => {
   const {
@@ -18,19 +30,57 @@ export const StoreDetailScreen: React.FC = () => {
   } = useApp();
 
   const store = stores.find((s) => s.id === selectedStoreId) || stores[0];
-  const storeProducts = products.filter((p) => p.storeId === store.id);
-  const storeWarehouseItems = warehouseItems.filter((w) => w.storeId === store.id);
-  const warehouseLowCount = storeWarehouseItems.filter((w) => w.quantity <= w.minQuantity).length;
-  const storeOrders = orders.filter((o) => o.storeId === store.id);
-  const pendingCount = storeOrders.filter((o) => o.status === 'pending').length;
-  const outOfStockCount = storeProducts.filter((p) => p.stock === 0).length;
-  const lowStockCount = storeProducts.filter((p) => p.stock > 0 && p.stock <= p.threshold).length;
-  const activeCount = storeProducts.filter((p) => p.isActive).length;
-  const isShiftOpen = posShiftOpen[store.id] ?? true;
-
   const [mapModalOpen, setMapModalOpen] = useState(false);
 
-  const todaySchedule = store.workingHours[2]; // Chorshanba
+  if (!store) {
+    return (
+      <AppShell mode="stack" title="Do‘kon Ko‘rinishi">
+        <EmptyStateCard
+          icon="storefront"
+          title="Do‘kon topilmadi"
+          description="Ko‘rish uchun avval do‘konlar ro‘yxatidan filialni tanlang."
+          actionLabel="Do‘konlarga o‘tish"
+          onAction={() => navigate('stores')}
+        />
+      </AppShell>
+    );
+  }
+
+  const storeProducts = products.filter((p) => p.storeId === store.id);
+  const storeWarehouseItems = warehouseItems.filter((w) => w.storeId === store.id);
+  const warehouseLowCount = storeWarehouseItems.filter(
+    (w) => w.minQuantity > 0 && w.quantity <= w.minQuantity
+  ).length;
+  const storeOrders = orders.filter((o) => o.storeId === store.id);
+  const pendingCount = storeOrders.filter((o) => o.status === 'pending').length;
+  const outOfStockCount = storeProducts.filter((p) => isProductOutOfStock(p)).length;
+  const lowStockCount =
+    storeProducts.length > 0
+      ? storeProducts.filter((p) => isProductLowStock(p)).length
+      : store.lowStockCount ?? 0;
+  const activeCount =
+    storeProducts.length > 0
+      ? storeProducts.filter((p) => p.isActive).length
+      : store.activeProductsCount ?? 0;
+  const totalProductsBadge =
+    storeProducts.length > 0 ? storeProducts.length : store.activeProductsCount ?? 0;
+  const isShiftOpen = posShiftOpen[store.id] ?? true;
+
+  const todayIdx = (new Date().getDay() + 6) % 7;
+  const todayName = UZ_WEEKDAYS[todayIdx] || 'Bugun';
+  const workingHoursList = Array.isArray(store.workingHours) ? store.workingHours : [];
+  const todaySchedule = workingHoursList[todayIdx] || workingHoursList[0];
+  const todayScheduleText = store.is247
+    ? '24/7 Kechayu-kunduz'
+    : todaySchedule
+    ? todaySchedule.isOpen
+      ? `${todaySchedule.openTime} – ${todaySchedule.closeTime}`
+      : 'Dam olish kuni'
+    : store.hoursLabel && store.hoursLabel !== '—'
+    ? store.hoursLabel
+    : 'Jadval kiritilmagan';
+  const galleryList = Array.isArray(store.gallery) ? store.gallery : [];
+  const safePhone = store.phone || '';
 
   return (
     <AppShell
@@ -121,7 +171,13 @@ export const StoreDetailScreen: React.FC = () => {
                 </span>
                 {!store.isPaused && (
                   <span className="text-[11px] opacity-80">
-                    · {store.is247 ? '24/7' : `${todaySchedule?.closeTime || '23:00'} gacha`}
+                    {store.is247
+                      ? '· 24/7'
+                      : todaySchedule?.closeTime
+                      ? `· ${todaySchedule.closeTime} gacha`
+                      : store.hoursLabel && store.hoursLabel !== '—'
+                      ? `· ${store.hoursLabel}`
+                      : ''}
                   </span>
                 )}
               </div>
@@ -223,7 +279,7 @@ export const StoreDetailScreen: React.FC = () => {
               <span className="material-symbols-outlined text-[16px] text-primary">credit_card</span>
               <span>Nasiya va Qarzlar</span>
               <span className="px-1.5 py-0.5 rounded-full bg-secondary-container text-on-secondary-container font-semibold text-[10px]">
-                {(store.nasiyaTotal / 1000000).toFixed(1)}M
+                {((store.nasiyaTotal || 0) / 1000000).toFixed(1)}M
               </span>
             </button>
             <button
@@ -300,7 +356,7 @@ export const StoreDetailScreen: React.FC = () => {
               </span>
               <span>Mahsulotlar</span>
               <span className="px-1.5 py-0.5 rounded-full bg-surface-container-highest text-on-surface-variant text-[10px]">
-                {storeProducts.length || 64}
+                {totalProductsBadge}
               </span>
             </button>
             <button
@@ -350,7 +406,7 @@ export const StoreDetailScreen: React.FC = () => {
                   <span className="material-symbols-outlined text-[19px]">payments</span>
                 </span>
                 <span className="flex items-center text-[11px] font-semibold text-primary bg-secondary-container/60 px-1.5 py-0.5 rounded-md">
-                  +14% <span className="material-symbols-outlined text-[13px]">trending_up</span>
+                  Bugun
                 </span>
               </div>
               <div className="mt-3">
@@ -372,7 +428,7 @@ export const StoreDetailScreen: React.FC = () => {
                   <span className="material-symbols-outlined text-[19px]">receipt_long</span>
                 </span>
                 <span className="text-[11px] px-2 py-0.5 rounded-md bg-amber-100 text-amber-800 font-semibold">
-                  {pendingCount || 5} kutilmoqda
+                  {pendingCount} kutilmoqda
                 </span>
               </div>
               <div className="mt-3">
@@ -398,9 +454,9 @@ export const StoreDetailScreen: React.FC = () => {
                 </span>
               </div>
               <div className="mt-3">
-                <p className="text-xs text-on-surface-variant dark:text-slate-400">Faol taomlar</p>
+                <p className="text-xs text-on-surface-variant dark:text-slate-400">Faol mahsulotlar</p>
                 <p className="text-lg font-bold text-on-surface dark:text-white mt-0.5 tabular-nums">
-                  {activeCount || 64}{' '}
+                  {activeCount}{' '}
                   <span className="text-xs font-normal text-on-surface-variant">ta faol</span>
                 </p>
               </div>
@@ -418,8 +474,10 @@ export const StoreDetailScreen: React.FC = () => {
               <div className="mt-3">
                 <p className="text-xs text-on-surface-variant dark:text-slate-400">O‘rtacha vaqt</p>
                 <p className="text-lg font-bold text-on-surface dark:text-white mt-0.5 tabular-nums">
-                  {store.avgPrepTime}{' '}
-                  <span className="text-xs font-normal text-on-surface-variant">daqiqa</span>
+                  {store.avgPrepTime || '—'}{' '}
+                  {store.avgPrepTime && store.avgPrepTime !== '—' && (
+                    <span className="text-xs font-normal text-on-surface-variant">daqiqa</span>
+                  )}
                 </p>
               </div>
             </div>
@@ -481,7 +539,7 @@ export const StoreDetailScreen: React.FC = () => {
                   <span className="material-symbols-outlined text-[20px]">analytics</span>
                 </span>
                 <span className="text-[11px] px-1.5 py-0.5 rounded-md bg-primary-fixed-dim text-on-primary-fixed-variant font-semibold">
-                  +18.4%
+                  Hisobot
                 </span>
               </div>
               <div className="mt-3">
@@ -537,7 +595,7 @@ export const StoreDetailScreen: React.FC = () => {
                   <span className="material-symbols-outlined text-[20px]">payments</span>
                 </span>
                 <span className="text-[11px] px-1.5 py-0.5 rounded-md bg-amber-100 text-amber-800 font-semibold">
-                  Shu oy: {(store.monthlyExpenses / 1000000).toFixed(1)}M
+                  Shu oy: {((store.monthlyExpenses || 0) / 1000000).toFixed(1)}M
                 </span>
               </div>
               <div className="mt-3">
@@ -565,7 +623,7 @@ export const StoreDetailScreen: React.FC = () => {
                   <span className="material-symbols-outlined text-[20px]">account_balance</span>
                 </span>
                 <span className="text-[11px] px-1.5 py-0.5 rounded-md bg-surface-container dark:bg-slate-800 text-on-surface dark:text-slate-200 font-semibold">
-                  Kutilayotgan: {(store.pendingSettlement / 1000000).toFixed(1)}M
+                  Kutilayotgan: {((store.pendingSettlement || 0) / 1000000).toFixed(1)}M
                 </span>
               </div>
               <div className="mt-3">
@@ -803,7 +861,7 @@ export const StoreDetailScreen: React.FC = () => {
             </div>
             <div className="min-w-0">
               <p className="text-sm font-semibold text-on-surface dark:text-white truncate">
-                Bugun (Chorshanba): {store.is247 ? '24/7 Kechayu-kunduz' : `${todaySchedule.openTime} – ${todaySchedule.closeTime}`}
+                Bugun ({todayName}): {todayScheduleText}
               </p>
               <p className="text-xs text-primary font-medium flex items-center gap-1.5 mt-0.5">
                 <span className="w-1.5 h-1.5 rounded-full bg-primary inline-block" />
@@ -893,16 +951,26 @@ export const StoreDetailScreen: React.FC = () => {
                       Aloqa telefoni
                     </p>
                     <p className="text-sm font-semibold text-on-surface dark:text-white tabular-nums">
-                      {store.phone}
+                      {safePhone || 'Kiritilmagan'}
                     </p>
                   </div>
                 </div>
-                <a
-                  href={`tel:${store.phone.replace(/\s+/g, '')}`}
-                  className="w-9 h-9 rounded-lg bg-secondary-container text-primary flex items-center justify-center active:scale-95 transition-transform"
-                >
-                  <span className="material-symbols-outlined text-[18px]">phone_in_talk</span>
-                </a>
+                {safePhone ? (
+                  <a
+                    href={`tel:${safePhone.replace(/\s+/g, '')}`}
+                    className="w-9 h-9 rounded-lg bg-secondary-container text-primary flex items-center justify-center active:scale-95 transition-transform"
+                  >
+                    <span className="material-symbols-outlined text-[18px]">phone_in_talk</span>
+                  </a>
+                ) : (
+                  <button
+                    type="button"
+                    onClick={() => navigate('edit-store', { storeId: store.id })}
+                    className="px-2.5 py-1.5 rounded-lg bg-surface-container text-xs font-semibold text-on-surface-variant cursor-pointer"
+                  >
+                    Qo‘shish
+                  </button>
+                )}
               </div>
 
               <div className="px-4">
@@ -920,7 +988,7 @@ export const StoreDetailScreen: React.FC = () => {
                   </p>
                 </div>
                 <p className="text-sm text-on-surface dark:text-slate-200 pl-6 leading-relaxed">
-                  {store.description}
+                  {store.description || 'Do‘kon tavsifi kiritilmagan'}
                 </p>
               </div>
             </div>
@@ -935,7 +1003,7 @@ export const StoreDetailScreen: React.FC = () => {
                     Do‘kon galereyasi
                   </h3>
                   <span className="px-2 py-0.5 rounded-full bg-surface-container-high dark:bg-slate-800 text-on-surface-variant dark:text-slate-300 text-xs font-semibold">
-                    {store.gallery.length} ta
+                    {galleryList.length} ta
                   </span>
                 </div>
                 <button
@@ -948,7 +1016,7 @@ export const StoreDetailScreen: React.FC = () => {
               </div>
 
               <div className="flex items-center gap-2.5 overflow-x-auto pb-1 no-scrollbar">
-                {store.gallery.slice(0, 4).map((photo, idx) => (
+                {galleryList.slice(0, 4).map((photo, idx) => (
                   <button
                     key={photo.id}
                     type="button"

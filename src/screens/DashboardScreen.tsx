@@ -8,6 +8,12 @@ import {
   MultiStoreAnalyticsDto,
   StoreAnalyticsDto,
 } from '../services/financeAnalyticsApi';
+import { resolveMediaUrl } from '../services/apiClient';
+import { productsApi, ProductAnalyticsResponseDto } from '../services/productsApi';
+import {
+  formatAnalyticsQty,
+  normalizeProductAnalytics,
+} from '../utils/productAnalyticsHelpers';
 
 type PeriodKey = 'today' | 'week' | 'month';
 
@@ -38,6 +44,7 @@ export const DashboardScreen: React.FC = () => {
     bootstrapLoading,
     dashboardSummary,
     ordersSummaryBadges,
+    productAnalytics,
     products,
     orders,
     ownerProfile,
@@ -53,6 +60,10 @@ export const DashboardScreen: React.FC = () => {
   const [filterAllStores, setFilterAllStores] = useState(true);
   const [storeAnalytics, setStoreAnalytics] = useState<StoreAnalyticsDto | null>(null);
   const [multiAnalytics, setMultiAnalytics] = useState<MultiStoreAnalyticsDto | null>(null);
+  const [scopedProductAnalytics, setScopedProductAnalytics] =
+    useState<ProductAnalyticsResponseDto | null>(null);
+  const [stockPreviewTab, setStockPreviewTab] = useState<'products' | 'warehouse'>('products');
+  const [showAllTopProducts, setShowAllTopProducts] = useState(false);
   const [analyticsLoading, setAnalyticsLoading] = useState(false);
 
   const activeStore = stores.find((s) => s.id === selectedStoreId) || stores[0];
@@ -97,6 +108,28 @@ export const DashboardScreen: React.FC = () => {
     };
   }, [period, filterAllStores, activeStore?.id, stores.length]);
 
+  useEffect(() => {
+    if (stores.length === 0) return;
+    let cancelled = false;
+    const storeIdNum =
+      !filterAllStores && activeStore && !Number.isNaN(Number(activeStore.id))
+        ? Number(activeStore.id)
+        : undefined;
+
+    productsApi
+      .getProductAnalytics(storeIdNum)
+      .then((res) => {
+        if (!cancelled) setScopedProductAnalytics(res);
+      })
+      .catch(() => {
+        if (!cancelled) setScopedProductAnalytics(null);
+      });
+
+    return () => {
+      cancelled = true;
+    };
+  }, [filterAllStores, activeStore?.id, stores.length]);
+
   const periodTitle: Record<PeriodKey, string> = {
     today: 'Bugungi umumiy tushum',
     week: 'Oxirgi 7 kunlik tushum',
@@ -111,22 +144,24 @@ export const DashboardScreen: React.FC = () => {
 
   const todayAllRevenue = stores.reduce((acc, s) => acc + (s.todayRevenue || 0), 0);
   const todaySingleRevenue =
-    dashboardSummary && activeStore && String(dashboardSummary.active_store?.id) === activeStore.id
-      ? dashboardSummary.financial_metrics.gross_revenue
+    dashboardSummary?.financial_metrics &&
+    activeStore &&
+    String(dashboardSummary.active_store?.id) === activeStore.id
+      ? dashboardSummary.financial_metrics.gross_revenue ?? 0
       : activeStore?.todayRevenue || 0;
 
   const displayedRevenue = filterAllStores
-    ? multiAnalytics?.overall_kpi.total_revenue ?? (period === 'today' ? todayAllRevenue : 0)
-    : storeAnalytics?.kpi.total_revenue ?? (period === 'today' ? todaySingleRevenue : 0);
+    ? multiAnalytics?.overall_kpi?.total_revenue ?? (period === 'today' ? todayAllRevenue : 0)
+    : storeAnalytics?.kpi?.total_revenue ?? (period === 'today' ? todaySingleRevenue : 0);
 
   const growthPct: number | null = filterAllStores
     ? null
-    : storeAnalytics?.kpi.revenue_growth_percent ??
+    : storeAnalytics?.kpi?.revenue_growth_percent ??
       (period === 'today' &&
-      dashboardSummary &&
+      dashboardSummary?.financial_metrics &&
       activeStore &&
       String(dashboardSummary.active_store?.id) === activeStore.id
-        ? dashboardSummary.financial_metrics.revenue_growth_pct
+        ? dashboardSummary.financial_metrics.revenue_growth_pct ?? null
         : null);
 
   const scopedOrders = filterAllStores
@@ -137,27 +172,31 @@ export const DashboardScreen: React.FC = () => {
 
   const pendingOrdersCount =
     !filterAllStores &&
-    dashboardSummary &&
+    dashboardSummary?.active_orders_summary &&
     activeStore &&
     String(dashboardSummary.active_store?.id) === activeStore.id
-      ? dashboardSummary.active_orders_summary.new_orders_count
+      ? dashboardSummary.active_orders_summary.new_orders_count ?? 0
       : ordersSummaryBadges?.new_count ?? scopedOrders.filter((o) => o.status === 'pending').length;
 
   const totalOrdersCount = filterAllStores
-    ? multiAnalytics?.overall_kpi.total_transactions ??
+    ? multiAnalytics?.overall_kpi?.total_transactions ??
       stores.reduce((acc, s) => acc + (s.todayOrdersCount || 0), 0)
-    : storeAnalytics?.kpi.total_orders_and_sales_count ??
-      (dashboardSummary && activeStore && String(dashboardSummary.active_store?.id) === activeStore.id
-        ? dashboardSummary.financial_metrics.orders_count
+    : storeAnalytics?.kpi?.total_orders_and_sales_count ??
+      (dashboardSummary?.financial_metrics &&
+      activeStore &&
+      String(dashboardSummary.active_store?.id) === activeStore.id
+        ? dashboardSummary.financial_metrics.orders_count ?? 0
         : activeStore?.todayOrdersCount || 0);
 
   const avgReceipt = filterAllStores
     ? totalOrdersCount > 0
       ? Math.round(displayedRevenue / totalOrdersCount)
       : 0
-    : storeAnalytics?.kpi.average_check ??
-      (dashboardSummary && activeStore && String(dashboardSummary.active_store?.id) === activeStore.id
-        ? dashboardSummary.financial_metrics.average_ticket
+    : storeAnalytics?.kpi?.average_check ??
+      (dashboardSummary?.financial_metrics &&
+      activeStore &&
+      String(dashboardSummary.active_store?.id) === activeStore.id
+        ? dashboardSummary.financial_metrics.average_ticket ?? 0
         : totalOrdersCount > 0
         ? Math.round(displayedRevenue / totalOrdersCount)
         : 0);
@@ -168,11 +207,16 @@ export const DashboardScreen: React.FC = () => {
     ? products.filter((p) => p.storeId === activeStore.id)
     : [];
 
-  const lowStockProducts = scopedProducts.filter((p) => p.stock <= p.threshold);
+  const analytics = normalizeProductAnalytics(
+    scopedProductAnalytics ?? productAnalytics,
+    filterAllStores ? null : activeStore?.id ?? null
+  );
+  const hasLowStock = analytics.totalLowStockCount > 0;
 
-  const topSelling = [...scopedProducts]
+  const topSellingFallback = [...scopedProducts]
+    .filter((p) => p.soldCount > 0)
     .sort((a, b) => b.soldCount - a.soldCount)
-    .slice(0, 3);
+    .slice(0, 5);
 
   const shiftLabel = dashboardSummary?.pos_shift_status?.is_shift_open
     ? 'Faol smena'
@@ -473,19 +517,37 @@ export const DashboardScreen: React.FC = () => {
                   className="text-left flex flex-col justify-between p-4 rounded-2xl bg-surface-container-lowest dark:bg-slate-900 shadow-sm hover:shadow-md transition-shadow cursor-pointer border border-surface-container/60 dark:border-slate-800"
                 >
                   <div className="flex items-center justify-between">
-                    <div className="w-10 h-10 rounded-xl bg-error-container flex items-center justify-center text-error">
+                    <div
+                      className={`w-10 h-10 rounded-xl flex items-center justify-center ${
+                        hasLowStock
+                          ? 'bg-error-container text-error'
+                          : 'bg-secondary-container text-primary'
+                      }`}
+                    >
                       <span className="material-symbols-outlined text-[20px]">inventory_2</span>
                     </div>
-                    <span className="px-2 py-0.5 rounded-full bg-error-container text-on-error-container text-[11px] font-bold">
-                      {lowStockProducts.length > 0 ? 'Zaxira oz' : 'Barqaror'}
+                    <span
+                      className={`px-2 py-0.5 rounded-full text-[11px] font-bold ${
+                        hasLowStock
+                          ? 'bg-error-container text-on-error-container'
+                          : 'bg-secondary-container/70 text-primary'
+                      }`}
+                    >
+                      {hasLowStock ? 'Zaxira oz' : 'Barqaror'}
                     </span>
                   </div>
                   <div className="mt-3">
-                    <span className="text-xl font-bold text-error tabular-nums">
-                      {lowStockProducts.length} ta
+                    <span
+                      className={`text-xl font-bold tabular-nums ${
+                        hasLowStock ? 'text-error' : 'text-on-surface dark:text-white'
+                      }`}
+                    >
+                      {analytics.totalLowStockCount} ta
                     </span>
                     <p className="text-xs text-outline dark:text-slate-400 truncate mt-0.5">
-                      Tugayotgan tovarlar
+                      {analytics.trackedProductCount > 0
+                        ? `Tugayotgan · ${analytics.trackedProductCount} kuzatilmoqda`
+                        : 'Tugayotgan tovarlar'}
                     </p>
                   </div>
                 </button>
@@ -568,7 +630,12 @@ export const DashboardScreen: React.FC = () => {
                 <button
                   type="button"
                   onClick={() => {
-                    const target = lowStockProducts[0] || products[0];
+                    const preferredId =
+                      analytics.lowStockProducts[0]?.product_id ??
+                      analytics.stockProducts[0]?.product_id;
+                    const target =
+                      (preferredId ? products.find((p) => p.id === String(preferredId)) : null) ||
+                      products[0];
                     if (target) openQuickStock(target.id);
                     else navigate('products');
                   }}
@@ -653,86 +720,384 @@ export const DashboardScreen: React.FC = () => {
                 </div>
               </div>
 
-              {/* Right Column: Low Stock Alerts + Top Selling */}
+              {/* Right Column: Low Stock Alerts + Tracked Inventory + Top Selling */}
               <div className="lg:col-span-6 flex flex-col gap-5">
-                {/* Low Stock Warning Alert */}
+                {/* Low Stock Warning Alert & Tracked Inventory */}
                 <div className="flex flex-col gap-2.5">
-                  <div className="flex items-center justify-between">
-                    <div className="flex items-center gap-1.5">
-                      <span className="material-symbols-outlined text-[20px] text-error">warning</span>
-                      <span className="text-sm font-bold text-on-surface dark:text-white">
+                  <div className="flex items-center justify-between gap-2">
+                    <div className="flex items-center gap-1.5 min-w-0">
+                      <span
+                        className={`material-symbols-outlined text-[20px] ${
+                          hasLowStock ? 'text-error' : 'text-primary'
+                        }`}
+                      >
+                        {hasLowStock ? 'warning' : 'verified'}
+                      </span>
+                      <span className="text-sm font-bold text-on-surface dark:text-white truncate">
                         Kam qolgan tovarlar
                       </span>
                     </div>
-                    <span className="px-2 py-0.5 rounded-full bg-error-container text-on-error-container text-[11px] font-bold">
-                      {lowStockProducts.length} ta diqqat markazida
+                    <span
+                      className={`px-2 py-0.5 rounded-full text-[11px] font-bold shrink-0 ${
+                        hasLowStock
+                          ? 'bg-error-container text-on-error-container'
+                          : 'bg-secondary-container/70 text-primary'
+                      }`}
+                    >
+                      {analytics.totalLowStockCount} ta diqqat markazida
                     </span>
                   </div>
 
                   <div className="flex flex-col gap-2">
-                    {lowStockProducts.slice(0, 3).map((item, i) => {
-                      const store = stores.find((s) => s.id === item.storeId);
-                      return (
-                        <div
-                          key={item.id}
-                          className="flex items-center justify-between p-3 rounded-xl bg-surface-container-lowest dark:bg-slate-900 shadow-sm border border-surface-container/50 dark:border-slate-800"
-                        >
-                          <div className="flex items-center gap-3 min-w-0">
-                            <div className="w-11 h-11 rounded-lg overflow-hidden shrink-0 bg-surface-container-high dark:bg-slate-800">
-                              <SafeImage
-                                src={item.images[0]}
-                                alt={item.name.uz}
-                                className="w-full h-full object-cover"
-                                fallbackIcon="inventory_2"
-                              />
-                            </div>
-                            <div className="flex flex-col min-w-0">
-                              <span className="text-sm font-semibold text-on-surface dark:text-white truncate">
-                                {item.name.uz}
-                              </span>
-                              <span className="text-xs text-outline dark:text-slate-400 truncate">
-                                {store?.name.split(' ')[0] || 'Filial'} •{' '}
-                                <strong className="text-error font-semibold">
-                                  {item.stock} {item.unit} qoldi
-                                </strong>
-                              </span>
-                            </div>
+                    {analytics.lowStockProducts.slice(0, 4).map((item, i) => (
+                      <div
+                        key={`low-prod-${item.product_id}`}
+                        className="flex items-center justify-between p-3 rounded-xl bg-surface-container-lowest dark:bg-slate-900 shadow-sm border border-error/20 dark:border-red-900/40"
+                      >
+                        <div className="flex items-center gap-3 min-w-0">
+                          <div className="w-11 h-11 rounded-lg overflow-hidden shrink-0 bg-surface-container-high dark:bg-slate-800">
+                            <SafeImage
+                              src={resolveMediaUrl(item.image_url)}
+                              alt={item.name}
+                              className="w-full h-full object-cover"
+                              fallbackIcon="inventory_2"
+                            />
                           </div>
-                          <button
-                            type="button"
-                            onClick={() => openQuickStock(item.id)}
-                            className={`shrink-0 px-3 py-1.5 rounded-lg text-xs font-semibold transition-transform active:scale-95 cursor-pointer ${
-                              i === 0
-                                ? 'bg-primary text-on-primary hover:bg-primary-container'
-                                : 'bg-surface-container-high dark:bg-slate-800 text-on-surface dark:text-slate-100 hover:bg-surface-variant'
-                            }`}
-                          >
-                            {i === 0 ? 'To‘ldirish' : 'Qoldiq'}
-                          </button>
+                          <div className="flex flex-col min-w-0">
+                            <span className="text-sm font-semibold text-on-surface dark:text-white truncate">
+                              {item.name}
+                            </span>
+                            <span className="text-xs text-outline dark:text-slate-400 truncate">
+                              {item.store_name || 'Filial'} •{' '}
+                              <strong className="text-error font-semibold">
+                                {formatAnalyticsQty(item.remaining_quantity)} dona qoldi
+                              </strong>
+                            </span>
+                          </div>
                         </div>
-                      );
-                    })}
-                    {lowStockProducts.length === 0 && (
-                      <div className="p-4 rounded-xl bg-secondary-container/30 text-on-secondary-container text-xs font-medium text-center">
-                        Barcha mahsulotlar zaxirasi yetarli darajada ✓
+                        <button
+                          type="button"
+                          onClick={() => {
+                            const matched = products.find((p) => p.id === String(item.product_id));
+                            if (matched) openQuickStock(matched.id);
+                            else
+                              navigate('edit-product', {
+                                storeId: String(item.store_id),
+                                productId: String(item.product_id),
+                              });
+                          }}
+                          className={`shrink-0 px-3 py-1.5 rounded-lg text-xs font-semibold transition-transform active:scale-95 cursor-pointer ${
+                            i === 0
+                              ? 'bg-primary text-on-primary hover:bg-primary-container'
+                              : 'bg-surface-container-high dark:bg-slate-800 text-on-surface dark:text-slate-100 hover:bg-surface-variant'
+                          }`}
+                        >
+                          {i === 0 ? 'To‘ldirish' : 'Qoldiq'}
+                        </button>
+                      </div>
+                    ))}
+
+                    {analytics.lowStockWarehouseItems.slice(0, 4).map((wh) => (
+                      <div
+                        key={`low-wh-${wh.id}`}
+                        className="flex items-center justify-between p-3 rounded-xl bg-surface-container-lowest dark:bg-slate-900 shadow-sm border border-amber-500/25 dark:border-amber-900/40"
+                      >
+                        <div className="flex items-center gap-3 min-w-0">
+                          <div className="w-11 h-11 rounded-lg bg-amber-100 dark:bg-amber-950/50 text-amber-700 dark:text-amber-300 flex items-center justify-center shrink-0">
+                            <span className="material-symbols-outlined text-[20px]">warehouse</span>
+                          </div>
+                          <div className="flex flex-col min-w-0">
+                            <span className="text-sm font-semibold text-on-surface dark:text-white truncate">
+                              {wh.name}
+                            </span>
+                            <span className="text-xs text-outline dark:text-slate-400 truncate">
+                              {wh.store_name || 'Ombor'} •{' '}
+                              <strong className="text-error font-semibold">
+                                {formatAnalyticsQty(wh.remaining)} {wh.unit} qoldi
+                              </strong>
+                              {wh.min_stock > 0
+                                ? ` (min: ${formatAnalyticsQty(wh.min_stock)})`
+                                : ''}
+                            </span>
+                          </div>
+                        </div>
+                        <button
+                          type="button"
+                          onClick={() => navigate('warehouse', { storeId: String(wh.store_id) })}
+                          className="shrink-0 px-3 py-1.5 rounded-lg text-xs font-semibold bg-surface-container-high dark:bg-slate-800 text-on-surface dark:text-slate-100 hover:bg-surface-variant cursor-pointer"
+                        >
+                          Ombor
+                        </button>
+                      </div>
+                    ))}
+
+                    {!hasLowStock && (
+                      <div className="p-3.5 rounded-xl bg-secondary-container/35 dark:bg-emerald-950/30 border border-primary/15 text-on-secondary-container dark:text-emerald-200 flex items-center justify-between gap-3">
+                        <div className="flex items-center gap-2.5 min-w-0">
+                          <span className="material-symbols-outlined text-[20px] text-primary shrink-0">
+                            check_circle
+                          </span>
+                          <div className="flex flex-col min-w-0">
+                            <span className="text-xs font-semibold truncate">
+                              Barcha mahsulotlar va ombor zaxirasi yetarli darajada
+                            </span>
+                            <span className="text-[11px] opacity-80 truncate">
+                              {analytics.trackedProductCount} ta kuzatilayotgan mahsulot ·{' '}
+                              {analytics.warehouseItems.length} ta ombor pozitsiyasi
+                            </span>
+                          </div>
+                        </div>
                       </div>
                     )}
                   </div>
+
+                  {/* Tracked Stock & Warehouse Overview from /product-analytics */}
+                  {(analytics.stockProducts.length > 0 || analytics.warehouseItems.length > 0) && (
+                    <div className="mt-1 rounded-2xl bg-surface-container-lowest dark:bg-slate-900 border border-surface-container/60 dark:border-slate-800 p-3.5 shadow-xs flex flex-col gap-3">
+                      <div className="flex items-center justify-between gap-2 flex-wrap">
+                        <span className="text-xs font-bold text-on-surface dark:text-white">
+                          Kuzatilayotgan zaxira
+                        </span>
+                        <div className="flex items-center gap-1 bg-surface-container dark:bg-slate-800 p-0.5 rounded-lg">
+                          <button
+                            type="button"
+                            onClick={() => setStockPreviewTab('products')}
+                            className={`px-2.5 py-1 rounded-md text-[11px] font-semibold transition-colors cursor-pointer ${
+                              stockPreviewTab === 'products'
+                                ? 'bg-surface-container-lowest dark:bg-slate-700 text-primary shadow-xs'
+                                : 'text-on-surface-variant dark:text-slate-400'
+                            }`}
+                          >
+                            Mahsulotlar ({analytics.stockProducts.length})
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => setStockPreviewTab('warehouse')}
+                            className={`px-2.5 py-1 rounded-md text-[11px] font-semibold transition-colors cursor-pointer ${
+                              stockPreviewTab === 'warehouse'
+                                ? 'bg-surface-container-lowest dark:bg-slate-700 text-primary shadow-xs'
+                                : 'text-on-surface-variant dark:text-slate-400'
+                            }`}
+                          >
+                            Ombor ({analytics.warehouseItems.length})
+                          </button>
+                        </div>
+                      </div>
+
+                      {stockPreviewTab === 'products' ? (
+                        <div className="flex flex-col gap-1.5">
+                          {analytics.stockProducts.length === 0 ? (
+                            <p className="text-xs text-outline text-center py-2">
+                              Kuzatilayotgan mahsulotlar mavjud emas
+                            </p>
+                          ) : (
+                            analytics.stockProducts.map((sp) => {
+                              const primaryIng = sp.ingredients?.[0];
+                              return (
+                                <button
+                                  key={`stock-prod-${sp.product_id}`}
+                                  type="button"
+                                  onClick={() => {
+                                    const matched = products.find(
+                                      (p) => p.id === String(sp.product_id)
+                                    );
+                                    if (matched) openQuickStock(matched.id);
+                                    else
+                                      navigate('edit-product', {
+                                        storeId: String(sp.store_id),
+                                        productId: String(sp.product_id),
+                                      });
+                                  }}
+                                  className="w-full text-left flex items-center justify-between gap-2.5 p-2 rounded-xl hover:bg-surface-container-low dark:hover:bg-slate-800/70 transition-colors cursor-pointer"
+                                >
+                                  <div className="flex items-center gap-2.5 min-w-0">
+                                    <div className="w-9 h-9 rounded-lg overflow-hidden shrink-0 bg-surface-container-high dark:bg-slate-800">
+                                      <SafeImage
+                                        src={resolveMediaUrl(sp.image_url)}
+                                        alt={sp.name}
+                                        className="w-full h-full object-cover"
+                                        fallbackIcon="inventory_2"
+                                      />
+                                    </div>
+                                    <div className="flex flex-col min-w-0">
+                                      <span className="text-xs font-semibold text-on-surface dark:text-white truncate">
+                                        {sp.name}
+                                      </span>
+                                      <span className="text-[11px] text-outline dark:text-slate-400 truncate">
+                                        {sp.store_name}
+                                        {primaryIng
+                                          ? ` · ${primaryIng.name} (min: ${formatAnalyticsQty(
+                                              primaryIng.min_stock
+                                            )})`
+                                          : ''}
+                                      </span>
+                                    </div>
+                                  </div>
+                                  <span
+                                    className={`px-2 py-0.5 rounded-md text-[11px] font-bold tabular-nums shrink-0 ${
+                                      sp.is_low_stock
+                                        ? 'bg-error-container text-on-error-container'
+                                        : 'bg-secondary-container/60 text-primary'
+                                    }`}
+                                  >
+                                    {formatAnalyticsQty(sp.remaining_quantity)} dona
+                                  </span>
+                                </button>
+                              );
+                            })
+                          )}
+                        </div>
+                      ) : (
+                        <div className="flex flex-col gap-1.5 max-h-60 overflow-y-auto pr-0.5">
+                          {analytics.warehouseItems.length === 0 ? (
+                            <p className="text-xs text-outline text-center py-2">
+                              Ombor pozitsiyalari topilmadi
+                            </p>
+                          ) : (
+                            analytics.warehouseItems.map((wh) => (
+                              <button
+                                key={`wh-item-${wh.id}`}
+                                type="button"
+                                onClick={() =>
+                                  navigate('warehouse', { storeId: String(wh.store_id) })
+                                }
+                                className="w-full text-left flex items-center justify-between gap-2.5 p-2 rounded-xl hover:bg-surface-container-low dark:hover:bg-slate-800/70 transition-colors cursor-pointer"
+                              >
+                                <div className="flex items-center gap-2.5 min-w-0">
+                                  <div className="w-8 h-8 rounded-lg bg-surface-container-high dark:bg-slate-800 text-primary flex items-center justify-center shrink-0">
+                                    <span className="material-symbols-outlined text-[17px]">
+                                      inventory_2
+                                    </span>
+                                  </div>
+                                  <div className="flex flex-col min-w-0">
+                                    <span className="text-xs font-semibold text-on-surface dark:text-white truncate">
+                                      {wh.name}
+                                    </span>
+                                    <span className="text-[11px] text-outline dark:text-slate-400 truncate">
+                                      {wh.store_name}
+                                      {wh.min_stock > 0
+                                        ? ` · Min: ${formatAnalyticsQty(wh.min_stock)} ${wh.unit}`
+                                        : ''}
+                                    </span>
+                                  </div>
+                                </div>
+                                <span
+                                  className={`px-2 py-0.5 rounded-md text-[11px] font-bold tabular-nums shrink-0 ${
+                                    wh.is_low_stock
+                                      ? 'bg-error-container text-on-error-container'
+                                      : 'bg-surface-container-high dark:bg-slate-800 text-on-surface dark:text-slate-200'
+                                  }`}
+                                >
+                                  {formatAnalyticsQty(wh.remaining)} {wh.unit}
+                                </span>
+                              </button>
+                            ))
+                          )}
+                        </div>
+                      )}
+                    </div>
+                  )}
                 </div>
 
                 {/* Top Selling Products */}
                 <div className="flex flex-col gap-2.5">
-                  <div className="flex items-center justify-between">
+                  <div className="flex items-center justify-between gap-2">
                     <span className="text-sm font-bold text-on-surface dark:text-white">
                       Top sotilgan mahsulotlar
                     </span>
                     <span className="text-[11px] font-medium text-outline dark:text-slate-400">
-                      Real sotuvlar
+                      {analytics.topProducts.length > 0
+                        ? `Oxirgi 30 kun · ${analytics.topProducts.length} ta`
+                        : 'Real sotuvlar'}
                     </span>
                   </div>
                   <div className="flex flex-col gap-2">
-                    {storeAnalytics && storeAnalytics.top_products.length > 0 && !filterAllStores ? (
-                      storeAnalytics.top_products.slice(0, 3).map((tp, idx) => (
+                    {analytics.topProducts.length > 0 ? (
+                      <>
+                        {(showAllTopProducts
+                          ? analytics.topProducts
+                          : analytics.topProducts.slice(0, 5)
+                        ).map((tp, idx) => (
+                          <button
+                            key={`top-analytics-${tp.product_id}`}
+                            type="button"
+                            onClick={() =>
+                              navigate('edit-product', {
+                                storeId: String(tp.store_id),
+                                productId: String(tp.product_id),
+                              })
+                            }
+                            className="w-full text-left flex items-center justify-between p-3 rounded-xl bg-surface-container-lowest dark:bg-slate-900 shadow-sm hover:shadow-md transition-all cursor-pointer border border-surface-container/50 dark:border-slate-800"
+                          >
+                            <div className="flex items-center gap-3 min-w-0">
+                              <div className="relative w-12 h-12 rounded-lg overflow-hidden shrink-0 bg-surface-container-high dark:bg-slate-800">
+                                <SafeImage
+                                  src={resolveMediaUrl(tp.image_url)}
+                                  alt={tp.name}
+                                  className="w-full h-full object-cover"
+                                  fallbackIcon="restaurant"
+                                />
+                                <span
+                                  className={`absolute top-0 left-0 text-[10px] font-bold px-1.5 py-0.5 rounded-br-md ${
+                                    idx === 0
+                                      ? 'bg-secondary-fixed text-on-secondary-fixed'
+                                      : 'bg-surface-container-highest text-on-surface'
+                                  }`}
+                                >
+                                  #{idx + 1}
+                                </span>
+                              </div>
+                              <div className="flex flex-col min-w-0">
+                                <span className="text-sm font-semibold text-on-surface dark:text-white truncate">
+                                  {tp.name}
+                                </span>
+                                <div className="flex items-center gap-1.5 flex-wrap text-xs text-outline dark:text-slate-400">
+                                  <span className="truncate max-w-[130px]">{tp.store_name}</span>
+                                  <span>•</span>
+                                  <span className="text-primary font-semibold tabular-nums">
+                                    {formatAnalyticsQty(tp.quantity_sold)} ta sotildi
+                                  </span>
+                                  {tp.remaining_quantity !== null &&
+                                    tp.remaining_quantity !== undefined && (
+                                      <span
+                                        className={`px-1.5 py-0.5 rounded text-[10px] font-semibold tabular-nums ${
+                                          tp.is_low_stock
+                                            ? 'bg-error-container text-on-error-container'
+                                            : 'bg-surface-container-high dark:bg-slate-800 text-on-surface-variant dark:text-slate-300'
+                                        }`}
+                                      >
+                                        {formatAnalyticsQty(tp.remaining_quantity)} qoldi
+                                      </span>
+                                    )}
+                                </div>
+                              </div>
+                            </div>
+                            <div className="flex flex-col items-end shrink-0 pl-2">
+                              <span className="text-sm text-on-surface dark:text-white font-semibold tabular-nums">
+                                {formatSum(tp.revenue)}
+                              </span>
+                              <span className="text-[11px] text-outline dark:text-slate-400">
+                                so‘m
+                              </span>
+                            </div>
+                          </button>
+                        ))}
+                        {analytics.topProducts.length > 5 && (
+                          <button
+                            type="button"
+                            onClick={() => setShowAllTopProducts((prev) => !prev)}
+                            className="w-full py-2 rounded-xl bg-surface-container-low dark:bg-slate-800/70 hover:bg-surface-container text-xs font-semibold text-primary transition-colors cursor-pointer"
+                          >
+                            {showAllTopProducts
+                              ? 'Yig‘ish'
+                              : `Barchasini ko‘rish (${analytics.topProducts.length} ta)`}
+                          </button>
+                        )}
+                      </>
+                    ) : storeAnalytics &&
+                      storeAnalytics.top_products.length > 0 &&
+                      !filterAllStores ? (
+                      storeAnalytics.top_products.slice(0, 5).map((tp, idx) => (
                         <button
                           key={tp.product_id}
                           type="button"
@@ -761,12 +1126,14 @@ export const DashboardScreen: React.FC = () => {
                             <span className="text-sm text-on-surface dark:text-white font-semibold tabular-nums">
                               {formatSum(tp.total_revenue)}
                             </span>
-                            <span className="text-[11px] text-outline dark:text-slate-400">so‘m</span>
+                            <span className="text-[11px] text-outline dark:text-slate-400">
+                              so‘m
+                            </span>
                           </div>
                         </button>
                       ))
-                    ) : topSelling.length > 0 ? (
-                      topSelling.slice(0, 3).map((item, idx) => {
+                    ) : topSellingFallback.length > 0 ? (
+                      topSellingFallback.slice(0, 3).map((item, idx) => {
                         const store = stores.find((s) => s.id === item.storeId);
                         const totalRev = item.price * item.soldCount;
                         return (
@@ -812,7 +1179,9 @@ export const DashboardScreen: React.FC = () => {
                               <span className="text-sm text-on-surface dark:text-white font-semibold tabular-nums">
                                 {formatSum(totalRev)}
                               </span>
-                              <span className="text-[11px] text-outline dark:text-slate-400">so‘m</span>
+                              <span className="text-[11px] text-outline dark:text-slate-400">
+                                so‘m
+                              </span>
                             </div>
                           </button>
                         );

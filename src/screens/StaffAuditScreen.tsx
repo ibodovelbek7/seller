@@ -1,10 +1,14 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import { AppShell } from '../components/AppShell';
 import { ListRowSkeleton } from '../components/Skeleton';
 import { useApp } from '../context/AppContext';
-import { StaffAuditCategory } from '../types';
+import { getReadableErrorMessage } from '../services/apiClient';
+import { staffApi } from '../services/staffApi';
+import { StaffAuditCategory, StaffAuditEvent } from '../types';
+import { mapActivityLogsToAuditEvents } from '../utils/staffHelpers';
 
 type DateFilter = 'all' | 'today' | 'yesterday' | '7d';
+type ActionTypeFilter = 'all' | 'pos' | 'warehouse' | 'order' | 'settings';
 
 const CATEGORY_META: Record<
   StaffAuditCategory,
@@ -17,36 +21,53 @@ const CATEGORY_META: Record<
     badgeCls: 'bg-secondary-container text-on-secondary-container',
   },
   nasiya: {
-    label: 'Nasiya',
-    icon: 'post_add',
+    label: 'Buyurtma',
+    icon: 'receipt_long',
     dot: 'bg-tertiary-container',
     badgeCls: 'bg-tertiary-fixed text-on-tertiary-fixed',
   },
   debt_payment: {
-    label: 'Qarz to‘lovi',
+    label: 'To‘lov',
     icon: 'account_balance_wallet',
     dot: 'bg-secondary-fixed-dim',
     badgeCls: 'bg-tertiary-fixed text-on-tertiary-fixed',
   },
   expense: {
-    label: 'Xarajat',
+    label: 'Moliya',
     icon: 'payments',
     dot: 'bg-error',
     badgeCls: 'bg-error-container text-on-error-container',
   },
   inventory: {
-    label: 'Inventar',
-    icon: 'qr_code_scanner',
+    label: 'Ombor',
+    icon: 'inventory_2',
     dot: 'bg-outline',
     badgeCls: 'bg-surface-container text-on-surface-variant dark:bg-slate-800 dark:text-slate-300',
   },
   shift: {
-    label: 'Smena',
-    icon: 'lock_open',
+    label: 'Sozlamalar',
+    icon: 'tune',
     dot: 'bg-primary',
     badgeCls: 'bg-surface-container-high text-on-surface-variant dark:bg-slate-800 dark:text-slate-300',
   },
 };
+
+function computeDateRange(filter: DateFilter): { from_date?: string; to_date?: string } {
+  if (filter === 'all') return {};
+  const now = new Date();
+  const fmt = (d: Date) => d.toISOString().slice(0, 10);
+  if (filter === 'today') {
+    const s = fmt(now);
+    return { from_date: s, to_date: s };
+  }
+  if (filter === 'yesterday') {
+    const y = new Date(now.getTime() - 86400000);
+    const s = fmt(y);
+    return { from_date: s, to_date: s };
+  }
+  const weekAgo = new Date(now.getTime() - 7 * 86400000);
+  return { from_date: fmt(weekAgo), to_date: fmt(now) };
+}
 
 export const StaffAuditScreen: React.FC = () => {
   const {
@@ -54,14 +75,13 @@ export const StaffAuditScreen: React.FC = () => {
     selectedStoreId,
     staffMembers,
     selectedStaffId,
-    staffAuditEvents,
     showToast,
   } = useApp();
 
   const store = stores.find((s) => s.id === selectedStoreId) || stores[0];
   const storeStaff = useMemo(
-    () => staffMembers.filter((m) => m.storeId === store.id),
-    [staffMembers, store.id]
+    () => (store ? staffMembers.filter((m) => m.storeId === store.id) : []),
+    [staffMembers, store?.id]
   );
 
   const [activeStaffId, setActiveStaffId] = useState<string>(
@@ -70,51 +90,89 @@ export const StaffAuditScreen: React.FC = () => {
       : storeStaff[0]?.id || 'all'
   );
   const [dateFilter, setDateFilter] = useState<DateFilter>('all');
-  const [categoryFilter, setCategoryFilter] = useState<'all' | StaffAuditCategory>('all');
-  const [refreshing, setRefreshing] = useState(false);
+  const [actionType, setActionType] = useState<ActionTypeFilter>('all');
+  const [events, setEvents] = useState<StaffAuditEvent[]>([]);
+  const [loading, setLoading] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (activeStaffId === 'all' && selectedStaffId && storeStaff.some((m) => m.id === selectedStaffId)) {
+      setActiveStaffId(selectedStaffId);
+    }
+  }, [selectedStaffId, storeStaff]);
+
+  useEffect(() => {
+    if (!store) return;
+    const targets =
+      activeStaffId === 'all'
+        ? storeStaff
+        : storeStaff.filter((m) => m.id === activeStaffId);
+
+    if (targets.length === 0) {
+      setEvents([]);
+      return;
+    }
+
+    let cancelled = false;
+    setLoading(true);
+    setError(null);
+
+    const { from_date, to_date } = computeDateRange(dateFilter);
+
+    Promise.allSettled(
+      targets.map(async (st) => {
+        const res = await staffApi.getActivityLogs(store.id, Number(st.id), {
+          action_type: actionType,
+          from_date,
+          to_date,
+          page: 1,
+          limit: 50,
+        });
+        return mapActivityLogsToAuditEvents(res, store.id, st.id).map((ev) => ({
+          ...ev,
+          metaPrimaryLabel: activeStaffId === 'all' ? 'Xodim' : undefined,
+          metaPrimaryValue: activeStaffId === 'all' ? st.fullName : undefined,
+        }));
+      })
+    )
+      .then((results) => {
+        if (cancelled) return;
+        const merged: StaffAuditEvent[] = [];
+        let firstErr: unknown = null;
+        for (const r of results) {
+          if (r.status === 'fulfilled') merged.push(...r.value);
+          else if (!firstErr) firstErr = r.reason;
+        }
+        setEvents(merged);
+        if (merged.length === 0 && firstErr) {
+          setError(getReadableErrorMessage(firstErr, 'Faoliyat jurnalini yuklab bo‘lmadi'));
+        }
+      })
+      .finally(() => {
+        if (!cancelled) setLoading(false);
+      });
+
+    return () => {
+      cancelled = true;
+    };
+  }, [store?.id, storeStaff, activeStaffId, actionType, dateFilter]);
 
   const activeMember = storeStaff.find((m) => m.id === activeStaffId) || storeStaff[0];
 
-  const triggerFilterRefresh = (fn: () => void) => {
-    setRefreshing(true);
-    fn();
-    window.setTimeout(() => setRefreshing(false), 160);
-  };
-
-  const baseStaffEvents = useMemo(
-    () =>
-      staffAuditEvents.filter(
-        (ev) =>
-          ev.storeId === store.id &&
-          (activeStaffId === 'all' || ev.staffId === activeStaffId)
-      ),
-    [staffAuditEvents, store.id, activeStaffId]
-  );
-
-  const filteredEvents = useMemo(
-    () =>
-      baseStaffEvents.filter((ev) => {
-        if (dateFilter !== 'all' && ev.datePeriod !== dateFilter) return false;
-        if (categoryFilter !== 'all' && ev.category !== categoryFilter) return false;
-        return true;
-      }),
-    [baseStaffEvents, dateFilter, categoryFilter]
-  );
-
   const groupedByDay = useMemo(() => {
-    const groups: { day: string; items: typeof filteredEvents }[] = [];
-    filteredEvents.forEach((ev) => {
+    const groups: { day: string; items: StaffAuditEvent[] }[] = [];
+    events.forEach((ev) => {
       const existing = groups.find((g) => g.day === ev.dayGroupLabel);
       if (existing) existing.items.push(ev);
       else groups.push({ day: ev.dayGroupLabel, items: [ev] });
     });
     return groups;
-  }, [filteredEvents]);
+  }, [events]);
 
   const handleExportCsv = () => {
     const rows = [
-      ['ID', 'Kod', 'Sarlavha', 'Tavsif', 'Vaqt', 'Sana', 'Summa'].join(','),
-      ...filteredEvents.map((e) =>
+      ['ID', 'Kod', 'Sarlavha', 'Harakat', 'Vaqt', 'Sana', 'Summa', 'IP'].join(','),
+      ...events.map((e) =>
         [
           e.id,
           e.referenceCode,
@@ -122,7 +180,8 @@ export const StaffAuditScreen: React.FC = () => {
           `"${e.description}"`,
           e.timeLabel,
           `"${e.dayGroupLabel}"`,
-          `"${e.amountLabel || e.diffLabel || '-'}"`,
+          `"${e.amountLabel || '-'}"`,
+          `"${e.deviceLabel || '-'}"`,
         ].join(',')
       ),
     ].join('\n');
@@ -137,12 +196,22 @@ export const StaffAuditScreen: React.FC = () => {
   };
 
   const initials = activeMember
-    ? activeMember.fullName
+    ? (activeMember.fullName || 'X')
         .split(' ')
+        .filter(Boolean)
         .map((w) => w[0])
         .join('')
         .slice(0, 2)
+        .toUpperCase()
     : 'OK';
+
+  if (!store) {
+    return (
+      <AppShell mode="stack" title="Xodim Faoliyati Auditi">
+        <ListRowSkeleton rows={3} />
+      </AppShell>
+    );
+  }
 
   return (
     <AppShell
@@ -164,7 +233,7 @@ export const StaffAuditScreen: React.FC = () => {
         <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar pb-0.5">
           <button
             type="button"
-            onClick={() => triggerFilterRefresh(() => setActiveStaffId('all'))}
+            onClick={() => setActiveStaffId('all')}
             className={`px-3 py-1.5 rounded-full text-xs font-semibold whitespace-nowrap cursor-pointer ${
               activeStaffId === 'all'
                 ? 'bg-primary text-on-primary'
@@ -177,7 +246,7 @@ export const StaffAuditScreen: React.FC = () => {
             <button
               key={st.id}
               type="button"
-              onClick={() => triggerFilterRefresh(() => setActiveStaffId(st.id))}
+              onClick={() => setActiveStaffId(st.id)}
               className={`px-3 py-1.5 rounded-full text-xs font-semibold whitespace-nowrap cursor-pointer ${
                 activeStaffId === st.id
                   ? 'bg-primary text-on-primary'
@@ -193,32 +262,30 @@ export const StaffAuditScreen: React.FC = () => {
         <section className="bg-surface-container-lowest dark:bg-slate-900 rounded-2xl p-4 sm:p-5 border border-surface-container/70 dark:border-slate-800 space-y-4">
           <div className="flex items-start justify-between gap-3">
             <div className="flex items-center gap-3 min-w-0">
-              <div className="relative shrink-0">
-                <div className="w-13 h-13 rounded-2xl bg-secondary-container text-primary flex items-center justify-center font-bold text-base">
-                  {activeStaffId === 'all' ? 'ALL' : initials}
-                </div>
-                <div className="absolute -bottom-1 -right-1 w-5 h-5 rounded-full bg-primary text-on-primary flex items-center justify-center ring-2 ring-surface-container-lowest dark:ring-slate-900">
-                  <span className="material-symbols-outlined material-symbols-filled text-[12px]">
-                    verified
-                  </span>
-                </div>
+              <div className="w-13 h-13 rounded-2xl bg-secondary-container text-primary flex items-center justify-center font-bold text-base shrink-0">
+                {activeStaffId === 'all' ? 'ALL' : initials}
               </div>
               <div className="min-w-0">
                 <h2 className="text-base font-bold text-on-surface dark:text-white truncate">
                   {activeStaffId === 'all'
                     ? `${store.name} — Umumiy Audit`
-                    : activeMember?.fullName}
+                    : activeMember?.fullName || store.name}
                 </h2>
                 <p className="text-xs text-outline dark:text-slate-400 flex items-center gap-1 mt-0.5">
-                  <span className="material-symbols-outlined text-[14px]">point_of_sale</span>
-                  <span>{store.name} · Terminal #POS-04</span>
+                  <span className="material-symbols-outlined text-[14px]">storefront</span>
+                  <span>
+                    {store.name}
+                    {activeMember && activeStaffId !== 'all'
+                      ? ` · ${activeMember.customTitle || 'Xodim'}`
+                      : ''}
+                  </span>
                 </p>
               </div>
             </div>
 
             <div className="px-3 py-1.5 rounded-xl bg-surface-container-low dark:bg-slate-800 text-center shrink-0">
               <div className="text-base font-bold text-primary tabular-nums leading-tight">
-                {baseStaffEvents.length}
+                {events.length}
               </div>
               <div className="text-[10px] font-semibold uppercase tracking-wider text-outline">
                 Operatsiya
@@ -237,7 +304,7 @@ export const StaffAuditScreen: React.FC = () => {
                 </span>
                 <span className="inline-flex items-center gap-1 text-[11px] font-semibold text-secondary">
                   <span className="w-1.5 h-1.5 rounded-full bg-primary" />
-                  Bloklangan
+                  Server jurnali
                 </span>
               </div>
               <p className="text-xs text-on-surface-variant dark:text-slate-300 mt-0.5 leading-snug">
@@ -248,13 +315,13 @@ export const StaffAuditScreen: React.FC = () => {
           </div>
         </section>
 
-        {/* Date & Category Filters */}
+        {/* Date & Backend Action Type Filters */}
         <section className="space-y-2">
           <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar pb-0.5">
             {(
               [
                 { id: 'all', label: 'Barcha sanalar', icon: 'date_range' },
-                { id: 'today', label: 'Bugun (28 Fevral)', icon: 'calendar_today' },
+                { id: 'today', label: 'Bugun', icon: 'calendar_today' },
                 { id: 'yesterday', label: 'Kecha' },
                 { id: '7d', label: 'Oxirgi 7 kun' },
               ] as { id: DateFilter; label: string; icon?: string }[]
@@ -262,7 +329,7 @@ export const StaffAuditScreen: React.FC = () => {
               <button
                 key={d.id}
                 type="button"
-                onClick={() => triggerFilterRefresh(() => setDateFilter(d.id))}
+                onClick={() => setDateFilter(d.id)}
                 className={`px-3 py-1.5 rounded-full text-xs font-semibold flex items-center gap-1.5 shrink-0 cursor-pointer transition-colors ${
                   dateFilter === d.id
                     ? 'bg-primary text-on-primary'
@@ -276,41 +343,36 @@ export const StaffAuditScreen: React.FC = () => {
           </div>
 
           <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar pb-0.5">
-            <button
-              type="button"
-              onClick={() => triggerFilterRefresh(() => setCategoryFilter('all'))}
-              className={`px-3 py-1.5 rounded-lg text-[11px] font-semibold shrink-0 cursor-pointer ${
-                categoryFilter === 'all'
-                  ? 'bg-on-surface text-surface dark:bg-white dark:text-slate-900'
-                  : 'bg-surface-container-lowest dark:bg-slate-900 text-on-surface-variant dark:text-slate-300 border border-surface-container dark:border-slate-800'
-              }`}
-            >
-              Barchasi ({baseStaffEvents.length})
-            </button>
-            {(Object.keys(CATEGORY_META) as StaffAuditCategory[]).map((cat) => {
-              const cnt = baseStaffEvents.filter((e) => e.category === cat).length;
-              if (cnt === 0) return null;
-              const meta = CATEGORY_META[cat];
-              return (
-                <button
-                  key={cat}
-                  type="button"
-                  onClick={() => triggerFilterRefresh(() => setCategoryFilter(cat))}
-                  className={`px-3 py-1.5 rounded-lg text-[11px] font-semibold shrink-0 flex items-center gap-1.5 cursor-pointer ${
-                    categoryFilter === cat
-                      ? 'bg-on-surface text-surface dark:bg-white dark:text-slate-900'
-                      : 'bg-surface-container-lowest dark:bg-slate-900 text-on-surface-variant dark:text-slate-300 border border-surface-container dark:border-slate-800'
-                  }`}
-                >
-                  <span className={`w-2 h-2 rounded-full ${meta.dot}`} />
-                  <span>
-                    {meta.label} ({cnt})
-                  </span>
-                </button>
-              );
-            })}
+            {(
+              [
+                { id: 'all', label: 'Barchasi' },
+                { id: 'pos', label: 'POS Savdo' },
+                { id: 'warehouse', label: 'Ombor' },
+                { id: 'order', label: 'Buyurtmalar' },
+                { id: 'settings', label: 'Sozlamalar' },
+              ] as { id: ActionTypeFilter; label: string }[]
+            ).map((cat) => (
+              <button
+                key={cat.id}
+                type="button"
+                onClick={() => setActionType(cat.id)}
+                className={`px-3 py-1.5 rounded-lg text-[11px] font-semibold shrink-0 cursor-pointer ${
+                  actionType === cat.id
+                    ? 'bg-on-surface text-surface dark:bg-white dark:text-slate-900'
+                    : 'bg-surface-container-lowest dark:bg-slate-900 text-on-surface-variant dark:text-slate-300 border border-surface-container dark:border-slate-800'
+                }`}
+              >
+                {cat.label}
+              </button>
+            ))}
           </div>
         </section>
+
+        {error && (
+          <div className="rounded-2xl bg-error-container/60 dark:bg-red-950/40 border border-error/20 p-4 text-xs font-medium text-on-error-container dark:text-red-200">
+            {error}
+          </div>
+        )}
 
         {/* Timeline Feed */}
         <section className="space-y-3">
@@ -321,7 +383,7 @@ export const StaffAuditScreen: React.FC = () => {
             <span className="text-[11px] text-outline">Vaqt mintaqasi: UTC+5 (Toshkent)</span>
           </div>
 
-          {refreshing ? (
+          {loading ? (
             <ListRowSkeleton rows={3} />
           ) : groupedByDay.length === 0 ? (
             <div className="bg-surface-container-lowest dark:bg-slate-900 rounded-2xl p-8 text-center border border-surface-container/60 dark:border-slate-800">
@@ -350,7 +412,7 @@ export const StaffAuditScreen: React.FC = () => {
                             className={`w-10 h-10 rounded-full flex items-center justify-center shrink-0 ring-4 ring-background dark:ring-slate-950 ${
                               ev.category === 'pos'
                                 ? 'bg-primary text-on-primary'
-                                : ev.category === 'debt_payment' || ev.category === 'nasiya'
+                                : ev.category === 'nasiya'
                                 ? 'bg-tertiary-container text-on-tertiary-container'
                                 : 'bg-surface-container-high dark:bg-slate-800 text-on-surface dark:text-white'
                             }`}
@@ -380,15 +442,11 @@ export const StaffAuditScreen: React.FC = () => {
                               </span>
                             </div>
 
-                            <p className="text-xs text-on-surface-variant dark:text-slate-400">
+                            <p className="text-xs font-mono text-on-surface-variant dark:text-slate-400">
                               {ev.description}
                             </p>
 
-                            {/* Structured Details Box */}
-                            {(ev.amountLabel ||
-                              ev.beforeValue ||
-                              ev.metaPrimaryValue ||
-                              ev.paymentMethodLabel) && (
+                            {(ev.amountLabel || ev.deviceLabel || ev.metaPrimaryValue) && (
                               <div className="p-2.5 rounded-xl bg-surface-container-low dark:bg-slate-800/70 space-y-1.5 text-xs">
                                 {ev.amountLabel && (
                                   <div className="flex items-center justify-between">
@@ -398,43 +456,19 @@ export const StaffAuditScreen: React.FC = () => {
                                     </span>
                                   </div>
                                 )}
-                                {ev.paymentMethodLabel && (
-                                  <div className="flex items-center justify-between">
-                                    <span className="text-outline">To‘lov turi:</span>
-                                    <span className="font-semibold text-on-surface dark:text-white">
-                                      {ev.paymentMethodLabel}
-                                    </span>
-                                  </div>
-                                )}
-                                {ev.beforeValue && ev.afterValue && (
-                                  <div className="grid grid-cols-2 gap-2 pt-1 text-center">
-                                    <div className="p-2 rounded-lg bg-surface-container dark:bg-slate-800">
-                                      <div className="text-[10px] text-outline">Avvalgi</div>
-                                      <div className="text-xs font-semibold line-through text-error/80 tabular-nums">
-                                        {ev.beforeValue}
-                                      </div>
-                                    </div>
-                                    <div className="p-2 rounded-lg bg-secondary-container/70 text-on-secondary-container">
-                                      <div className="text-[10px]">Yangi holat</div>
-                                      <div className="text-xs font-bold text-primary tabular-nums">
-                                        {ev.afterValue}
-                                      </div>
-                                    </div>
-                                  </div>
-                                )}
                                 {ev.metaPrimaryValue && (
                                   <div className="flex items-center justify-between">
-                                    <span className="text-outline">{ev.metaPrimaryLabel}</span>
-                                    <span className="font-semibold text-on-surface dark:text-white tabular-nums">
+                                    <span className="text-outline">{ev.metaPrimaryLabel}:</span>
+                                    <span className="font-semibold text-on-surface dark:text-white">
                                       {ev.metaPrimaryValue}
                                     </span>
                                   </div>
                                 )}
-                                {ev.diffLabel && !ev.beforeValue && (
-                                  <div className="flex items-center justify-between pt-0.5">
-                                    <span className="text-outline">Farq / Qoldiq:</span>
-                                    <span className="font-bold text-error tabular-nums">
-                                      {ev.diffLabel}
+                                {ev.deviceLabel && (
+                                  <div className="flex items-center justify-between">
+                                    <span className="text-outline">Manzil:</span>
+                                    <span className="font-mono text-on-surface dark:text-white">
+                                      {ev.deviceLabel}
                                     </span>
                                   </div>
                                 )}
@@ -462,7 +496,7 @@ export const StaffAuditScreen: React.FC = () => {
                 Audit Hisobotini Yuklab Olish
               </h4>
               <p className="text-xs text-outline dark:text-slate-400">
-                Barcha ma’lumotlar soliq va ichki nazorat standartiga mos
+                Barcha yozuvlar server audit logidan olingan
               </p>
             </div>
             <button

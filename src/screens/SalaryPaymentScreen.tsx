@@ -1,4 +1,5 @@
 import React, { useEffect, useMemo, useState } from 'react';
+import { EmptyStateCard } from '../components/ApiStateNotice';
 import { AppShell } from '../components/AppShell';
 import { useApp } from '../context/AppContext';
 import { formatSum } from '../data/seedData';
@@ -33,34 +34,49 @@ export const SalaryPaymentScreen: React.FC = () => {
     payrollRecords.find((r) => r.storeId === store.id) ||
     payrollRecords[0];
 
-  const remaining = record ? Math.max(0, record.baseSalary - record.paidAmount) : 0;
+  const remaining = record
+    ? record.remainingAmount ?? Math.max(0, record.baseSalary - record.paidAmount)
+    : 0;
 
-  const [amountInput, setAmountInput] = useState<string>(remaining > 0 ? String(remaining) : '1000000');
+  const [amountInput, setAmountInput] = useState<string>(remaining > 0 ? String(remaining) : '');
   const [method, setMethod] = useState<PaymentMethodType>('Naqd');
-  const [dateLabel, setDateLabel] = useState<string>('28 Fev, 2025');
-  const [voucherNumber, setVoucherNumber] = useState<string>(
-    `#PAY-2025-${String(Math.floor(85 + Math.random() * 900)).padStart(3, '0')}`
-  );
+  const [dateLabel, setDateLabel] = useState<string>(new Date().toISOString().slice(0, 10));
+  const [voucherNumber, setVoucherNumber] = useState<string>('');
   const [note, setNote] = useState<string>(
-    record ? `${record.periodLabel} yakuniy maosh qoldig‘i` : 'Oylik ish haqi to‘lovi'
+    record ? `${record.periodLabel} oylik ish haqi to‘lovi` : 'Oylik ish haqi to‘lovi'
   );
-  const [attachedFile, setAttachedFile] = useState<string>('Chiqim_Order_PAY089_imzo.jpg');
+  const [attachedFile, setAttachedFile] = useState<string>('');
+  const [submitting, setSubmitting] = useState(false);
 
   useEffect(() => {
     if (!record) return;
-    const rem = Math.max(0, record.baseSalary - record.paidAmount);
+    const rem = record.remainingAmount ?? Math.max(0, record.baseSalary - record.paidAmount);
     setAmountInput(rem > 0 ? String(rem) : String(record.baseSalary));
     setNote(`${record.periodLabel} oylik ish haqi to‘lovi`);
   }, [record?.id]);
 
-  if (!record) return null;
+  if (!record || !store) {
+    return (
+      <AppShell mode="stack" title="Ish Haqini To‘lash" subtitle={store?.name}>
+        <EmptyStateCard
+          icon="account_balance_wallet"
+          title="To‘lov uchun yozuv topilmadi"
+          description="Ish haqi to‘lash uchun avval maosh sozlamalarini kiriting."
+          actionLabel="Payrollga qaytish"
+          onAction={() => navigate('payroll', { storeId: store?.id })}
+        />
+      </AppShell>
+    );
+  }
 
   const numericAmount = Number(amountInput.replace(/\D/g, '')) || 0;
-  const initials = record.staffName
+  const initials = (record.staffName || 'X')
     .split(' ')
+    .filter(Boolean)
     .map((w) => w[0])
     .join('')
-    .slice(0, 2);
+    .slice(0, 2)
+    .toUpperCase();
 
   const handleConfirm = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -70,15 +86,20 @@ export const SalaryPaymentScreen: React.FC = () => {
     }
     const serverMethod: 'cash' | 'card' | 'bank_transfer' =
       method === 'Karta' ? 'card' : method === 'Hisob raqam' ? 'bank_transfer' : 'cash';
-    const ok = await recordSalaryPayment({
-      staffId: Number(record.staffId),
-      amount: numericAmount,
-      method: serverMethod,
-      period: record.periodLabel,
-      note,
-    });
-    if (ok) {
-      goBack();
+    setSubmitting(true);
+    try {
+      const ok = await recordSalaryPayment({
+        staffId: Number(record.staffId),
+        amount: numericAmount,
+        method: serverMethod,
+        period: record.periodKey,
+        note: note.trim() || undefined,
+      });
+      if (ok) {
+        goBack();
+      }
+    } finally {
+      setSubmitting(false);
     }
   };
 
@@ -332,10 +353,17 @@ export const SalaryPaymentScreen: React.FC = () => {
             </button>
             <button
               type="submit"
-              className="flex-1 h-11 rounded-xl bg-primary hover:bg-primary-container text-on-primary text-xs font-bold flex items-center justify-center gap-2 shadow-sm cursor-pointer"
+              disabled={submitting}
+              className="flex-1 h-11 rounded-xl bg-primary hover:bg-primary-container disabled:opacity-60 text-on-primary text-xs font-bold flex items-center justify-center gap-2 shadow-sm cursor-pointer"
             >
-              <span className="material-symbols-outlined text-[18px]">check_circle</span>
-              <span>To‘lovni tasdiqlash ({formatSum(numericAmount)} so‘m)</span>
+              <span className="material-symbols-outlined text-[18px]">
+                {submitting ? 'progress_activity' : 'check_circle'}
+              </span>
+              <span>
+                {submitting
+                  ? 'Yuborilmoqda...'
+                  : `To‘lovni tasdiqlash (${formatSum(numericAmount)} so‘m)`}
+              </span>
             </button>
           </div>
         </div>

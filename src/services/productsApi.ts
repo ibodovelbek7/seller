@@ -65,11 +65,50 @@ export interface SellerProductListResponseDto {
   limit: number;
 }
 
+export interface ProductAnalyticsIngredientDto {
+  id: number;
+  name: string;
+  unit: string;
+  remaining: number;
+  min_stock: number;
+  required_per_product: number;
+  is_low_stock: boolean;
+}
+
+export interface ProductAnalyticsItemDto {
+  product_id: number;
+  store_id: number;
+  store_name: string;
+  name: string;
+  image_url: string | null;
+  quantity_sold: number;
+  revenue: number;
+  remaining_quantity: number | null;
+  is_low_stock: boolean;
+  ingredients?: ProductAnalyticsIngredientDto[];
+}
+
+export interface ProductAnalyticsWarehouseItemDto {
+  id: number;
+  store_id: number;
+  store_name: string;
+  name: string;
+  unit: string;
+  remaining: number;
+  min_stock: number;
+  is_low_stock: boolean;
+}
+
 export interface ProductAnalyticsResponseDto {
-  low_stock_products?: Array<{ id: number; name?: unknown; [key: string]: unknown }>;
-  out_of_stock_products?: Array<{ id: number; name?: unknown; [key: string]: unknown }>;
-  total_products?: number;
-  active_products?: number;
+  period_start?: string;
+  period_end?: string;
+  stores?: Array<{ id: number; name: string }>;
+  top_products?: ProductAnalyticsItemDto[];
+  stock_products?: ProductAnalyticsItemDto[];
+  warehouse_items?: ProductAnalyticsWarehouseItemDto[];
+  tracked_product_count?: number;
+  low_stock_product_count?: number;
+  low_stock_warehouse_count?: number;
   [key: string]: unknown;
 }
 

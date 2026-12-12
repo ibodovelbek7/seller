@@ -87,7 +87,7 @@ export const GlobalAnalyticsScreen: React.FC = () => {
             <KpiRowSkeleton count={4} />
             <ListRowSkeleton rows={4} />
           </div>
-        ) : data ? (
+        ) : data?.overall_kpi ? (
           <>
             {/* Overall KPI Strip */}
             <section className="grid grid-cols-2 lg:grid-cols-4 gap-3.5">
@@ -96,10 +96,10 @@ export const GlobalAnalyticsScreen: React.FC = () => {
                   Jami tushum
                 </div>
                 <div className="mt-2 text-xl font-extrabold text-on-surface dark:text-white tabular-nums">
-                  {formatSum(data.overall_kpi.total_revenue)}
+                  {formatSum(data.overall_kpi.total_revenue ?? 0)}
                 </div>
                 <div className="mt-1 text-[11px] text-on-surface-variant dark:text-slate-400">
-                  {data.overall_kpi.total_stores} ta do‘kon • {data.overall_kpi.currency}
+                  {data.overall_kpi.total_stores ?? 0} ta do‘kon • {data.overall_kpi.currency || 'UZS'}
                 </div>
               </div>
 
@@ -108,7 +108,7 @@ export const GlobalAnalyticsScreen: React.FC = () => {
                   Umumiy sof foyda
                 </div>
                 <div className="mt-2 text-xl font-extrabold text-on-surface dark:text-white tabular-nums">
-                  {data.overall_kpi.total_net_profit !== null
+                  {data.overall_kpi.total_net_profit !== null && data.overall_kpi.total_net_profit !== undefined
                     ? formatSum(data.overall_kpi.total_net_profit)
                     : 'To‘liq emas'}
                 </div>
@@ -124,7 +124,7 @@ export const GlobalAnalyticsScreen: React.FC = () => {
                   Jami xarajatlar
                 </div>
                 <div className="mt-2 text-xl font-extrabold text-on-surface dark:text-white tabular-nums">
-                  {formatSum(data.overall_kpi.total_expenses)}
+                  {formatSum(data.overall_kpi.total_expenses ?? 0)}
                 </div>
                 <div className="mt-1 text-[11px] text-on-surface-variant dark:text-slate-400">
                   Barcha do‘konlar sarfi
@@ -136,7 +136,7 @@ export const GlobalAnalyticsScreen: React.FC = () => {
                   Tranzaksiyalar soni
                 </div>
                 <div className="mt-2 text-xl font-extrabold text-on-surface dark:text-white tabular-nums">
-                  {data.overall_kpi.total_transactions.toLocaleString('uz-UZ')}
+                  {(data.overall_kpi.total_transactions ?? 0).toLocaleString('uz-UZ')}
                 </div>
                 <div className="mt-1 text-[11px] text-on-surface-variant dark:text-slate-400">
                   POS + Online buyurtmalar

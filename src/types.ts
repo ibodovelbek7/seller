@@ -166,6 +166,7 @@ export interface Product {
   discountPercent: number;
   stock: number;
   inStock?: boolean;
+  isStockTracked?: boolean;
   threshold: number;
   prepTimeMinutes: number;
   isActive: boolean;
@@ -225,7 +226,7 @@ export interface NasiyaPayment {
   id: string;
   receiptNumber?: string;
   amount: number;
-  method: 'Naqd' | 'Karta' | 'Click/Payme';
+  method: 'Naqd' | 'Karta' | 'Click/Payme' | 'Payme' | 'Bank o‘tkazma';
   dateLabel: string;
   cashierName?: string;
   note?: string;
@@ -289,8 +290,11 @@ export interface NasiyaRecord {
   customerAddress?: string;
   telegramHandle?: string;
   disciplineScore?: number;
+  creditLimit?: number | null;
   totalDebt: number;
   paidAmount: number;
+  overdueAmount?: number;
+  lastTransactionAt?: string | null;
   dueDate: string;
   dueIsoDate?: string;
   dueBucket?: 'overdue' | 'today' | 'upcoming_7d' | 'later' | 'closed';
@@ -304,9 +308,14 @@ export interface NasiyaRecord {
 
 export interface PosReceiptItem {
   productId: string;
+  saleItemId?: number;
   name: string;
   qty: number;
+  refundedQty?: number;
   unitPrice: number;
+  discountAmount?: number;
+  totalPrice?: number;
+  finalPrice?: number;
   sku?: string;
 }
 
@@ -318,14 +327,27 @@ export interface PosTransaction {
   cashierCode?: string;
   customerName: string;
   customerPhone?: string;
-  paymentMethod: 'Naqd' | 'Uzcard / Humo' | 'Click / Payme' | 'Nasiya';
+  debtorId?: number | null;
+  paymentMethod: 'Naqd' | 'Uzcard / Humo' | 'Click / Payme' | 'Aralash' | 'Nasiya';
+  rawPaymentMethod?: string;
+  subtotalAmount?: number;
   totalAmount: number;
   timeLabel: string;
   dateBucket?: 'today' | 'yesterday' | 'week' | 'month';
   hourBucket?: number;
   status?: 'completed' | 'refunded' | 'partial_refund';
+  itemsCount?: number;
+  shiftId?: number | null;
+  offlineId?: string | null;
   cashReceived?: number;
   changeGiven?: number;
+  cashAmount?: number;
+  cardAmount?: number;
+  debtAmount?: number;
+  netAmount?: number;
+  unallocatedAmount?: number;
+  paymentDataComplete?: boolean;
+  totalsReconciliationRequired?: boolean;
   initialPaidAmount?: number;
   nasiyaRemainingAmount?: number;
   nasiyaDueDateLabel?: string;
@@ -348,12 +370,15 @@ export interface PosNewDebtorDraft {
   phone: string;
   secondaryPhone?: string;
   address?: string;
+  creditLimit?: number | null;
   note?: string;
 }
 
 export interface PosCheckoutDraft {
-  paymentChannel: 'cash' | 'card' | 'online' | 'nasiya';
+  paymentChannel: 'cash' | 'card' | 'online' | 'mix' | 'nasiya';
   cardSubTab: 'pos' | 'qr';
+  mixCashAmount: number;
+  mixCardAmount: number;
   initialPaid: number;
   initialPayMethod: 'Naqd' | 'Karta';
   dueDateLabel: string;
@@ -540,13 +565,16 @@ export interface StaffInvitation {
   phone: string;
   avatarUrl?: string;
   role: StaffRole;
+  roleId?: number;
   customTitle: string;
   monthlySalary: number;
   paymentDay: number;
   startDateLabel: string;
   invitedAtLabel: string;
+  expiresAtLabel?: string;
   acceptedAtLabel?: string;
   status: StaffInvitationStatus;
+  rawStatus?: string;
   permissionKeys: string[];
   note?: string;
   pinCode?: string;
@@ -555,14 +583,17 @@ export interface StaffInvitation {
 
 export interface StaffMember {
   id: string;
+  userId?: number | null;
   storeId: string;
   fullName: string;
   phone: string;
   role: StaffRole;
+  roleId?: number | null;
   customTitle?: string;
   onShift: boolean;
   suspended?: boolean;
   pinCode: string;
+  salaryType?: 'fixed' | 'percent' | 'fixed_plus_percent' | null;
   monthlySalary: number;
   joinedLabel: string;
   startDateLabel?: string;
@@ -570,11 +601,17 @@ export interface StaffMember {
   permissions: string[];
   employeeCode?: string;
   avatarUrl?: string;
-  paymentDay?: number;
+  paymentDay?: number | null;
   salaryEffectiveDate?: string;
   cardMasked?: string;
   permissionKeys?: string[];
   customRoleId?: string;
+  notifications?: {
+    push: boolean;
+    sms: boolean;
+    telegram: boolean;
+  };
+  telegramLinked?: boolean;
   totalReceiptsCount?: number;
   lastActiveLabel?: string;
   activeShiftPos?: string;
@@ -801,6 +838,8 @@ export interface CustomRole {
   baseTemplate: RoleTemplateKey;
   permissionKeys: string[];
   updatedAtLabel: string;
+  isSystem?: boolean;
+  staffCount?: number;
 }
 
 export type PayrollStatus = 'paid' | 'partial' | 'pending';
@@ -813,9 +852,15 @@ export interface PayrollRecord {
   staffRoleLabel: string;
   employeeCode: string;
   avatarUrl?: string;
-  periodLabel: string; // e.g. 'Fevral 2025'
+  periodKey: string; // e.g. '2026-12'
+  periodLabel: string; // e.g. 'Dekabr 2026'
   baseSalary: number;
+  fixedPart?: number;
+  bonusPart?: number;
   paidAmount: number;
+  remainingAmount?: number;
+  salaryConfigured?: boolean;
+  isLocked?: boolean;
   status: PayrollStatus;
   scheduledDateLabel: string;
   daysLeftLabel?: string;

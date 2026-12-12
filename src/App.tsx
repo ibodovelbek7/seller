@@ -3,11 +3,13 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
-import React from 'react';
+import React, { useEffect } from 'react';
+import { ErrorBoundary } from './components/ErrorBoundary';
 import { ExpenseFilterModal } from './components/ExpenseFilterModal';
 import { ProductFilterModal } from './components/ProductFilterModal';
 import { QuickStockModal } from './components/QuickStockModal';
 import { AppProvider, useApp } from './context/AppContext';
+import { ScreenId } from './types';
 import { AddDebtScreen } from './screens/AddDebtScreen';
 import { AddExpenseScreen } from './screens/AddExpenseScreen';
 import { AddProductScreen } from './screens/AddProductScreen';
@@ -88,12 +90,79 @@ import { WarehouseProductScreen } from './screens/WarehouseProductScreen';
 import { WarehouseScreen } from './screens/WarehouseScreen';
 import { WorkingHoursScreen } from './screens/WorkingHoursScreen';
 
+import { EmptyStateCard } from './components/ApiStateNotice';
+import { AppShell } from './components/AppShell';
+import { KpiRowSkeleton, ListRowSkeleton } from './components/Skeleton';
+
+const STORE_INDEPENDENT_SCREENS = new Set<ScreenId>([
+  'login',
+  'dashboard',
+  'stores',
+  'orders',
+  'order-detail',
+  'global-analytics',
+  'profile',
+  'owner-profile',
+  'change-password',
+  'sms-history',
+  'sms-detail',
+  'sms-templates',
+  'sms-billing',
+  'sms-recipients',
+  'telegram-bot',
+  'staff-offer-preview',
+]);
+
 const AppRouter: React.FC = () => {
-  const { isAuthenticated, screen, toast } = useApp();
+  const {
+    isAuthenticated,
+    screen,
+    toast,
+    navigate,
+    stores,
+    storesLoading,
+    bootstrapLoading,
+  } = useApp();
+
+  useEffect(() => {
+    if (!import.meta.env.DEV) return;
+    const onTestNav = (e: Event) => {
+      const detail = (e as CustomEvent<{ screen: ScreenId; storeId?: string }>).detail;
+      if (detail?.screen) {
+        navigate(detail.screen, detail.storeId ? { storeId: detail.storeId } : undefined);
+      }
+    };
+    window.addEventListener('olibkel:dev-navigate', onTestNav);
+    return () => window.removeEventListener('olibkel:dev-navigate', onTestNav);
+  }, [navigate]);
 
   const renderScreen = () => {
     if (!isAuthenticated || screen === 'login') {
       return <LoginScreen />;
+    }
+
+    if (!STORE_INDEPENDENT_SCREENS.has(screen) && stores.length === 0) {
+      if (storesLoading || bootstrapLoading) {
+        return (
+          <AppShell mode="stack" title="Yuklanmoqda...">
+            <div className="space-y-4">
+              <KpiRowSkeleton count={3} />
+              <ListRowSkeleton rows={4} />
+            </div>
+          </AppShell>
+        );
+      }
+      return (
+        <AppShell mode="stack" title="Do‘kon tanlanmagan">
+          <EmptyStateCard
+            icon="storefront"
+            title="Do‘kon topilmadi"
+            description="Bu bo‘limni ochish uchun avval faol do‘koningiz mavjud bo‘lishi kerak."
+            actionLabel="Do‘konlar ro‘yxatiga o‘tish"
+            onAction={() => navigate('stores')}
+          />
+        </AppShell>
+      );
     }
 
     switch (screen) {
@@ -259,7 +328,7 @@ const AppRouter: React.FC = () => {
   };
 
   return (
-    <>
+    <ErrorBoundary resetKey={screen} onGoHome={() => navigate('dashboard')}>
       {renderScreen()}
       <QuickStockModal />
       <ProductFilterModal />
@@ -279,7 +348,7 @@ const AppRouter: React.FC = () => {
           <span className="truncate">{toast.message}</span>
         </div>
       )}
-    </>
+    </ErrorBoundary>
   );
 };
 
