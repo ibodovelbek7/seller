@@ -1,14 +1,15 @@
-import React, { useCallback, useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { AppShell } from '../components/AppShell';
+import { DebtDisputePanel } from '../components/DebtDisputePanel';
 import { ListRowSkeleton } from '../components/Skeleton';
 import { useApp } from '../context/AppContext';
 import { formatDateShort, formatDateTime, formatSum } from '../data/seedData';
-import { DebtDetailResponseDto, debtsApi } from '../services/debtsApi';
+import { ApiClientError, getReadableErrorMessage } from '../services/apiClient';
+import { DebtDetailResponseDto, DebtDisputeAction, debtsApi } from '../services/debtsApi';
 import {
   buildUpdateDebtPayload,
   mapDebtDocumentStatusLabelUz,
   mapDebtPaymentMethodLabelUz,
-  mapDisputeStatusLabelUz,
 } from '../utils/posDebtsHelpers';
 
 export const DebtDetailScreen: React.FC = () => {
@@ -35,8 +36,10 @@ export const DebtDetailScreen: React.FC = () => {
   const [editDueDate, setEditDueDate] = useState('');
   const [editNote, setEditNote] = useState('');
   const [saving, setSaving] = useState(false);
+  const [resolvingDispute, setResolvingDispute] = useState(false);
+  const disputeInFlight = useRef(false);
 
-  const loadDetail = useCallback(async () => {
+  const loadDetail = useCallback(async (signal?: AbortSignal) => {
     if (!store?.id || !Number.isFinite(debtIdNum) || debtIdNum <= 0) {
       setLoading(false);
       return;
@@ -44,18 +47,54 @@ export const DebtDetailScreen: React.FC = () => {
     setLoading(true);
     setError(null);
     try {
-      const res = await debtsApi.getDebtDetail(store.id, debtIdNum);
+      const res = await debtsApi.getDebtDetail(store.id, debtIdNum, signal);
+      if (signal?.aborted) return;
       setDetail(res);
-    } catch (err) {
-      setError(err instanceof Error ? err.message : 'Qarz hujjatini yuklab bo‘lmadi');
-    } finally {
       setLoading(false);
+      if (res.debt.dispute_status && res.debt.dispute_status !== 'none' && res.debt.dispute_reason === undefined) {
+        const info = await debtsApi.getLegacyDisputeInfo(store.id, debtIdNum, signal).catch(() => null);
+        if (info && !signal?.aborted) {
+          setDetail((current) => current === res ? { ...res, debt: { ...res.debt, ...info } } : current);
+        }
+      }
+    } catch (err) {
+      if (!signal?.aborted) setError(getReadableErrorMessage(err, 'Qarz hujjatini yuklab bo‘lmadi'));
+    } finally {
+      if (!signal?.aborted) setLoading(false);
     }
   }, [store?.id, debtIdNum]);
 
   useEffect(() => {
-    void loadDetail();
+    const controller = new AbortController();
+    setDetail(null);
+    void loadDetail(controller.signal);
+    return () => controller.abort();
   }, [loadDetail]);
+
+  const handleResolveDispute = async (action: DebtDisputeAction, note?: string) => {
+    if (!store?.id || detail?.debt.id !== debtIdNum ||
+      detail.debt.dispute_status !== 'pending' || saving || disputeInFlight.current) return;
+    disputeInFlight.current = true;
+    setResolvingDispute(true);
+    try {
+      const result = await debtsApi.resolveDebtDispute(store.id, debtIdNum, { action, note });
+      setDetail((current) => {
+        if (current?.debt.id !== debtIdNum) return current;
+        return 'debt' in result ? result : { ...current, debt: { ...current.debt, ...result } };
+      });
+      showToast(action === 'confirm_debt' ? 'Qarz tasdiqlandi' : 'Qarz mijozdan olib tashlandi', 'check_circle');
+      void refreshDebtors(store.id);
+    } catch (err) {
+      showToast(getReadableErrorMessage(err, 'E’tirozga javob yuborilmadi'), 'error');
+      if (err instanceof ApiClientError && err.code.toLowerCase() === 'debt_dispute_not_pending') {
+        void loadDetail();
+        void refreshDebtors(store.id);
+      }
+    } finally {
+      disputeInFlight.current = false;
+      setResolvingDispute(false);
+    }
+  };
 
   const openEditModal = () => {
     if (!detail?.debt) return;
@@ -66,7 +105,7 @@ export const DebtDetailScreen: React.FC = () => {
 
   const handleSaveEdit = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!store?.id || !detail?.debt || saving) return;
+    if (!store?.id || !detail?.debt || saving || disputeInFlight.current) return;
     let payload: ReturnType<typeof buildUpdateDebtPayload>;
     try {
       payload = buildUpdateDebtPayload({
@@ -81,7 +120,10 @@ export const DebtDetailScreen: React.FC = () => {
     setSaving(true);
     try {
       const updated = await debtsApi.updateDebt(store.id, detail.debt.id, payload);
-      setDetail(updated);
+      setDetail((current) => current?.debt.id === updated.debt.id
+        ? { ...updated, debt: { ...current.debt, ...updated.debt } }
+        : current
+      );
       setEditOpen(false);
       showToast('Qarz hujjati yangilandi', 'check_circle');
       void refreshDebtors(store.id);
@@ -103,6 +145,7 @@ export const DebtDetailScreen: React.FC = () => {
   }
 
   const debt = detail?.debt;
+  const disputePending = debt?.dispute_status === 'pending';
   const debtorIdStr = String(detail?.debtor_id || selectedDebtorId || '');
   const items = detail?.items || [];
   const transactions = detail?.transactions || [];
@@ -134,6 +177,7 @@ export const DebtDetailScreen: React.FC = () => {
         debt && (
           <button
             type="button"
+            disabled={resolvingDispute}
             onClick={openEditModal}
             className="h-9 px-3 rounded-xl bg-surface-container dark:bg-slate-800 text-xs font-bold flex items-center gap-1 cursor-pointer"
           >
@@ -158,9 +202,6 @@ export const DebtDetailScreen: React.FC = () => {
                     </span>
                     <span className="px-2 py-0.5 rounded-full bg-surface-container dark:bg-slate-800 text-[10px] font-bold uppercase">
                       Manba: {debt.source}
-                    </span>
-                    <span className="px-2 py-0.5 rounded-full bg-surface-container dark:bg-slate-800 text-[10px] font-bold">
-                      Nizo: {mapDisputeStatusLabelUz(debt.dispute_status)}
                     </span>
                   </div>
                   <div className="text-3xl font-extrabold text-on-surface dark:text-white mt-1 tabular-nums">
@@ -201,6 +242,15 @@ export const DebtDetailScreen: React.FC = () => {
                 </div>
               </div>
             </section>
+
+            {debt.dispute_status && debt.dispute_status !== 'none' && (
+              <DebtDisputePanel
+                key={debt.id}
+                debt={debt}
+                busy={resolvingDispute}
+                onResolve={handleResolveDispute}
+              />
+            )}
 
             {/* Debtor & Linked Reference Shortcuts */}
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
@@ -337,6 +387,7 @@ export const DebtDetailScreen: React.FC = () => {
                 <span className="text-xs font-bold">Izoh</span>
                 <button
                   type="button"
+                  disabled={resolvingDispute}
                   onClick={openEditModal}
                   className="text-xs font-bold text-primary cursor-pointer"
                 >
@@ -346,7 +397,7 @@ export const DebtDetailScreen: React.FC = () => {
               <p className="text-xs text-on-surface-variant dark:text-slate-300 bg-surface-container-low dark:bg-slate-800 p-3 rounded-xl">
                 {debt.note || 'Izoh kiritilmagan'}
               </p>
-              <div className="flex items-center gap-2">
+              {!disputePending && <div className="flex items-center gap-2">
                 <button
                   type="button"
                   onClick={() =>
@@ -377,14 +428,14 @@ export const DebtDetailScreen: React.FC = () => {
                   <span className="material-symbols-outlined text-[17px]">send</span>
                   <span>Telegram eslatma</span>
                 </button>
-              </div>
+              </div>}
             </section>
           </>
         ) : null}
       </div>
 
       {/* Bottom Sticky Action */}
-      {debt && remaining > 0 && (
+      {debt && remaining > 0 && !disputePending && (
         <div className="fixed bottom-4 inset-x-4 lg:left-76 lg:right-8 z-30">
           <div className="max-w-3xl mx-auto">
             <button

@@ -418,7 +418,7 @@ export const PayrollDashboardScreen: React.FC = () => {
                   </div>
 
                   {/* Card Footer Action */}
-                  <div className="flex items-center justify-between gap-2 pt-0.5">
+                  <div className="grid gap-2 pt-0.5">
                     {rec.salaryConfigured === false ? (
                       <button
                         type="button"
@@ -453,6 +453,16 @@ export const PayrollDashboardScreen: React.FC = () => {
                         </span>
                       </button>
                     )}
+                    <button
+                      type="button"
+                      onClick={() =>
+                        navigate('salary-payment-history', { storeId: store.id, staffId: rec.staffId })
+                      }
+                      className="w-full h-9 rounded-xl bg-surface-container-low dark:bg-slate-800 hover:bg-surface-container text-xs font-semibold text-on-surface dark:text-slate-200 flex items-center justify-center gap-1.5 cursor-pointer"
+                    >
+                      <span className="material-symbols-outlined text-[16px] text-primary" aria-hidden="true">receipt_long</span>
+                      To‘lovlar tarixi
+                    </button>
                   </div>
                 </article>
               );

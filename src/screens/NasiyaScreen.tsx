@@ -188,6 +188,15 @@ export const NasiyaScreen: React.FC = () => {
       }
     >
       <div className="flex flex-col gap-5 pb-20 lg:pb-12">
+        <button
+          type="button"
+          onClick={() => navigate('debt-disputes', { storeId: store.id })}
+          className="flex items-center gap-3 rounded-2xl border border-amber-200 dark:border-amber-900 bg-amber-50 dark:bg-amber-950/30 p-4 text-left text-amber-900 dark:text-amber-200 hover:border-amber-400 cursor-pointer"
+        >
+          <span className="material-symbols-outlined" aria-hidden="true">report</span>
+          <span className="flex-1 text-sm font-bold">Qarz bo‘yicha e’tirozlar</span>
+          <span className="material-symbols-outlined" aria-hidden="true">chevron_right</span>
+        </button>
         {/* Hero Portfolio Overview Card */}
         <section className="rounded-3xl bg-gradient-to-br from-[#004127] via-[#005232] to-[#006B42] text-white p-5 sm:p-6 shadow-md">
           <div className="flex flex-wrap items-start justify-between gap-4">
@@ -404,6 +413,11 @@ export const NasiyaScreen: React.FC = () => {
                             <span className={`px-2 py-0.5 rounded-full text-[10px] font-bold ${tone.badgeCls}`}>
                               {tone.label}
                             </span>
+                            {(d.pending_dispute_count ?? 0) > 0 && (
+                              <span className="rounded-full bg-amber-100 px-2 py-0.5 text-[10px] font-bold text-amber-900 dark:bg-amber-950 dark:text-amber-200">
+                                {d.pending_dispute_count} ta ochiq e’tiroz
+                              </span>
+                            )}
                             {limitExceeded && (
                               <span className="px-2 py-0.5 rounded-full bg-rose-100 text-error text-[10px] font-bold">
                                 Limit oshgan

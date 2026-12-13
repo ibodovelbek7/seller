@@ -40,7 +40,6 @@ export const SalaryPaymentScreen: React.FC = () => {
 
   const [amountInput, setAmountInput] = useState<string>(remaining > 0 ? String(remaining) : '');
   const [method, setMethod] = useState<PaymentMethodType>('Naqd');
-  const [dateLabel, setDateLabel] = useState<string>(new Date().toISOString().slice(0, 10));
   const [voucherNumber, setVoucherNumber] = useState<string>('');
   const [note, setNote] = useState<string>(
     record ? `${record.periodLabel} oylik ish haqi to‘lovi` : 'Oylik ish haqi to‘lovi'
@@ -93,7 +92,7 @@ export const SalaryPaymentScreen: React.FC = () => {
         amount: numericAmount,
         method: serverMethod,
         period: record.periodKey,
-        note: note.trim() || undefined,
+        note: note.trim() || `${record.periodLabel} oylik ish haqi to‘lovi`,
       });
       if (ok) {
         goBack();
@@ -267,13 +266,10 @@ export const SalaryPaymentScreen: React.FC = () => {
 
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
             <div>
-              <label className="text-xs font-semibold text-outline block mb-1">To‘lov sanasi</label>
-              <input
-                type="text"
-                value={dateLabel}
-                onChange={(e) => setDateLabel(e.target.value)}
-                className="w-full h-11 px-3 rounded-xl bg-surface-container-low dark:bg-slate-800 text-sm text-on-surface dark:text-white focus:outline-none focus:ring-2 focus:ring-primary"
-              />
+              <p className="text-xs font-semibold text-outline mb-1">To‘lov sanasi</p>
+              <p className="text-sm text-on-surface dark:text-white">
+                To‘lov tasdiqlanganda avtomatik qayd etiladi.
+              </p>
             </div>
             <div>
               <label className="text-xs font-semibold text-outline block mb-1">
@@ -289,10 +285,11 @@ export const SalaryPaymentScreen: React.FC = () => {
           </div>
 
           <div>
-            <label className="text-xs font-semibold text-outline block mb-1">
-              Izoh / Vedomost qaydi
+            <label htmlFor="salary-payment-note" className="text-xs font-semibold text-outline block mb-1">
+              To‘lov sababi
             </label>
             <textarea
+              id="salary-payment-note"
               rows={2}
               value={note}
               onChange={(e) => setNote(e.target.value)}

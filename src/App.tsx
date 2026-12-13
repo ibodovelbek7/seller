@@ -19,6 +19,7 @@ import { CustomRoleEditorScreen } from './screens/CustomRoleEditorScreen';
 import { DashboardScreen } from './screens/DashboardScreen';
 import { DebtCalendarScreen } from './screens/DebtCalendarScreen';
 import { DebtDetailScreen } from './screens/DebtDetailScreen';
+import { DebtDisputesScreen } from './screens/DebtDisputesScreen';
 import { DebtorProfileScreen } from './screens/DebtorProfileScreen';
 import { DebtRepaymentReceiptScreen } from './screens/DebtRepaymentReceiptScreen';
 import { EditProductScreen } from './screens/EditProductScreen';
@@ -61,6 +62,7 @@ import { RecurringExpensesScreen } from './screens/RecurringExpensesScreen';
 import { RepayDebtScreen } from './screens/RepayDebtScreen';
 import { ReviewsScreen } from './screens/ReviewsScreen';
 import { SalaryPaymentScreen } from './screens/SalaryPaymentScreen';
+import { SalaryPaymentHistoryScreen } from './screens/SalaryPaymentHistoryScreen';
 import { SalarySettingsScreen } from './screens/SalarySettingsScreen';
 import { SettlementDetailScreen } from './screens/SettlementDetailScreen';
 import { SettlementsScreen } from './screens/SettlementsScreen';
@@ -246,6 +248,8 @@ const AppRouter: React.FC = () => {
         return <PayrollDashboardScreen />;
       case 'salary-payment':
         return <SalaryPaymentScreen />;
+      case 'salary-payment-history':
+        return <SalaryPaymentHistoryScreen />;
       case 'staff-audit':
         return <StaffAuditScreen />;
       case 'store-notifications':
@@ -274,6 +278,8 @@ const AppRouter: React.FC = () => {
         return <DebtorProfileScreen />;
       case 'debt-detail':
         return <DebtDetailScreen />;
+      case 'debt-disputes':
+        return <DebtDisputesScreen />;
       case 'add-debt':
         return <AddDebtScreen />;
       case 'repay-debt':

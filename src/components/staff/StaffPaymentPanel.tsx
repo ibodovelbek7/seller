@@ -18,6 +18,7 @@ export const StaffPaymentPanel: React.FC<StaffPaymentPanelProps> = ({ member, on
     payrollRecords,
     payrollLoading,
     recordSalaryPayment,
+    navigate,
     showToast,
   } = useApp();
 
@@ -62,7 +63,7 @@ export const StaffPaymentPanel: React.FC<StaffPaymentPanelProps> = ({ member, on
         amount: numericAmount,
         method,
         period: payrollMonth,
-        note: note.trim() || undefined,
+        note: note.trim() || `${periodLabel} oylik ish haqi to‘lovi`,
       });
       if (ok) {
         onPaid?.();
@@ -83,6 +84,14 @@ export const StaffPaymentPanel: React.FC<StaffPaymentPanelProps> = ({ member, on
           <p className="text-xs text-outline dark:text-slate-400 mt-0.5">
             Tasdiqlangan to‘lov avtomatik ravishda filial xarajatlariga yoziladi.
           </p>
+          <button
+            type="button"
+            onClick={() => navigate('salary-payment-history', { storeId: member.storeId, staffId: member.id })}
+            className="mt-2 inline-flex items-center gap-1 text-xs font-semibold text-primary hover:underline cursor-pointer"
+          >
+            <span className="material-symbols-outlined text-[16px]" aria-hidden="true">history</span>
+            To‘lovlar tarixi
+          </button>
         </div>
 
         <div className="inline-flex items-center gap-1 rounded-lg border border-surface-container dark:border-slate-700 bg-surface-container-low dark:bg-slate-800 p-1">
@@ -237,10 +246,11 @@ export const StaffPaymentPanel: React.FC<StaffPaymentPanelProps> = ({ member, on
         </div>
 
         <div>
-          <label className="text-xs font-semibold text-outline dark:text-slate-400 block mb-1">
-            Izoh (ixtiyoriy)
+          <label htmlFor="staff-payment-note" className="text-xs font-semibold text-outline dark:text-slate-400 block mb-1">
+            To‘lov sababi
           </label>
           <input
+            id="staff-payment-note"
             type="text"
             value={note}
             onChange={(e) => setNote(e.target.value)}

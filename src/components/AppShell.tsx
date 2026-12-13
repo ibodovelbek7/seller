@@ -226,6 +226,7 @@ export const AppShell: React.FC<AppShellProps> = ({
                 screen === 'payroll' ||
                 screen === 'salary-settings' ||
                 screen === 'salary-payment' ||
+                screen === 'salary-payment-history' ||
                 screen === 'staff-audit';
               const active =
                 sub.target === 'staff' ? isStaffRoute : screen === sub.target;

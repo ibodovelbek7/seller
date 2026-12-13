@@ -1,4 +1,4 @@
-import { apiEnvelope, generateIdempotencyKey } from './apiClient';
+import { apiDirect, apiEnvelope, generateIdempotencyKey } from './apiClient';
 
 export interface StaffListItemDto {
   staff_id: number | null;
@@ -137,6 +137,20 @@ export interface PayrollDashboardDto {
     is_locked: boolean;
     kpi: StaffKpiDto;
   }>;
+}
+
+export interface StaffSalaryExpensesDto {
+  items: Array<{
+    id: number;
+    expense_date: string;
+    amount: number;
+    title: string;
+    staff_name: string | null;
+    note: string | null;
+  }>;
+  count: number;
+  skip: number;
+  limit: number;
 }
 
 export interface StaffActivityLogsResponseDto {
@@ -320,6 +334,19 @@ export const staffApi = {
   getPayroll(storeId: number | string, month: string): Promise<PayrollDashboardDto> {
     return apiEnvelope<PayrollDashboardDto>(`/api/v1/stores/${storeId}/payroll`, {
       query: { month },
+    });
+  },
+
+  getSalaryExpenses(
+    storeId: string,
+    staffId: string,
+    page: number,
+    signal: AbortSignal
+  ): Promise<StaffSalaryExpensesDto> {
+    const limit = 20;
+    return apiDirect<StaffSalaryExpensesDto>('/api/v1/commerce/seller/expenses', {
+      query: { store_id: storeId, staff_id: staffId, category: 'salary', skip: (page - 1) * limit, limit },
+      signal,
     });
   },
 

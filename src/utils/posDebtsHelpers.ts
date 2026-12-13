@@ -443,8 +443,12 @@ export function mapDisputeStatusLabelUz(status: string | null | undefined): stri
     case 'open':
     case 'disputed':
       return 'Nizoli';
+    case 'pending':
+      return 'E’tiroz ochiq';
     case 'resolved':
       return 'Hal qilingan';
+    case 'rejected':
+      return 'Qarz tasdiqlangan';
     default:
       return status || '—';
   }

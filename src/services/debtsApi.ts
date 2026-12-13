@@ -1,8 +1,21 @@
 import {
+  ApiClientError,
+  apiDirect,
   apiEnvelope,
   downloadAuthenticatedFile,
   generateIdempotencyKey,
 } from './apiClient';
+
+export type DebtDisputeFilter = 'pending' | 'resolved' | 'rejected' | 'all';
+export type DebtDisputeAction = 'confirm_debt' | 'remove_customer';
+
+interface DebtDisputeInfo {
+  dispute_status: string;
+  dispute_reason?: string | null;
+  disputed_at?: string | null;
+  dispute_resolved_at?: string | null;
+  dispute_resolution?: string | null;
+}
 
 export interface DebtorDto {
   id: number;
@@ -16,6 +29,7 @@ export interface DebtorDto {
   nearest_due_date: string | null;
   status: 'overdue' | 'active' | 'paid';
   last_transaction_at: string | null;
+  pending_dispute_count?: number;
 }
 
 export interface DebtorsListResponseDto {
@@ -37,7 +51,7 @@ export interface DebtorsListResponseDto {
   };
 }
 
-export interface DebtDocumentDto {
+export interface DebtDocumentDto extends DebtDisputeInfo {
   id: number;
   receipt_number: string;
   source: 'manual' | 'pos' | 'order' | string;
@@ -49,8 +63,61 @@ export interface DebtDocumentDto {
   due_date: string | null;
   status: 'active' | 'overdue' | 'partially_paid' | 'paid';
   note: string | null;
-  dispute_status: string;
   created_at: string;
+}
+
+interface DebtDisputeListItem extends DebtDisputeInfo {
+  id: number;
+  receipt_number?: string;
+  remaining_amount: number;
+  debtor: { full_name: string | null; phone: string | null } | null;
+}
+
+interface DebtDisputesResponseDto {
+  summary: { pending_count: number };
+  items: DebtDisputeListItem[];
+  pagination: DebtorsListResponseDto['pagination'];
+}
+
+interface LegacyDebtDisputeDto extends DebtDisputeInfo {
+  id: number;
+  creditor_name: string | null;
+  creditor_phone: string | null;
+  remaining_debt: number | null;
+  total_debt: number;
+}
+
+const DISPUTES_PAGE_SIZE = 20;
+const LEGACY_DEBTS_PATH = '/api/v1/commerce/seller/debts';
+
+function isMissingDisputeRoute(error: unknown): boolean {
+  return error instanceof ApiClientError && error.status === 404 &&
+    ['http_404', 'not found', 'not_found'].includes(error.code.toLowerCase());
+}
+
+function disputeInfo(debt: DebtDisputeInfo): DebtDisputeInfo {
+  return {
+    dispute_status: debt.dispute_status,
+    dispute_reason: debt.dispute_reason,
+    disputed_at: debt.disputed_at,
+    dispute_resolved_at: debt.dispute_resolved_at,
+    dispute_resolution: debt.dispute_resolution,
+  };
+}
+
+async function* legacyCustomerDebts(storeId: number | string, signal?: AbortSignal) {
+  const limit = 100;
+  let skip = 0;
+  while (true) {
+    signal?.throwIfAborted();
+    const result = await apiDirect<{ items: LegacyDebtDisputeDto[]; total: number }>(
+      LEGACY_DEBTS_PATH,
+      { query: { store_id: storeId, creditor_type: 'customer', skip, limit }, signal }
+    );
+    yield result.items;
+    skip += result.items.length;
+    if (result.items.length === 0 || skip >= result.total) return;
+  }
 }
 
 export interface DebtorDetailResponseDto {
@@ -206,8 +273,96 @@ export const debtsApi = {
     });
   },
 
-  getDebtDetail(storeId: number | string, debtId: number): Promise<DebtDetailResponseDto> {
-    return apiEnvelope<DebtDetailResponseDto>(`/api/v1/stores/${storeId}/debts/${debtId}`);
+  async getDebtDisputes(
+    storeId: number | string,
+    status: DebtDisputeFilter,
+    page: number,
+    signal?: AbortSignal
+  ): Promise<DebtDisputesResponseDto> {
+    try {
+      return await apiEnvelope<DebtDisputesResponseDto>(`/api/v1/stores/${storeId}/debts/disputes`, {
+        query: { status, page, limit: DISPUTES_PAGE_SIZE },
+        signal,
+      });
+    } catch (err) {
+      // Older deployments can match "disputes" as a debt ID and return DEBT_NOT_FOUND.
+      const matchedDebtDetail = err instanceof ApiClientError && err.status === 404 &&
+        err.code.toLowerCase() === 'debt_not_found';
+      if (!isMissingDisputeRoute(err) && !matchedDebtDetail) throw err;
+    }
+
+    const matches: LegacyDebtDisputeDto[] = [];
+    let pendingCount = 0;
+    for await (const items of legacyCustomerDebts(storeId, signal)) {
+      for (const debt of items) {
+        if (debt.dispute_status === 'pending') pendingCount++;
+        if (status === 'all'
+          ? ['pending', 'resolved', 'rejected'].includes(debt.dispute_status)
+          : debt.dispute_status === status) {
+          matches.push(debt);
+        }
+      }
+    }
+    matches.sort((a, b) => (
+      (Date.parse(b.disputed_at || '') || 0) - (Date.parse(a.disputed_at || '') || 0) || b.id - a.id
+    ));
+    const offset = (page - 1) * DISPUTES_PAGE_SIZE;
+    return {
+      summary: { pending_count: pendingCount },
+      items: matches.slice(offset, offset + DISPUTES_PAGE_SIZE).map((debt) => ({
+        ...disputeInfo(debt),
+        id: debt.id,
+        remaining_amount: debt.remaining_debt ?? debt.total_debt,
+        debtor: { full_name: debt.creditor_name, phone: debt.creditor_phone },
+      })),
+      pagination: {
+        current_page: page,
+        total_pages: Math.ceil(matches.length / DISPUTES_PAGE_SIZE),
+        total_items: matches.length,
+        limit: DISPUTES_PAGE_SIZE,
+        has_next: offset + DISPUTES_PAGE_SIZE < matches.length,
+      },
+    };
+  },
+
+  getDebtDetail(
+    storeId: number | string,
+    debtId: number,
+    signal?: AbortSignal
+  ): Promise<DebtDetailResponseDto> {
+    return apiEnvelope<DebtDetailResponseDto>(`/api/v1/stores/${storeId}/debts/${debtId}`, { signal });
+  },
+
+  async getLegacyDisputeInfo(
+    storeId: number | string,
+    debtId: number,
+    signal?: AbortSignal
+  ): Promise<DebtDisputeInfo | null> {
+    for await (const items of legacyCustomerDebts(storeId, signal)) {
+      const debt = items.find((item) => item.id === debtId);
+      if (debt) return disputeInfo(debt);
+    }
+    return null;
+  },
+
+  async resolveDebtDispute(
+    storeId: number | string,
+    debtId: number,
+    payload: { action: DebtDisputeAction; note?: string }
+  ): Promise<DebtDetailResponseDto | DebtDisputeInfo> {
+    try {
+      return await apiEnvelope<DebtDetailResponseDto>(
+        `/api/v1/stores/${storeId}/debts/${debtId}/dispute/resolve`,
+        { method: 'POST', body: payload }
+      );
+    } catch (err) {
+      if (!isMissingDisputeRoute(err)) throw err;
+      const result = await apiDirect<LegacyDebtDisputeDto>(
+        `${LEGACY_DEBTS_PATH}/${debtId}/dispute/resolve`,
+        { method: 'POST', body: payload }
+      );
+      return disputeInfo(result);
+    }
   },
 
   updateDebt(

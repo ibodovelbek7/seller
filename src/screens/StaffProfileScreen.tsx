@@ -546,6 +546,13 @@ export const StaffProfileScreen: React.FC = () => {
                 },
               },
               {
+                icon: 'receipt_long',
+                title: 'Maosh to‘lovlari tarixi',
+                subtitle: 'Har bir to‘lovning sanasi, summasi va sababi',
+                onClick: () =>
+                  navigate('salary-payment-history', { storeId: memberStore.id, staffId: member.id }),
+              },
+              {
                 icon: 'history_edu',
                 title: 'Xodim harakatlari auditi',
                 subtitle: 'POS savdolar, ombor va buyurtma amallari jurnali',
