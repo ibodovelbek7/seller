@@ -1,4 +1,9 @@
-import { apiConfig, apiDirect } from './apiClient';
+import {
+  AppDownloadResult,
+  downloadAppRelease,
+  SELLER_WINDOWS_DOWNLOAD_ENDPOINT,
+} from '../utils/appDownload';
+import { apiConfig, apiDirect, buildUrl } from './apiClient';
 
 export interface LoginUserInfo {
   id: number;
@@ -253,6 +258,12 @@ export const authApi = {
         reset_token: params.reset_token,
         new_password: params.new_password,
       },
+    });
+  },
+
+  async downloadSellerWindowsApp(): Promise<AppDownloadResult> {
+    return downloadAppRelease(buildUrl(SELLER_WINDOWS_DOWNLOAD_ENDPOINT), {
+      language: apiConfig.getLanguage(),
     });
   },
 };

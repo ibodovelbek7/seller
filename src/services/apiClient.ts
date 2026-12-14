@@ -686,6 +686,7 @@ const ERROR_CODE_LABELS: Record<string, string> = {
   RECURRING_PAYROLL_NOT_ALLOWED: 'Ish haqi takroriy xarajat bo‘la olmaydi: xodim oyligi Xodimlar bo‘limida to‘lanadi',
   INVALID_EXPENSE_REQUEST: 'Xarajat so‘rovi noto‘g‘ri',
   PAYROLL_EXPENSE_LOCKED: 'Bu xarajat oylik to‘lovidan yaratilgan. Uni faqat Xodimlar → Payroll bo‘limidan boshqarish mumkin',
+  app_release_not_found: 'Windows ilovasi hali serverga yuklanmagan',
 };
 
 export function getReadableErrorMessage(err: unknown, fallback = 'Xatolik yuz berdi'): string {

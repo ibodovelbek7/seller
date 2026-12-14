@@ -8,7 +8,8 @@ import {
   MultiStoreAnalyticsDto,
   StoreAnalyticsDto,
 } from '../services/financeAnalyticsApi';
-import { resolveMediaUrl } from '../services/apiClient';
+import { getReadableErrorMessage, resolveMediaUrl } from '../services/apiClient';
+import { authApi } from '../services/authApi';
 import { productsApi, ProductAnalyticsResponseDto } from '../services/productsApi';
 import {
   formatAnalyticsQty,
@@ -52,6 +53,7 @@ export const DashboardScreen: React.FC = () => {
     selectStore,
     navigate,
     openQuickStock,
+    showToast,
   } = useApp();
 
   const [period, setPeriod] = useState<PeriodKey>('today');
@@ -65,6 +67,31 @@ export const DashboardScreen: React.FC = () => {
   const [stockPreviewTab, setStockPreviewTab] = useState<'products' | 'warehouse'>('products');
   const [showAllTopProducts, setShowAllTopProducts] = useState(false);
   const [analyticsLoading, setAnalyticsLoading] = useState(false);
+  const [winAppStatus, setWinAppStatus] = useState<'idle' | 'checking' | 'not_found' | 'started'>('idle');
+  const [winAppMessage, setWinAppMessage] = useState<string | null>(null);
+
+  const handleDownloadWindowsApp = async () => {
+    if (winAppStatus === 'checking') return;
+    setWinAppStatus('checking');
+    setWinAppMessage(null);
+    try {
+      const result = await authApi.downloadSellerWindowsApp();
+      if (result.ok) {
+        setWinAppStatus('started');
+        setWinAppMessage(`Yuklab olish boshlandi: ${result.filename}`);
+        showToast('Windows ilovasi yuklab olinmoqda', 'download');
+      } else {
+        setWinAppStatus('not_found');
+        setWinAppMessage(result.message);
+        showToast(result.message, 'info');
+      }
+    } catch (err) {
+      const msg = getReadableErrorMessage(err, 'Windows ilovasini yuklab bo‘lmadi');
+      setWinAppStatus('not_found');
+      setWinAppMessage(msg);
+      showToast(msg, 'error');
+    }
+  };
 
   const activeStore = stores.find((s) => s.id === selectedStoreId) || stores[0];
 
@@ -650,6 +677,49 @@ export const DashboardScreen: React.FC = () => {
                 </button>
               </div>
             </div>
+
+            {/* Windows Desktop App Download Bar */}
+            <section
+              aria-label="Windows ilovasini yuklab olish"
+              className="rounded-2xl bg-surface-container-lowest dark:bg-slate-900 border border-surface-container/60 dark:border-slate-800 p-4 shadow-xs flex flex-col sm:flex-row sm:items-center justify-between gap-3"
+            >
+              <div className="flex items-center gap-3 min-w-0">
+                <div className="w-11 h-11 rounded-xl bg-surface-container-high dark:bg-slate-800 text-primary flex items-center justify-center shrink-0">
+                  <span className="material-symbols-outlined text-[22px]">desktop_windows</span>
+                </div>
+                <div className="min-w-0">
+                  <h3 className="text-sm font-bold text-on-surface dark:text-white truncate">
+                    OlibKel Seller · Windows ilovasi
+                  </h3>
+                  <p
+                    className={`text-xs truncate mt-0.5 ${
+                      winAppStatus === 'not_found'
+                        ? 'text-amber-700 dark:text-amber-400 font-medium'
+                        : winAppStatus === 'started'
+                        ? 'text-emerald-700 dark:text-emerald-400 font-medium'
+                        : 'text-outline dark:text-slate-400'
+                    }`}
+                  >
+                    {winAppMessage || 'Kompyuter (Windows) uchun rasmiy ish stoli dasturini yuklab oling'}
+                  </p>
+                </div>
+              </div>
+              <button
+                type="button"
+                disabled={winAppStatus === 'checking'}
+                onClick={() => void handleDownloadWindowsApp()}
+                className="h-10 px-4 rounded-xl bg-primary text-on-primary text-xs font-bold hover:bg-primary-container transition-colors flex items-center justify-center gap-2 cursor-pointer disabled:opacity-60 whitespace-nowrap shrink-0"
+              >
+                <span className="material-symbols-outlined text-[18px]">
+                  {winAppStatus === 'checking' ? 'hourglass_top' : 'download'}
+                </span>
+                <span>
+                  {winAppStatus === 'checking'
+                    ? 'Tekshirilmoqda...'
+                    : 'Windows uchun yuklab olish'}
+                </span>
+              </button>
+            </section>
 
             {/* Lower Section: Store Performance + Low Stock & Top Selling */}
             <div className="grid grid-cols-1 lg:grid-cols-12 gap-5">
