@@ -681,7 +681,11 @@ export const AddProductScreen: React.FC = () => {
           weight={weight}
           onWeightChange={setWeight}
           barcode={barcode}
-          onBarcodeChange={setBarcode}
+          onBarcodeChange={value => {
+            setBarcode(value);
+            setMatchedMaster(null);
+            setMasterProductId(null);
+          }}
           mxikCode={mxikCode}
           onMxikCodeChange={setMxikCode}
           prepTime={prepTime}

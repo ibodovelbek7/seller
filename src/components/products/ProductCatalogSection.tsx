@@ -1,3 +1,4 @@
+import { BarcodeCamera } from '../BarcodeCamera';
 import React, { useEffect, useMemo, useState } from 'react';
 import { getReadableErrorMessage } from '../../services/apiClient';
 import {
@@ -155,6 +156,7 @@ export const ProductCatalogSection: React.FC<ProductCatalogSectionProps> = ({
   autoWarehouseEnabled = false,
   showToast,
 }) => {
+  const [cameraOpen, setCameraOpen] = useState(false);
   const [catSearch, setCatSearch] = useState('');
   const [extraCategories, setExtraCategories] = useState<CategoryDto[]>([]);
   const [browseParentIds, setBrowseParentIds] = useState<number[]>([]);
@@ -808,11 +810,20 @@ export const ProductCatalogSection: React.FC<ProductCatalogSectionProps> = ({
             <div className="flex items-center gap-2">
               <input
                 type="text"
+                disabled={barcodeLookingUp}
                 value={barcode}
                 onChange={(e) => onBarcodeChange(e.target.value)}
                 placeholder="4780000000017"
-                className="flex-1 h-10 px-3 rounded-xl bg-surface-container-low dark:bg-slate-800 text-sm font-mono"
+                className="min-w-0 flex-1 h-10 px-3 rounded-xl bg-surface-container-low dark:bg-slate-800 text-sm font-mono"
               />
+              <button type="button" aria-label="Shtrix-kodni skanerlash" disabled={barcodeLookingUp}
+                onClick={() => setCameraOpen(true)} className="h-10 px-2 rounded-xl bg-primary text-on-primary">
+                <span className="material-symbols-outlined">qr_code_scanner</span>
+              </button>
+              {cameraOpen && <BarcodeCamera onClose={() => setCameraOpen(false)} onCode={code => {
+                onBarcodeChange(code);
+                onLookupBarcode?.(code);
+              }} />}
               {onLookupBarcode && (
                 <button
                   type="button"

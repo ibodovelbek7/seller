@@ -1,3 +1,4 @@
+import { SellerPlatforms } from '../components/SellerPlatforms';
 import React, { useEffect, useState } from 'react';
 import { AppShell } from '../components/AppShell';
 import { SafeImage } from '../components/SafeImage';
@@ -677,6 +678,8 @@ export const DashboardScreen: React.FC = () => {
                 </button>
               </div>
             </div>
+
+            <SellerPlatforms />
 
             {/* Windows Desktop App Download Bar */}
             <section

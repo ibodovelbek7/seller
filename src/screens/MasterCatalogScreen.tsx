@@ -1,3 +1,4 @@
+import { BarcodeCamera } from '../components/BarcodeCamera';
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { EmptyStateCard, ErrorRetryBanner } from '../components/ApiStateNotice';
 import { AppShell } from '../components/AppShell';
@@ -52,6 +53,7 @@ export const MasterCatalogScreen: React.FC = () => {
   const [total, setTotal] = useState(0);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
+  const [cameraOpen, setCameraOpen] = useState(false);
   const [barcodeSearching, setBarcodeSearching] = useState(false);
 
   const [menuCategories, setMenuCategories] = useState<MenuCategoryDto[]>([]);
@@ -154,12 +156,8 @@ export const MasterCatalogScreen: React.FC = () => {
     setQuery(searchInput);
   };
 
-  const handleBarcodeLookup = async () => {
-    const code = searchInput.trim();
-    if (!code) {
-      showToast('Qidirish maydoniga shtrix-kod kiriting', 'qr_code_scanner');
-      return;
-    }
+  const handleBarcodeLookup = async (code: string) => {
+    setSearchInput(code);
     setBarcodeSearching(true);
     try {
       const dto = await productsApi.getMasterProductByBarcode(code);
@@ -490,12 +488,13 @@ export const MasterCatalogScreen: React.FC = () => {
               <button
                 type="button"
                 disabled={barcodeSearching}
-                onClick={() => void handleBarcodeLookup()}
+                onClick={() => setCameraOpen(true)}
                 className="h-11 px-3.5 rounded-xl bg-secondary-container/70 text-on-secondary-container text-xs font-bold hover:bg-secondary-container transition-colors cursor-pointer inline-flex items-center gap-1.5 disabled:opacity-50"
               >
                 <span className="material-symbols-outlined text-[18px]">qr_code_scanner</span>
                 <span>{barcodeSearching ? 'Izlanmoqda...' : 'Shtrix-kod'}</span>
               </button>
+              {cameraOpen && <BarcodeCamera onClose={() => setCameraOpen(false)} onCode={handleBarcodeLookup} />}
               {query && (
                 <button
                   type="button"

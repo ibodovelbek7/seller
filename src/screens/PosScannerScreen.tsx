@@ -1,4 +1,5 @@
-import React, { useMemo, useState } from 'react';
+import { BarcodeCamera } from '../components/BarcodeCamera';
+import React, { useState } from 'react';
 import { AppShell } from '../components/AppShell';
 import { PosStepBar } from '../components/PosStepBar';
 import { SafeImage } from '../components/SafeImage';
@@ -21,8 +22,6 @@ interface ScannedPreview {
 export const PosScannerScreen: React.FC = () => {
   const {
     stores,
-    products,
-    posCatalog,
     posCurrentShift,
     selectedStoreId,
     posCart,
@@ -33,58 +32,26 @@ export const PosScannerScreen: React.FC = () => {
     showToast,
   } = useApp();
 
-  const store = stores.find((s) => s.id === selectedStoreId) || stores[0];
+  const store = stores.find((s) => s.id === selectedStoreId);
   const isShiftOpen = Boolean(posCurrentShift?.is_open);
 
-  const quickBarcodes = useMemo<ScannedPreview[]>(() => {
-    if (posCatalog.length > 0) {
-      return posCatalog
-        .filter((p) => p.is_active && (p.stock_qty === null || p.stock_qty > 0))
-        .slice(0, 4)
-        .map((p) => ({
-          id: String(p.id),
-          name: p.name,
-          price: Number(p.price),
-          barcode: p.barcode || p.sku || String(p.id),
-          sku: p.sku || undefined,
-          stockQty: p.stock_qty,
-          unit: p.unit || 'dona',
-          imageUrl: resolveMediaUrl(p.image_url),
-        }));
-    }
-    return products
-      .filter((p) => p.storeId === store.id && p.isActive && p.stock > 0)
-      .slice(0, 4)
-      .map((p) => ({
-        id: p.id,
-        name: p.name.uz,
-        price: Math.round(p.price * (1 - p.discountPercent / 100)),
-        barcode: p.barcode || p.sku,
-        sku: p.sku,
-        stockQty: p.stock,
-        unit: p.unit,
-        imageUrl: p.images[0] || null,
-      }));
-  }, [posCatalog, products, store.id]);
-
-  const [torchOn, setTorchOn] = useState(false);
+  const [cameraOpen, setCameraOpen] = useState(false);
   const [soundOn, setSoundOn] = useState(true);
   const [continuousMode, setContinuousMode] = useState(true);
   const [barcodeInput, setBarcodeInput] = useState('');
   const [lookingUp, setLookingUp] = useState(false);
   const [lookupNotice, setLookupNotice] = useState<string | null>(null);
-  const [lastScanned, setLastScanned] = useState<ScannedPreview | null>(
-    () => quickBarcodes[0] || null
-  );
+  const [lastScanned, setLastScanned] = useState<ScannedPreview | null>(null);
 
   const cartItemCount = posCart.reduce((acc, item) => acc + item.qty, 0);
   const cartSubtotal = posCart.reduce((acc, item) => acc + item.qty * item.unitPrice, 0);
   const cartTotal = Math.max(0, cartSubtotal - Math.min(cartSubtotal, posDiscount));
 
-  const performBarcodeLookup = async (codeRaw: string, fallbackProd?: ScannedPreview) => {
+  const performBarcodeLookup = async (codeRaw: string) => {
     const code = codeRaw.trim();
-    if (!code && !fallbackProd) return;
-    if (!isShiftOpen) {
+    if (!code || lookingUp) return;
+    setLastScanned(null);
+    if (!store || !isShiftOpen) {
       showToast('Avval kassa smenasini oching', 'lock');
       return;
     }
@@ -94,6 +61,10 @@ export const PosScannerScreen: React.FC = () => {
     try {
       const res = await posApi.lookupBarcode(store.id, code);
       const item = res.item;
+      if (!item || item.barcode?.trim() !== code) {
+        setLookupNotice('Shtrix-kod bo‘yicha mahsulot topilmadi.');
+        return;
+      }
       const scanned: ScannedPreview = {
         id: String(item.id),
         name: item.name,
@@ -104,7 +75,6 @@ export const PosScannerScreen: React.FC = () => {
         unit: item.unit || 'dona',
         imageUrl: resolveMediaUrl(item.image_url),
       };
-      setLastScanned(scanned);
       const added = addPosCartItem(scanned.id, 1, {
         name: scanned.name,
         price: scanned.price,
@@ -112,6 +82,7 @@ export const PosScannerScreen: React.FC = () => {
         stock: scanned.stockQty ?? undefined,
       });
       if (added) {
+        setLastScanned(scanned);
         setBarcodeInput('');
         showToast(
           `${scanned.name} (+1) skanerlandi${soundOn ? ' • Bip' : ''}`,
@@ -125,29 +96,7 @@ export const PosScannerScreen: React.FC = () => {
           'Bir nechta mahsulotda bir xil shtrix-kod topildi. Tezkor qidiruvdan keraklisini tanlang.'
         );
       } else if (err instanceof ApiClientError && err.status === 404) {
-        if (fallbackProd) {
-          setLastScanned(fallbackProd);
-          const added = addPosCartItem(fallbackProd.id, 1, {
-            name: fallbackProd.name,
-            price: fallbackProd.price,
-            sku: fallbackProd.sku,
-            stock: fallbackProd.stockQty ?? undefined,
-          });
-          if (added) {
-            showToast(`${fallbackProd.name} (+1) qo‘shildi`, 'barcode_scanner');
-            if (!continuousMode) navigate('pos-cart');
-          }
-        } else {
-          setLookupNotice(`“${code}” shtrix-kodi bo‘yicha mahsulot topilmadi.`);
-        }
-      } else if (fallbackProd) {
-        setLastScanned(fallbackProd);
-        addPosCartItem(fallbackProd.id, 1, {
-          name: fallbackProd.name,
-          price: fallbackProd.price,
-          sku: fallbackProd.sku,
-          stock: fallbackProd.stockQty ?? undefined,
-        });
+        setLookupNotice(`“${code}” shtrix-kodi bo‘yicha mahsulot topilmadi.`);
       } else {
         setLookupNotice(getReadableErrorMessage(err, 'Shtrix-kod tekshiruvida xatolik'));
       }
@@ -164,6 +113,7 @@ export const PosScannerScreen: React.FC = () => {
   const handleUndoLast = () => {
     if (!lastScanned) return;
     updatePosCartQty(lastScanned.id, -1);
+    setLastScanned(null);
     showToast(`${lastScanned.name} (-1) bekor qilindi`, 'undo');
   };
 
@@ -173,20 +123,6 @@ export const PosScannerScreen: React.FC = () => {
       title="Shtrix-kod skaneri"
       rightAction={
         <div className="flex items-center gap-1.5">
-          <button
-            type="button"
-            aria-label="Fonar"
-            onClick={() => setTorchOn((v) => !v)}
-            className={`w-10 h-10 rounded-full flex items-center justify-center transition-colors cursor-pointer ${
-              torchOn
-                ? 'bg-amber-400 text-slate-950'
-                : 'bg-surface-container-low dark:bg-slate-800 text-on-surface-variant'
-            }`}
-          >
-            <span className="material-symbols-outlined text-[20px]">
-              {torchOn ? 'flashlight_on' : 'flashlight_off'}
-            </span>
-          </button>
           <button
             type="button"
             aria-label="Ovozli signal"
@@ -217,11 +153,11 @@ export const PosScannerScreen: React.FC = () => {
           </span>
           <input
             type="text"
-            autoFocus
+            disabled={lookingUp}
             value={barcodeInput}
             onChange={(e) => setBarcodeInput(e.target.value)}
             placeholder="Shtrix-kodni skanerlang yoki raqamni kiriting (masalan: 478001234001)..."
-            className="flex-1 h-10 px-2.5 bg-transparent text-sm font-mono focus:outline-none"
+            className="min-w-0 flex-1 h-10 px-2.5 bg-transparent text-sm font-mono focus:outline-none"
           />
           <button
             type="submit"
@@ -279,43 +215,15 @@ export const PosScannerScreen: React.FC = () => {
           </button>
         </div>
 
-        {/* Camera Viewfinder Frame */}
-        <div
-          className={`relative rounded-3xl overflow-hidden border transition-colors ${
-            torchOn ? 'bg-slate-800 border-amber-400/50' : 'bg-slate-950 border-slate-800'
-          } p-6 sm:p-8 flex flex-col items-center justify-center min-h-[240px]`}
-        >
-          <div className="relative w-64 max-w-full h-36 rounded-2xl border border-white/15 bg-black/30 flex items-center justify-center">
-            <span className="absolute -top-0.5 -left-0.5 w-6 h-6 border-t-3 border-l-3 border-emerald-400 rounded-tl-xl" />
-            <span className="absolute -top-0.5 -right-0.5 w-6 h-6 border-t-3 border-r-3 border-emerald-400 rounded-tr-xl" />
-            <span className="absolute -bottom-0.5 -left-0.5 w-6 h-6 border-b-3 border-l-3 border-emerald-400 rounded-bl-xl" />
-            <span className="absolute -bottom-0.5 -right-0.5 w-6 h-6 border-b-3 border-r-3 border-emerald-400 rounded-br-xl" />
-            <div className="w-[88%] h-0.5 bg-gradient-to-r from-transparent via-emerald-400 to-transparent shadow-[0_0_12px_#34d399]" />
-            <div className="absolute bottom-2.5 inset-x-0 text-center text-[11px] font-medium text-emerald-200/90 tabular-nums">
-              {lastScanned ? `EAN: ${lastScanned.barcode}` : 'Shtrix-kodni ramkaga tuting'}
-            </div>
-          </div>
-
-          <p className="text-xs text-slate-300 mt-4 text-center">
-            Tez sinov uchun mavjud tovarlardan birini bosing yoki yuqoriga kod kiriting
-          </p>
-
-          <div className="flex flex-wrap justify-center gap-2 mt-3">
-            {quickBarcodes.map((prod) => (
-              <button
-                key={prod.id}
-                type="button"
-                onClick={() => void performBarcodeLookup(prod.barcode, prod)}
-                className="px-3 py-1.5 rounded-xl bg-white/10 hover:bg-emerald-500/25 border border-white/15 text-white text-[11px] font-semibold flex items-center gap-1.5 transition-colors cursor-pointer"
-              >
-                <span className="material-symbols-outlined text-[15px] text-emerald-300">
-                  qr_code_scanner
-                </span>
-                <span className="truncate max-w-[130px]">{prod.name}</span>
-              </button>
-            ))}
-          </div>
-        </div>
+        <button type="button" disabled={lookingUp} onClick={() => setCameraOpen(true)}
+          className="w-full rounded-2xl bg-primary text-on-primary py-4 font-bold flex items-center justify-center gap-2 disabled:opacity-50">
+          <span className="material-symbols-outlined">qr_code_scanner</span>
+          Kamera bilan skanerlash
+        </button>
+        {cameraOpen && <BarcodeCamera onClose={() => setCameraOpen(false)} onCode={code => {
+          setBarcodeInput(code);
+          void performBarcodeLookup(code);
+        }} />}
 
         {/* Last Detected Product Card */}
         {lastScanned && (
@@ -358,7 +266,7 @@ export const PosScannerScreen: React.FC = () => {
             <div className="flex items-center gap-2 pt-1">
               <button
                 type="button"
-                onClick={() => void performBarcodeLookup(lastScanned.barcode, lastScanned)}
+                onClick={() => void performBarcodeLookup(lastScanned.barcode)}
                 className="flex-1 h-10 rounded-xl bg-primary text-on-primary text-xs font-bold flex items-center justify-center gap-1.5 cursor-pointer"
               >
                 <span className="material-symbols-outlined text-[17px]">add</span>
