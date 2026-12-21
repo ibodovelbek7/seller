@@ -2445,7 +2445,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     workingHours
   ) => {
     const normalizedSchedule = is247
-      ? workingHours.map((d) => ({ ...d, isOpen: true, openTime: '00:00', closeTime: '23:59' }))
+      ? workingHours.map((d) => ({ ...d, isOpen: true, openTime: '00:00', closeTime: '00:00' }))
       : workingHours;
     try {
       const savedRows = await storesApi.updateWorkingHours(
