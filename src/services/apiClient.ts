@@ -608,6 +608,8 @@ export async function connectSellerNotificationsSse(
 }
 
 const ERROR_CODE_LABELS: Record<string, string> = {
+  store_product_already_added: 'Bu mahsulot avval do‘konga qo‘shilgan.',
+  store_product_creation_in_progress: 'Bu mahsulot hozir qo‘shilmoqda. Birozdan so‘ng tekshiring.',
   invalid_credentials: 'Telefon raqami yoki parol noto‘g‘ri',
   INVALID_CREDENTIALS: 'Telefon raqami yoki parol noto‘g‘ri',
   user_not_found: 'Bu telefon raqami bilan hisob topilmadi',

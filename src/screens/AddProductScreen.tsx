@@ -5,7 +5,7 @@ import { AutoWarehouseItemSection } from '../components/products/AutoWarehouseIt
 import { ProductCatalogSection } from '../components/products/ProductCatalogSection';
 import { useApp } from '../context/AppContext';
 import { formatSum } from '../data/seedData';
-import { getReadableErrorMessage, resolveMediaUrl } from '../services/apiClient';
+import { ApiClientError, getReadableErrorMessage, resolveMediaUrl } from '../services/apiClient';
 import {
   AttributeDefinitionDto,
   AvailabilityModeDto,
@@ -72,6 +72,7 @@ export const AddProductScreen: React.FC = () => {
   const [menuCategoryId, setMenuCategoryId] = useState<number | null>(null);
   const [masterProductId, setMasterProductId] = useState<number | null>(null);
   const [matchedMaster, setMatchedMaster] = useState<MasterProductDto | null>(null);
+  const [duplicateBarcode, setDuplicateBarcode] = useState(false);
   const [barcodeLookingUp, setBarcodeLookingUp] = useState(false);
 
   const [priceInput, setPriceInput] = useState<string>('');
@@ -198,10 +199,14 @@ export const AddProductScreen: React.FC = () => {
   };
 
   const handleLookupBarcode = async (code: string) => {
+    if (!currentStore || barcodeLookingUp) return;
     setBarcodeLookingUp(true);
+    setDuplicateBarcode(false);
+    setMatchedMaster(null);
+    setMasterProductId(null);
     setFormError(null);
     try {
-      const master = await productsApi.getMasterProductByBarcode(code);
+      const master = await productsApi.getMasterProductByBarcode(code, currentStore.id);
       setMatchedMaster(master);
       setMasterProductId(master.id);
       if (!names.uz && !names.ru) {
@@ -226,7 +231,12 @@ export const AddProductScreen: React.FC = () => {
       showToast(`Master katalogdan topildi: ${extractLocalizedText(master.name)}`, 'verified');
     } catch (err) {
       setMatchedMaster(null);
-      showToast(getReadableErrorMessage(err, 'Master katalogda bunday shtrix-kod topilmadi'), 'info');
+      const message = getReadableErrorMessage(err, 'Master katalogda bunday shtrix-kod topilmadi');
+      if (err instanceof ApiClientError && err.code === 'store_product_already_added') {
+        setDuplicateBarcode(true);
+        setFormError(message);
+      }
+      showToast(message, 'info');
     } finally {
       setBarcodeLookingUp(false);
     }
@@ -287,6 +297,7 @@ export const AddProductScreen: React.FC = () => {
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (barcodeLookingUp || duplicateBarcode || submitting) return;
     if (!currentStore) {
       setFormError('Do‘kon tanlanmagan');
       return;
@@ -412,7 +423,7 @@ export const AddProductScreen: React.FC = () => {
             </div>
             <button
               type="button"
-              disabled={submitting}
+              disabled={submitting || barcodeLookingUp || duplicateBarcode}
               onClick={() => void handleQuickAddFromMaster()}
               className="h-10 px-4 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold shrink-0 cursor-pointer disabled:opacity-60"
             >
@@ -683,6 +694,8 @@ export const AddProductScreen: React.FC = () => {
           barcode={barcode}
           onBarcodeChange={value => {
             setBarcode(value);
+            if (duplicateBarcode) setFormError(null);
+            setDuplicateBarcode(false);
             setMatchedMaster(null);
             setMasterProductId(null);
           }}
@@ -731,7 +744,7 @@ export const AddProductScreen: React.FC = () => {
           <div className="max-w-3xl mx-auto">
             <button
               type="submit"
-              disabled={submitting}
+              disabled={submitting || barcodeLookingUp || duplicateBarcode}
               className="w-full h-12 bg-primary hover:bg-primary-container disabled:opacity-60 text-on-primary text-sm sm:text-base font-bold rounded-xl flex items-center justify-center gap-2 shadow-md active:scale-[0.98] transition-all cursor-pointer"
             >
               <span className="material-symbols-outlined text-[20px]">check_circle</span>

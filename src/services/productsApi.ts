@@ -562,9 +562,10 @@ export const productsApi = {
     return apiDirect('/api/v1/commerce/master-products', { query: params });
   },
 
-  getMasterProductByBarcode(barcode: string): Promise<MasterProductDto> {
+  getMasterProductByBarcode(barcode: string, storeId: string): Promise<MasterProductDto> {
     return apiDirect<MasterProductDto>(
-      `/api/v1/commerce/master-products/barcode/${encodeURIComponent(barcode.trim())}`
+      `/api/v1/commerce/master-products/barcode/${encodeURIComponent(barcode.trim())}`,
+      { query: { store_id: storeId } }
     );
   },
 

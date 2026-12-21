@@ -54,6 +54,7 @@ export const MasterCatalogScreen: React.FC = () => {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [cameraOpen, setCameraOpen] = useState(false);
+  const [barcodeNotice, setBarcodeNotice] = useState('');
   const [barcodeSearching, setBarcodeSearching] = useState(false);
 
   const [menuCategories, setMenuCategories] = useState<MenuCategoryDto[]>([]);
@@ -157,10 +158,12 @@ export const MasterCatalogScreen: React.FC = () => {
   };
 
   const handleBarcodeLookup = async (code: string) => {
+    if (!store || barcodeSearching) return;
+    setBarcodeNotice('');
     setSearchInput(code);
     setBarcodeSearching(true);
     try {
-      const dto = await productsApi.getMasterProductByBarcode(code);
+      const dto = await productsApi.getMasterProductByBarcode(code, store.id);
       const normalized = normalizeMasterProducts([dto]);
       if (normalized.items.length > 0) {
         openImportModal(normalized.items[0]);
@@ -168,10 +171,9 @@ export const MasterCatalogScreen: React.FC = () => {
         showToast('Shtrix-kod bo‘yicha master mahsulot topilmadi', 'search_off');
       }
     } catch (err) {
-      showToast(
-        getReadableErrorMessage(err, 'Shtrix-kod bo‘yicha master mahsulot topilmadi'),
-        'error'
-      );
+      const message = getReadableErrorMessage(err, 'Shtrix-kod bo‘yicha master mahsulot topilmadi');
+      setBarcodeNotice(message);
+      showToast(message, 'info');
     } finally {
       setBarcodeSearching(false);
     }
@@ -473,7 +475,7 @@ export const MasterCatalogScreen: React.FC = () => {
               <input
                 type="text"
                 value={searchInput}
-                onChange={(e) => setSearchInput(e.target.value)}
+                onChange={(e) => { setSearchInput(e.target.value); setBarcodeNotice(''); }}
                 placeholder="Mahsulot nomi, shtrix-kod yoki brend bo‘yicha qidirish..."
                 className="w-full h-11 pl-10 pr-4 rounded-xl bg-surface-container-low dark:bg-slate-800 border border-surface-container dark:border-slate-700 text-sm text-on-surface dark:text-white focus:outline-none focus:border-primary"
               />
@@ -510,6 +512,7 @@ export const MasterCatalogScreen: React.FC = () => {
               )}
             </div>
           </form>
+          {barcodeNotice && <p role="alert" className="text-sm font-semibold text-primary">{barcodeNotice}</p>}
 
           <div className="flex items-center justify-between gap-2 flex-wrap pt-1 border-t border-surface-container/60 dark:border-slate-800">
             <div className="flex items-center gap-1.5">
