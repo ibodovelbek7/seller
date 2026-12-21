@@ -1,3 +1,4 @@
+import { CreateStoreButton } from '../components/CreateStoreButton';
 import { SellerPlatforms } from '../components/SellerPlatforms';
 import React, { useEffect, useState } from 'react';
 import { AppShell } from '../components/AppShell';
@@ -362,6 +363,7 @@ export const DashboardScreen: React.FC = () => {
           </div>
         ) : (
           <>
+            {stores.length === 0 && <CreateStoreButton />}
             {/* Top Desktop Grid: Hero Revenue Card + 2x2 Operational KPIs */}
             <div className="grid grid-cols-1 lg:grid-cols-12 gap-4 items-stretch">
               {/* Primary Revenue Card */}

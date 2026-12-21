@@ -1,3 +1,4 @@
+import { CreateStoreButton } from '../components/CreateStoreButton';
 import React, { useMemo, useState } from 'react';
 import { AppShell } from '../components/AppShell';
 import { SafeImage } from '../components/SafeImage';
@@ -58,6 +59,8 @@ export const StoresScreen: React.FC = () => {
             <span className="text-[11px] font-semibold">Jami: {stores.length} ta do‘kon</span>
           </div>
         </div>
+
+        <CreateStoreButton />
 
         {/* Search and Quick Filter Bar */}
         <div className="flex items-center gap-2">
@@ -245,7 +248,7 @@ export const StoresScreen: React.FC = () => {
               Hech qanday do‘kon topilmadi
             </h4>
             <p className="text-xs text-on-surface-variant dark:text-slate-400 max-w-xs mt-1">
-              Qidiruv so‘rovingizni tekshirib ko‘ring yoki saralash filtrlarini bekor qiling.
+              {stores.length ? 'Qidiruv yoki filtrlarni o‘zgartiring.' : 'Do‘konlaringiz shu yerda ko‘rinadi.'}
             </p>
           </div>
         )}
@@ -257,10 +260,10 @@ export const StoresScreen: React.FC = () => {
           </span>
           <div className="flex flex-col min-w-0">
             <span className="text-sm font-semibold text-on-surface dark:text-white">
-              Markazlashgan boshqaruv
+              Do‘konni tasdiqlash
             </span>
             <p className="text-xs text-on-surface-variant dark:text-slate-400 mt-0.5">
-              Yangi filial yoki savdo nuqtasi qo‘shish markaziy OlibKel operatorlari tomonidan tekshiruvdan so‘ng amalga oshiriladi.
+              Yangi do‘kon ma’lumotlarini OlibKel operatorlari tekshiradi. Tasdiqlangach, mahsulot qo‘shishingiz mumkin.
             </p>
           </div>
         </div>

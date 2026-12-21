@@ -1,6 +1,17 @@
 import { apiDirect, apiEnvelope } from './apiClient';
 
+export type StoreKind = 'restaurant' | 'grocery' | 'pharmacy' | 'shop';
+
+export interface StoreRegion {
+  id: number;
+  name: string;
+  type: string;
+  parent_id: number | null;
+}
+
 export interface VenueTypeDto {
+  store_type?: StoreKind;
+  store_types?: StoreKind[];
   id: number;
   name: string;
   slug: string;
@@ -152,6 +163,17 @@ export interface StoreQrDto {
 }
 
 export const storesApi = {
+  getServiceRegions() {
+    return apiDirect<StoreRegion[]>('/api/v1/customer/regions', { skipAuth: true });
+  },
+
+  createStore(kind: StoreKind, body: FormData) {
+    return apiDirect<{ id: number; name: string; is_verified: boolean }>(
+      `/api/v1/commerce/stores/${kind}`,
+      { method: 'POST', body, timeoutMs: 60000 }
+    );
+  },
+
   getStoresList(params?: {
     search?: string;
     sort_by?: 'all' | 'revenue_desc' | 'rating_desc' | 'orders_desc';

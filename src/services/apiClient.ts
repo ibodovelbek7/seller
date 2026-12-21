@@ -608,6 +608,9 @@ export async function connectSellerNotificationsSse(
 }
 
 const ERROR_CODE_LABELS: Record<string, string> = {
+  region_is_required_and_could_not_be_determined_from_location: 'Joylashuvdan xizmat hududi aniqlanmadi. Hududni ro‘yxatdan tanlang.',
+  venue_type_is_required: 'Kamida bitta faoliyat turini tanlang.',
+  invalid_venue_type_for_store_type: 'Faoliyat turi mos kelmadi. Yo‘nalishni qayta tanlang.',
   store_product_already_added: 'Bu mahsulot avval do‘konga qo‘shilgan.',
   store_product_creation_in_progress: 'Bu mahsulot hozir qo‘shilmoqda. Birozdan so‘ng tekshiring.',
   invalid_credentials: 'Telefon raqami yoki parol noto‘g‘ri',

@@ -519,7 +519,7 @@ export const LoginScreen: React.FC = () => {
                   Yangi do‘kon ochish
                 </p>
                 <p className="text-xs text-on-surface-variant dark:text-slate-400 leading-relaxed">
-                  Yangi do‘kon qo‘shish yoki ro‘yxatdan o‘tish faqat OlibKel ma’muriyati orqali amalga oshiriladi.
+                  Sotuvchi hisobiga kiring va “Do‘konlar” bo‘limidan “Yangi do‘kon”ni tanlang. Ro‘yxatdan o‘tish uchun OlibKel ma’muriyatiga murojaat qiling.
                 </p>
               </div>
             </div>
