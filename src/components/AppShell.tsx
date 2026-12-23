@@ -203,6 +203,7 @@ export const AppShell: React.FC<AppShellProps> = ({
               { target: 'pos-scanner' as ScreenId, label: 'Shtrix-kod Skaner', icon: 'barcode_scanner' },
               { target: 'pos-history' as ScreenId, label: 'Kassa Tarixi & Cheklar', icon: 'receipt_long' },
               { target: 'pos-shift' as ScreenId, label: 'Kassa Smena & Z-Hisobot', icon: 'assignment_turned_in' },
+              { target: 'pos-payment-qr' as ScreenId, label: 'To‘lov QR kodlari', icon: 'qr_code' },
               { target: 'pos-analytics' as ScreenId, label: 'Kassa Analitikasi', icon: 'analytics' },
               { target: 'nasiya' as ScreenId, label: 'Nasiya va Qarzlar', icon: 'credit_card' },
               { target: 'debt-calendar' as ScreenId, label: 'Nasiya To‘lov Taqvimi', icon: 'calendar_month' },

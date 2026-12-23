@@ -187,6 +187,19 @@ export interface PosPrintJobDto {
   expires_at: string;
 }
 
+export type PaymentQrProvider = 'click' | 'payme' | 'uzum' | 'other';
+
+export interface PaymentQrDto {
+  provider: PaymentQrProvider;
+  image_url: string;
+  updated_at: string;
+}
+
+export interface PaymentQrListDto {
+  items: PaymentQrDto[];
+  can_edit: boolean;
+}
+
 export interface PosCatalogCache {
   syncedAt: string | null;
   checksum: string | null;
@@ -431,6 +444,31 @@ export const posApi = {
     return apiEnvelope<PosPrintJobDto>(
       `/api/v1/stores/${storeId}/pos/print-jobs/${encodeURIComponent(jobId)}`
     );
+  },
+
+  /** The seller's own payment QR images shown to customers at the till. */
+  getPaymentQrs(storeId: number | string): Promise<PaymentQrListDto> {
+    return apiEnvelope<PaymentQrListDto>(`/api/v1/stores/${storeId}/pos/payment-qrs`);
+  },
+
+  uploadPaymentQr(
+    storeId: number | string,
+    provider: PaymentQrProvider,
+    file: File
+  ): Promise<PaymentQrDto> {
+    const body = new FormData();
+    body.append('file', file);
+    return apiEnvelope<PaymentQrDto>(`/api/v1/stores/${storeId}/pos/payment-qrs/${provider}`, {
+      method: 'PUT',
+      body,
+      timeoutMs: 45000,
+    });
+  },
+
+  deletePaymentQr(storeId: number | string, provider: PaymentQrProvider): Promise<{ provider: string }> {
+    return apiEnvelope<{ provider: string }>(`/api/v1/stores/${storeId}/pos/payment-qrs/${provider}`, {
+      method: 'DELETE',
+    });
   },
 
   refundSale(

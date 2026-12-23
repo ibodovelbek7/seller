@@ -61,7 +61,7 @@ export const PosCheckoutScreen: React.FC = () => {
     {
       id: 'online',
       title: 'Onlayn to‘lov (Click / Payme QR)',
-      subtitle: 'Universal QR kod orqali tezkor o‘tkazma',
+      subtitle: 'Do‘koningiz QR kodi mijozga ko‘rsatiladi',
       icon: 'qr_code_2',
       toneClass: 'bg-purple-50 dark:bg-purple-950/50 text-purple-700 dark:text-purple-400',
     },

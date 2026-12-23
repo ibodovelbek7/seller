@@ -40,6 +40,7 @@ import { OwnerPersonalInfoScreen } from './screens/OwnerPersonalInfoScreen';
 import { PayrollDashboardScreen } from './screens/PayrollDashboardScreen';
 import { PosAnalyticsScreen } from './screens/PosAnalyticsScreen';
 import { PosCardPaymentScreen } from './screens/PosCardPaymentScreen';
+import { PosPaymentQrScreen } from './screens/PosPaymentQrScreen';
 import { PosCartScreen } from './screens/PosCartScreen';
 import { PosCashPaymentScreen } from './screens/PosCashPaymentScreen';
 import { PosCheckoutScreen } from './screens/PosCheckoutScreen';
@@ -308,6 +309,8 @@ const AppRouter: React.FC = () => {
         return <PosCashPaymentScreen />;
       case 'pos-card-payment':
         return <PosCardPaymentScreen />;
+      case 'pos-payment-qr':
+        return <PosPaymentQrScreen />;
       case 'pos-receipt':
         return <PosReceiptScreen />;
       case 'pos-nasiya-setup':

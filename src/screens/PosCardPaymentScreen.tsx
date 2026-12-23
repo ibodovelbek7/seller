@@ -1,5 +1,6 @@
-import React, { useEffect, useState } from 'react';
+import React, { useState } from 'react';
 import { AppShell } from '../components/AppShell';
+import { PosPaymentQrPanel } from '../components/PosPaymentQrPanel';
 import { PosStepBar } from '../components/PosStepBar';
 import { useApp } from '../context/AppContext';
 import { formatSum } from '../data/seedData';
@@ -21,33 +22,21 @@ export const PosCardPaymentScreen: React.FC = () => {
     'Humo •• 4120'
   );
   const [rrn] = useState(() => `RRN-${Math.floor(10000000 + Math.random() * 89999999)}`);
-  const [secondsLeft, setSecondsLeft] = useState(180);
+  const [qrReady, setQrReady] = useState(false);
   const [submitting, setSubmitting] = useState(false);
-
-  useEffect(() => {
-    if (tab !== 'qr') return;
-    const timer = window.setInterval(() => {
-      setSecondsLeft((prev) => (prev > 0 ? prev - 1 : 180));
-    }, 1000);
-    return () => window.clearInterval(timer);
-  }, [tab]);
 
   const subtotal = posCart.reduce((acc, item) => acc + item.qty * item.unitPrice, 0);
   const effectiveDiscount = Math.min(subtotal, Math.max(0, posDiscount));
   const finalTotal = Math.max(0, subtotal - effectiveDiscount);
-
-  const minutes = String(Math.floor(secondsLeft / 60)).padStart(2, '0');
-  const secs = String(secondsLeft % 60).padStart(2, '0');
 
   const handleConfirm = async () => {
     updatePosCheckoutDraft({
       paymentChannel: tab === 'pos' ? 'card' : 'online',
     });
     setSubmitting(true);
-    const receipt = await completePosCheckoutSale({
-      terminalCardMask: tab === 'pos' ? cardType : 'Click / Payme QR',
-      terminalRrn: rrn,
-    });
+    const receipt = await completePosCheckoutSale(
+      tab === 'pos' ? { terminalCardMask: cardType, terminalRrn: rrn } : undefined
+    );
     setSubmitting(false);
     if (receipt) {
       navigate('pos-receipt', { posTransactionId: receipt.id });
@@ -92,13 +81,13 @@ export const PosCardPaymentScreen: React.FC = () => {
         {/* Amount Hero */}
         <div className="bg-surface-container-lowest dark:bg-slate-900 rounded-2xl p-4 border border-surface-container/70 dark:border-slate-800 flex items-center justify-between">
           <div>
-            <div className="text-xs text-outline">Yechiladigan summa</div>
+            <div className="text-xs text-outline">{tab === 'pos' ? 'Yechiladigan summa' : 'To‘lanadigan summa'}</div>
             <div className="text-2xl font-extrabold text-primary dark:text-emerald-400 tabular-nums">
               {formatSum(finalTotal)} so‘m
             </div>
           </div>
           <span className="px-2.5 py-1 rounded-full bg-secondary-container text-on-secondary-container text-[11px] font-bold">
-            {tab === 'pos' ? 'Pax A930 Terminal' : 'Universal QR'}
+            {tab === 'pos' ? 'Pax A930 Terminal' : 'Do‘kon QR kodi'}
           </span>
         </div>
 
@@ -152,44 +141,20 @@ export const PosCardPaymentScreen: React.FC = () => {
             </div>
           </div>
         ) : (
-          <div className="bg-surface-container-lowest dark:bg-slate-900 rounded-2xl p-5 border border-surface-container/70 dark:border-slate-800 flex flex-col items-center text-center space-y-3">
-            <div className="w-44 h-44 rounded-2xl bg-white p-3 border border-surface-container shadow-xs flex items-center justify-center">
-              <svg viewBox="0 0 120 120" className="w-full h-full text-slate-900" fill="currentColor">
-                <rect x="8" y="8" width="34" height="34" rx="4" fill="none" stroke="currentColor" strokeWidth="6" />
-                <rect x="17" y="17" width="16" height="16" rx="2" />
-                <rect x="78" y="8" width="34" height="34" rx="4" fill="none" stroke="currentColor" strokeWidth="6" />
-                <rect x="87" y="17" width="16" height="16" rx="2" />
-                <rect x="8" y="78" width="34" height="34" rx="4" fill="none" stroke="currentColor" strokeWidth="6" />
-                <rect x="17" y="87" width="16" height="16" rx="2" />
-                <rect x="52" y="14" width="10" height="10" />
-                <rect x="52" y="34" width="16" height="10" />
-                <rect x="16" y="54" width="16" height="10" />
-                <rect x="44" y="52" width="18" height="18" rx="3" />
-                <rect x="72" y="54" width="14" height="10" />
-                <rect x="94" y="52" width="14" height="18" />
-                <rect x="54" y="80" width="12" height="12" />
-                <rect x="74" y="78" width="18" height="12" />
-                <rect x="72" y="98" width="36" height="12" />
-              </svg>
-            </div>
-            <div className="text-sm font-bold text-on-surface dark:text-white">
-              Click, Payme yoki Uzum Bank orqali skanerlang
-            </div>
-            <div className="px-3 py-1 rounded-full bg-amber-50 dark:bg-amber-950/50 text-amber-800 dark:text-amber-300 text-xs font-bold tabular-nums">
-              QR amal qilish muddati: {minutes}:{secs}
-            </div>
-          </div>
+          <PosPaymentQrPanel onReadyChange={setQrReady} />
         )}
 
-        <button
-          type="button"
-          onClick={() =>
-            showToast('To‘lov amalga oshmadi, terminalni qayta urinib ko‘ring', 'error')
-          }
-          className="h-10 rounded-xl bg-surface-container-lowest dark:bg-slate-900 border border-surface-container dark:border-slate-800 text-xs font-semibold text-error hover:bg-error-container/30 cursor-pointer"
-        >
-          To‘lov amalga oshmadi (Qayta urinish)
-        </button>
+        {tab === 'pos' && (
+          <button
+            type="button"
+            onClick={() =>
+              showToast('To‘lov amalga oshmadi, terminalni qayta urinib ko‘ring', 'error')
+            }
+            className="h-10 rounded-xl bg-surface-container-lowest dark:bg-slate-900 border border-surface-container dark:border-slate-800 text-xs font-semibold text-error hover:bg-error-container/30 cursor-pointer"
+          >
+            To‘lov amalga oshmadi (Qayta urinish)
+          </button>
+        )}
       </div>
 
       {/* Bottom Sticky Confirm */}
@@ -197,12 +162,18 @@ export const PosCardPaymentScreen: React.FC = () => {
         <div className="max-w-xl mx-auto">
           <button
             type="button"
-            disabled={posCart.length === 0 || submitting}
+            disabled={posCart.length === 0 || submitting || (tab === 'qr' && !qrReady)}
             onClick={() => void handleConfirm()}
             className="w-full h-12 rounded-xl bg-primary hover:bg-primary-container disabled:opacity-40 text-on-primary text-sm font-bold flex items-center justify-center gap-2 shadow-sm cursor-pointer"
           >
             <span className="material-symbols-outlined text-[20px]">check_circle</span>
-            <span>{submitting ? 'Chek rasmiylashtirilmoqda...' : 'To‘lovni tasdiqlash va Chek'}</span>
+            <span>
+              {submitting
+                ? 'Chek rasmiylashtirilmoqda...'
+                : tab === 'qr'
+                ? 'Pul tushdi, savdoni yakunlash'
+                : 'To‘lovni tasdiqlash va Chek'}
+            </span>
           </button>
         </div>
       </div>

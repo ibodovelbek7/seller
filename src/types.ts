@@ -70,6 +70,7 @@ export type ScreenId =
   | 'pos-checkout'
   | 'pos-cash'
   | 'pos-card-payment'
+  | 'pos-payment-qr'
   | 'pos-receipt'
   | 'pos-nasiya-setup'
   | 'pos-debtor-search'
