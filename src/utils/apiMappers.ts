@@ -9,6 +9,8 @@ export interface WorkingHourApiRow {
 }
 
 export interface TelegramStatusLike {
+  /** What the backend sends today; the other names are older shapes. */
+  connected?: boolean;
   is_linked?: boolean;
   linked?: boolean;
   telegram_username?: string | null;
@@ -148,6 +150,16 @@ export function formatWorkingHoursSummary(schedule: DaySchedule[]): string {
   return `${first.openTime} - ${first.closeTime}`;
 }
 
+export function isTelegramLinked(status?: TelegramStatusLike | null): boolean {
+  return Boolean(
+    status?.connected ?? status?.is_linked ?? status?.linked ?? status?.telegram_chat_id
+  );
+}
+
+function botUsernameFromUrl(url?: string | null): string | undefined {
+  return url?.match(/^https:\/\/t\.me\/([A-Za-z0-9_]+)/)?.[1];
+}
+
 export function mergeTelegramBotState(
   prev: TelegramBotState,
   status?: TelegramStatusLike | null,
@@ -155,7 +167,7 @@ export function mergeTelegramBotState(
 ): TelegramBotState {
   const linked =
     status !== undefined && status !== null
-      ? Boolean(status.is_linked ?? status.linked ?? status.telegram_chat_id)
+      ? isTelegramLinked(status)
       : prev.linked;
 
   const rawUsername = status?.telegram_username ?? status?.username;
@@ -167,7 +179,10 @@ export function mergeTelegramBotState(
     ? prev.connectedUsername || (status?.telegram_chat_id ? `ID: ${status.telegram_chat_id}` : 'Ulangan')
     : '';
 
-  const botUsernameRaw = linkCode?.bot_username ?? status?.bot_username;
+  const botUsernameRaw =
+    linkCode?.bot_username ??
+    status?.bot_username ??
+    botUsernameFromUrl(linkCode?.bot_url ?? status?.bot_url);
   const botUsername = botUsernameRaw
     ? botUsernameRaw.startsWith('@')
       ? botUsernameRaw

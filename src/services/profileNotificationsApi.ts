@@ -192,6 +192,7 @@ export interface SellerSmsLogsResponseDto {
 }
 
 export interface TelegramStatusDto {
+  connected?: boolean;
   is_linked?: boolean;
   linked?: boolean;
   telegram_username?: string | null;

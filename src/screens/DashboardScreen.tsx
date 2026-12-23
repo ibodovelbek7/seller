@@ -1,5 +1,6 @@
 import { CreateStoreButton } from '../components/CreateStoreButton';
 import { SellerPlatforms } from '../components/SellerPlatforms';
+import { TelegramReminder } from '../components/TelegramReminder';
 import React, { useEffect, useState } from 'react';
 import { AppShell } from '../components/AppShell';
 import { SafeImage } from '../components/SafeImage';
@@ -259,6 +260,7 @@ export const DashboardScreen: React.FC = () => {
   return (
     <AppShell mode="tab" title="Dashboard" activeTab="dashboard">
       <div className="flex flex-col gap-5">
+        <TelegramReminder />
         {/* Merchant Identity & Store Filter Bar */}
         <div className="flex items-center justify-between gap-3 pt-1">
           <div className="flex items-center gap-3 min-w-0">

@@ -104,6 +104,31 @@ test('mergeTelegramBotState merges real backend status and link code cleanly', (
   assert.equal(next.expiresInSeconds, 600);
 });
 
+test('mergeTelegramBotState understands the status and code the backend sends today', () => {
+  const prev: TelegramBotState = {
+    botUsername: '@OlibKelBot',
+    botTitle: 'OlibKel Merchant Bot',
+    linked: false,
+    verificationCode: '',
+    connectedUsername: '',
+    expiresInSeconds: 300,
+  };
+  assert.equal(mergeTelegramBotState(prev, { connected: true }).linked, true);
+  const next = mergeTelegramBotState(
+    prev,
+    { connected: false },
+    {
+      code: 'OLK-1',
+      expires_in_seconds: 900,
+      bot_url: 'https://t.me/real_seller_bot',
+      deep_link: 'https://t.me/real_seller_bot?start=link_OLK-1',
+    }
+  );
+  assert.equal(next.linked, false);
+  assert.equal(next.botUsername, '@real_seller_bot');
+  assert.equal(next.deepLink, 'https://t.me/real_seller_bot?start=link_OLK-1');
+});
+
 test('joinApiUrl prevents duplicated /api/v1 and /api prefixes across all env shapes', () => {
   assert.equal(
     joinApiUrl('https://api.olibkel.app/api/v1', '/api/v1/auth/seller/login'),

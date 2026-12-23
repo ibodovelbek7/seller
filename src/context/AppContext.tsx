@@ -50,6 +50,7 @@ import {
   formatWorkingHoursSummary,
   mapWorkingHoursFromServer,
   mapWorkingHoursToServer,
+  isTelegramLinked,
   mergeTelegramBotState,
 } from '../utils/apiMappers';
 import {
@@ -222,7 +223,7 @@ const DEFAULT_TELEGRAM_BOT_STATE: TelegramBotState = {
   botUsername: '@OlibKelSellerBot',
   botTitle: 'OlibKel Seller Bot',
   linked: false,
-  verificationCode: 'OK-742918',
+  verificationCode: '',
   connectedUsername: '',
   expiresInSeconds: 900,
 };
@@ -4233,7 +4234,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     if (!apiConfig.getAccessToken()) return;
     try {
       const status = await profileNotificationsApi.getTelegramStatus();
-      const isLinked = Boolean(status?.is_linked ?? status?.linked ?? status?.telegram_chat_id);
+      const isLinked = isTelegramLinked(status);
       if (!isLinked) {
         try {
           const linkCode = await profileNotificationsApi.createTelegramLinkCode();
@@ -4253,7 +4254,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     try {
       const status = await profileNotificationsApi.getTelegramStatus();
       setTelegramBot((prev) => mergeTelegramBotState(prev, status, null));
-      const isLinked = Boolean(status?.is_linked ?? status?.linked ?? status?.telegram_chat_id);
+      const isLinked = isTelegramLinked(status);
       if (isLinked) {
         showToast('Telegram bot muvaffaqiyatli ulandi', 'verified');
       } else {
