@@ -211,8 +211,7 @@ export const authApi = {
     username?: string;
     password?: string;
     client_id?: string;
-    broker_url?: string;
-    topics?: string[];
+    expires_in?: number;
     [key: string]: unknown;
   }> {
     return apiDirect('/api/v1/auth/mqtt-token', {
@@ -221,8 +220,12 @@ export const authApi = {
     });
   },
 
-  async forgotPassword(phone_number: string): Promise<Record<string, unknown>> {
-    return apiDirect<Record<string, unknown>>('/api/v1/customer/forgot-password', {
+  async forgotPassword(phone_number: string): Promise<{
+    success: boolean;
+    message?: string;
+    resend_after_seconds?: number | null;
+  }> {
+    return apiDirect('/api/v1/customer/forgot-password', {
       method: 'POST',
       skipAuth: true,
       body: { phone_number: normalizePhoneE164(phone_number) },

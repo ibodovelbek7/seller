@@ -6,6 +6,7 @@
 import React, { useEffect } from 'react';
 import { ErrorBoundary } from './components/ErrorBoundary';
 import { ExpenseFilterModal } from './components/ExpenseFilterModal';
+import { LogoutConfirmModal } from './components/LogoutConfirmModal';
 import { ProductFilterModal } from './components/ProductFilterModal';
 import { QuickStockModal } from './components/QuickStockModal';
 import { AppProvider, useApp } from './context/AppContext';
@@ -342,6 +343,7 @@ const AppRouter: React.FC = () => {
       <QuickStockModal />
       <ProductFilterModal />
       <ExpenseFilterModal />
+      <LogoutConfirmModal />
 
       {/* Global Toast Notification Pill */}
       {toast && (

@@ -8,6 +8,7 @@ import {
   resolveMediaUrl,
 } from '../services/apiClient';
 import { authApi, LoginUserInfo, TokenResponseDto } from '../services/authApi';
+import { connectOrdersRealtime } from '../services/ordersRealtime';
 import { DebtorDto, DebtorsListResponseDto, debtsApi } from '../services/debtsApi';
 import {
   ExpenseCategoryDto,
@@ -1008,9 +1009,12 @@ interface AppContextValue {
   login: (phone: string, password: string, mode?: 'seller' | 'worker') => Promise<{ ok: boolean; error?: string }>;
   completeOtpLogin: (tokenRes: TokenResponseDto) => Promise<void>;
   logout: () => void;
+  logoutConfirmOpen: boolean;
+  requestLogout: () => void;
+  cancelLogout: () => void;
   refreshAllBootstrap: () => Promise<void>;
   refreshStores: () => Promise<void>;
-  refreshOrders: (storeId?: string) => Promise<void>;
+  refreshOrders: (options?: { silent?: boolean }) => Promise<void>;
   refreshProducts: (storeId?: string) => Promise<void>;
   refreshNotifications: () => Promise<void>;
   refreshPosState: (storeId?: string) => Promise<void>;
@@ -1515,6 +1519,8 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     }
   }, [language, darkMode, screen, selectedStoreId, posCart, posDiscount, posOrderNote]);
 
+  const ordersRequestRef = useRef(0);
+
   const clearDomainState = useCallback(() => {
     setSellerProfile(null);
     setOwnerProfile(EMPTY_OWNER_PROFILE);
@@ -1522,6 +1528,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     setDashboardSummary(null);
     setStores([]);
     setProducts([]);
+    ordersRequestRef.current += 1;
     setOrders([]);
     setOrdersSummaryBadges(null);
     setNotifications([]);
@@ -1571,7 +1578,12 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     setPosOrderNote('');
   }, []);
 
+  const [logoutConfirmOpen, setLogoutConfirmOpen] = useState(false);
+  const requestLogout = useCallback(() => setLogoutConfirmOpen(true), []);
+  const cancelLogout = useCallback(() => setLogoutConfirmOpen(false), []);
+
   const logout = useCallback(() => {
+    setLogoutConfirmOpen(false);
     sseAbortRef.current?.abort();
     sseAbortRef.current = null;
     lastBootstrappedTokenRef.current = null;
@@ -1833,26 +1845,28 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     };
   }, [isAuthenticated, selectedStoreId, refreshNotifications]);
 
+  // Barcha do‘konlarning buyurtmalari yuklanadi; ekranlar do‘kon bo‘yicha o‘zi ajratadi.
   const refreshOrders = useCallback(
-    async (storeIdOverride?: string) => {
-      const sid = storeIdOverride ?? selectedStoreId;
+    async (options?: { silent?: boolean }) => {
       if (!apiConfig.getAccessToken()) return;
-      setOrdersLoading(true);
+      const requestId = ++ordersRequestRef.current;
+      if (!options?.silent) setOrdersLoading(true);
       try {
         const res = await ordersApi.getOrdersList({
-          store_id: sid && !Number.isNaN(Number(sid)) ? Number(sid) : undefined,
           page: 1,
-          limit: 50,
+          limit: 100,
         });
+        // Kech kelgan eski javob yangi holatni bosib ketmasin.
+        if (requestId !== ordersRequestRef.current) return;
         setOrders(res.orders.map(mapOrderListItemDto));
         setOrdersSummaryBadges(res.summary_badges);
       } catch {
         // handled per screen
       } finally {
-        setOrdersLoading(false);
+        if (requestId === ordersRequestRef.current) setOrdersLoading(false);
       }
     },
-    [selectedStoreId]
+    []
   );
 
   const resolveStoreSlug = useCallback(async (sid: string, forceLookup = false): Promise<string> => {
@@ -2293,11 +2307,77 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
           if (!cancelled) setDashboardSummary(null);
         });
     }
-    void refreshOrders(selectedStoreId);
     return () => {
       cancelled = true;
     };
-  }, [isAuthenticated, selectedStoreId, refreshOrders]);
+  }, [isAuthenticated, selectedStoreId]);
+
+  useEffect(() => {
+    if (isAuthenticated) void refreshOrders();
+  }, [isAuthenticated, refreshOrders]);
+
+  // Buyurtmalarni jonli kuzatish: har o‘zgarishda ro‘yxat va ko‘rsatkichlar o‘zi yangilanadi
+  const liveStoreIds = stores.map((s) => s.id).sort().join(',');
+  const selectedStoreIdRef = useRef(selectedStoreId);
+  selectedStoreIdRef.current = selectedStoreId;
+
+  useEffect(() => {
+    if (!isAuthenticated || !liveStoreIds) return;
+    let connected = false;
+    let debounce: number | undefined;
+
+    const reload = () => {
+      void refreshOrders({ silent: true });
+      const storeId = Number(selectedStoreIdRef.current);
+      if (!(storeId > 0)) return;
+      profileNotificationsApi
+        .getDashboardSummary(storeId)
+        .then((summary) => {
+          if (Number(selectedStoreIdRef.current) === storeId && apiConfig.getAccessToken()) {
+            setDashboardSummary(summary);
+          }
+        })
+        .catch(() => {});
+    };
+    // Bitta o‘zgarish bir nechta xabar yuborishi mumkin
+    const reloadSoon = () => {
+      window.clearTimeout(debounce);
+      debounce = window.setTimeout(reload, 400);
+    };
+
+    const disconnect = connectOrdersRealtime({
+      storeIds: liveStoreIds.split(','),
+      onEvent: (event) => {
+        if (event.kind === 'created') {
+          const store = storesRef.current.find((s) => s.id === String(event.storeId));
+          showToast(
+            `Yangi buyurtma: ${event.orderNumber}${store ? ` · ${store.name}` : ''}`,
+            'notifications_active'
+          );
+        }
+        reloadSoon();
+      },
+      onConnectionChange: (next) => {
+        // Ulanish yo‘q paytda o‘zgargan buyurtmalar ham ko‘rinsin
+        if (next) reloadSoon();
+        connected = next;
+      },
+    });
+    const poll = window.setInterval(() => {
+      if (!connected && !document.hidden) reload();
+    }, 30_000);
+    const onVisible = () => {
+      if (!document.hidden) reloadSoon();
+    };
+    document.addEventListener('visibilitychange', onVisible);
+
+    return () => {
+      disconnect();
+      window.clearTimeout(debounce);
+      window.clearInterval(poll);
+      document.removeEventListener('visibilitychange', onVisible);
+    };
+  }, [isAuthenticated, liveStoreIds, refreshOrders, showToast]);
 
   // Fetch store products once store metadata (including slug) is available
   useEffect(() => {
@@ -4583,6 +4663,9 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         login,
         completeOtpLogin,
         logout,
+        logoutConfirmOpen,
+        requestLogout,
+        cancelLogout,
         refreshAllBootstrap,
         refreshStores,
         refreshOrders,

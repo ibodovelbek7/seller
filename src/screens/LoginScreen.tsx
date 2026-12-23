@@ -1,8 +1,8 @@
-import React, { useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { SafeImage } from '../components/SafeImage';
 import { useApp } from '../context/AppContext';
 import { BRAND_LOGO_URL } from '../data/seedData';
-import { getReadableErrorMessage } from '../services/apiClient';
+import { ApiClientError, getReadableErrorMessage } from '../services/apiClient';
 import { authApi } from '../services/authApi';
 import { Language } from '../types';
 
@@ -29,6 +29,24 @@ export const LoginScreen: React.FC = () => {
   const [confirmNewPassword, setConfirmNewPassword] = useState('');
   const [forgotError, setForgotError] = useState('');
   const [forgotLoading, setForgotLoading] = useState(false);
+  // SMS qayta yuborilguncha qolgan soniyalar va u tegishli raqam
+  const [smsWait, setSmsWait] = useState({ phone: '', seconds: 0 });
+  const smsRequestRef = useRef(false);
+
+  useEffect(() => {
+    if (smsWait.seconds <= 0) return;
+    const timer = window.setTimeout(
+      () => setSmsWait((prev) => ({ ...prev, seconds: Math.max(0, prev.seconds - 1) })),
+      1000
+    );
+    return () => window.clearTimeout(timer);
+  }, [smsWait]);
+
+  const smsWaitSeconds = smsWait.phone === resetPhone ? smsWait.seconds : 0;
+  const smsWaitLabel =
+    smsWaitSeconds >= 60
+      ? `${Math.floor(smsWaitSeconds / 60)}:${String(smsWaitSeconds % 60).padStart(2, '0')}`
+      : `${smsWaitSeconds} s`;
 
   const langLabels: Record<Language, string> = {
     uz: 'O‘zbekcha',
@@ -88,22 +106,37 @@ export const LoginScreen: React.FC = () => {
     setForgotOpen(true);
   };
 
-  const handleForgotSendCode = async (e: React.FormEvent) => {
+  const handleForgotSendCode = async (e: React.SyntheticEvent) => {
     e.preventDefault();
+    // Tugma ketma-ket bosilsa ham bitta so‘rov ketadi
+    if (smsRequestRef.current || smsWaitSeconds > 0) return;
     const digits = resetPhone.replace(/\D/g, '');
     if (digits.length < 9) {
       setForgotError('Telefon raqamini to‘liq kiriting (9 ta raqam)');
       return;
     }
+    smsRequestRef.current = true;
     setForgotLoading(true);
     setForgotError('');
     try {
-      await authApi.forgotPassword(resetPhone);
+      const res = await authApi.forgotPassword(resetPhone);
+      if (!res.success) {
+        setForgotError(res.message || 'SMS kod yuborib bo‘lmadi');
+        return;
+      }
+      setSmsWait({ phone: resetPhone, seconds: res.resend_after_seconds ?? 60 });
+      setResetCode('');
       setForgotStep('verify');
       showToast('SMS tasdiqlash kodi yuborildi', 'sms');
     } catch (err) {
+      const wait =
+        err instanceof ApiClientError
+          ? (err.details as { retryAfterSeconds?: number } | undefined)?.retryAfterSeconds
+          : undefined;
+      if (wait) setSmsWait({ phone: resetPhone, seconds: wait });
       setForgotError(getReadableErrorMessage(err, 'SMS kod yuborishda xatolik yuz berdi'));
     } finally {
+      smsRequestRef.current = false;
       setForgotLoading(false);
     }
   };
@@ -595,10 +628,14 @@ export const LoginScreen: React.FC = () => {
                   </button>
                   <button
                     type="submit"
-                    disabled={forgotLoading}
+                    disabled={forgotLoading || smsWaitSeconds > 0}
                     className="flex-1 h-11 rounded-xl bg-primary disabled:opacity-60 text-on-primary text-sm font-semibold cursor-pointer"
                   >
-                    {forgotLoading ? 'Yuborilmoqda...' : 'Kod yuborish'}
+                    {forgotLoading
+                      ? 'Yuborilmoqda...'
+                      : smsWaitSeconds > 0
+                      ? `Kutish: ${smsWaitLabel}`
+                      : 'Kod yuborish'}
                   </button>
                 </div>
               </form>
@@ -620,6 +657,16 @@ export const LoginScreen: React.FC = () => {
                   placeholder="SMS kod (masalan: 123456)"
                   className="w-full h-11 px-3 rounded-xl bg-surface-container-low dark:bg-slate-800 text-sm text-on-surface dark:text-white tracking-widest font-mono focus:outline-none focus:ring-2 focus:ring-primary"
                 />
+                <button
+                  type="button"
+                  onClick={handleForgotSendCode}
+                  disabled={forgotLoading || smsWaitSeconds > 0}
+                  className="text-xs font-semibold text-primary disabled:text-outline tabular-nums cursor-pointer disabled:cursor-default"
+                >
+                  {smsWaitSeconds > 0
+                    ? `Kodni qayta yuborish: ${smsWaitLabel}`
+                    : 'Kodni qayta yuborish'}
+                </button>
                 {forgotError && (
                   <p className="text-xs text-error font-medium">{forgotError}</p>
                 )}

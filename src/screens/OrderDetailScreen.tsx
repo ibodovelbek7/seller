@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react';
+import React, { useMemo, useRef, useState } from 'react';
 import { AppShell } from '../components/AppShell';
 import { SafeImage } from '../components/SafeImage';
 import { useApp } from '../context/AppContext';
@@ -33,7 +33,12 @@ export const OrderDetailScreen: React.FC = () => {
     showToast,
   } = useApp();
 
-  const order = orders.find((o) => o.id === selectedOrderId) || orders[0];
+  // Jonli yangilanishda buyurtma ro‘yxatdan tushib qolsa, o‘rniga boshqasi ochilib ketmasin.
+  const found = selectedOrderId ? orders.find((o) => o.id === selectedOrderId) : orders[0];
+  const lastSeenRef = useRef(found);
+  if (found) lastSeenRef.current = found;
+  const order =
+    found ?? (lastSeenRef.current?.id === selectedOrderId ? lastSeenRef.current : undefined);
   const store = stores.find((s) => s.id === order?.storeId) || stores[0];
 
   const [rejectOpen, setRejectOpen] = useState(false);

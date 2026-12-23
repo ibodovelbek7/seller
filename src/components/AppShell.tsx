@@ -43,6 +43,7 @@ export const AppShell: React.FC<AppShellProps> = ({
     selectedStoreId,
     selectStore,
     ownerProfile,
+    requestLogout,
   } = useApp();
 
   const [notifOpen, setNotifOpen] = useState(false);
@@ -334,6 +335,14 @@ export const AppShell: React.FC<AppShellProps> = ({
               </div>
             </div>
             <span className="material-symbols-outlined text-[18px] text-outline">chevron_right</span>
+          </button>
+          <button
+            type="button"
+            onClick={requestLogout}
+            className="mt-2 w-full h-10 flex items-center justify-center gap-2 rounded-xl text-error text-sm font-semibold hover:bg-error-container/60 transition-colors cursor-pointer"
+          >
+            <span className="material-symbols-outlined text-[19px]">logout</span>
+            <span>Hisobdan chiqish</span>
           </button>
         </div>
       </aside>

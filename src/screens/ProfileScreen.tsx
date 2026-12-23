@@ -17,7 +17,7 @@ export const ProfileScreen: React.FC = () => {
     darkMode,
     toggleDarkMode,
     resetDemoData,
-    logout,
+    requestLogout,
     navigate,
     showToast,
   } = useApp();
@@ -339,11 +339,11 @@ export const ProfileScreen: React.FC = () => {
         {/* Sign Out */}
         <button
           type="button"
-          onClick={logout}
+          onClick={requestLogout}
           className="w-full h-12 rounded-2xl bg-error-container/70 hover:bg-error-container text-error font-bold text-sm flex items-center justify-center gap-2 transition-colors cursor-pointer"
         >
           <span className="material-symbols-outlined text-[20px]">logout</span>
-          <span>Chiqish (Login ekranini ko‘rish)</span>
+          <span>Hisobdan chiqish</span>
         </button>
       </div>
     </AppShell>

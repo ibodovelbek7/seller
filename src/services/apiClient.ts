@@ -193,6 +193,12 @@ function extractErrorPayload(status: number, parsed: unknown): ApiClientError {
         errObj.details
       );
     }
+    // SMS cheklovi: qancha kutish kerakligini server aytadi
+    if (typeof obj.retry_after_seconds === 'number' && typeof obj.message === 'string') {
+      return new ApiClientError(status, 'SMS_LIMIT', obj.message, {
+        retryAfterSeconds: obj.retry_after_seconds,
+      });
+    }
     // 2) FastAPI detail string or array/object
     if (typeof obj.detail === 'string') {
       return new ApiClientError(status, obj.detail, obj.detail);
