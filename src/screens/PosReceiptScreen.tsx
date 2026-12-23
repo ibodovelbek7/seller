@@ -1,11 +1,13 @@
 import React, { useEffect, useState } from 'react';
 import { AppShell } from '../components/AppShell';
 import { PosStepBar } from '../components/PosStepBar';
+import { ReceiptActions } from '../components/ReceiptActions';
 import { ListRowSkeleton } from '../components/Skeleton';
 import { useApp } from '../context/AppContext';
 import { formatDateTime, formatSum } from '../data/seedData';
 import { posApi, PosSaleDetailDto } from '../services/posApi';
 import { mapPosPaymentMethodLabelUz } from '../utils/posDebtsHelpers';
+import { buildSaleReceipt } from '../utils/receiptDocument';
 
 export const PosReceiptScreen: React.FC = () => {
   const {
@@ -15,23 +17,23 @@ export const PosReceiptScreen: React.FC = () => {
     selectedStoreId,
     selectedPosTransactionId,
     navigate,
-    showToast,
   } = useApp();
 
   const store = stores.find((s) => s.id === selectedStoreId) || stores[0];
-  const fallbackReceipt =
-    posTransactions.find((t) => t.id === selectedPosTransactionId) ||
-    posTransactions.find((t) => t.storeId === store.id) ||
-    posTransactions[0];
+  // A chosen sale never falls back to another one: this receipt gets printed and shared.
+  const fallbackReceipt = selectedPosTransactionId
+    ? posTransactions.find((t) => t.id === selectedPosTransactionId)
+    : posTransactions.find((t) => t.storeId === store.id);
 
   const [detail, setDetail] = useState<PosSaleDetailDto | null>(null);
-  const [loading, setLoading] = useState(false);
+  const [loading, setLoading] = useState(true);
 
   const saleNumericId = Number(selectedPosTransactionId || fallbackReceipt?.id || 0);
 
   useEffect(() => {
     if (!store?.id || !Number.isFinite(saleNumericId) || saleNumericId <= 0) {
       setDetail(null);
+      setLoading(false);
       return;
     }
     let cancelled = false;
@@ -93,7 +95,7 @@ export const PosReceiptScreen: React.FC = () => {
         name: it.name,
         qty: Number(it.quantity),
         unitPrice: Number(it.unit_price),
-        lineTotal: Number(it.final_price ?? it.total_price ?? it.quantity * it.unit_price),
+        lineTotal: Number(it.total_price ?? it.quantity * it.unit_price),
         discount: Number(it.discount_amount ?? 0),
       }))
     : (fallbackReceipt?.items || []).map((it) => ({
@@ -263,34 +265,14 @@ export const PosReceiptScreen: React.FC = () => {
               </div>
             )}
 
-            {fallbackReceipt?.terminalRrn && (
-              <div className="pt-2 text-[11px] text-outline flex justify-between border-t border-surface-container dark:border-slate-800">
-                <span>{fallbackReceipt.terminalCardMask}</span>
-                <span className="font-mono">{fallbackReceipt.terminalRrn}</span>
-              </div>
-            )}
           </div>
         </div>
 
-        {/* Utility Actions */}
-        <div className="grid grid-cols-2 gap-2.5">
-          <button
-            type="button"
-            onClick={() => showToast('Chek printerga yuborildi', 'print')}
-            className="h-11 rounded-xl bg-surface-container-lowest dark:bg-slate-900 border border-surface-container dark:border-slate-800 text-xs font-bold flex items-center justify-center gap-2 cursor-pointer"
-          >
-            <span className="material-symbols-outlined text-[18px] text-primary">print</span>
-            <span>Chop etish</span>
-          </button>
-          <button
-            type="button"
-            onClick={() => showToast('Elektron chek ulashishga tayyor', 'share')}
-            className="h-11 rounded-xl bg-surface-container-lowest dark:bg-slate-900 border border-surface-container dark:border-slate-800 text-xs font-bold flex items-center justify-center gap-2 cursor-pointer"
-          >
-            <span className="material-symbols-outlined text-[18px] text-primary">share</span>
-            <span>Ulashish</span>
-          </button>
-        </div>
+        <ReceiptActions
+          key={saleNumericId}
+          receipt={buildSaleReceipt(store, detail, fallbackReceipt)}
+          sale={saleNumericId > 0 ? { storeId: store.id, saleId: saleNumericId } : undefined}
+        />
 
         <div className="space-y-2.5">
           <button

@@ -1,5 +1,6 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { AppShell } from '../components/AppShell';
+import { ReceiptActions } from '../components/ReceiptActions';
 import { ListRowSkeleton } from '../components/Skeleton';
 import { useApp } from '../context/AppContext';
 import { formatDateTime, formatSum } from '../data/seedData';
@@ -12,6 +13,7 @@ import {
   buildRefundPayload,
   mapPosPaymentMethodLabelUz,
 } from '../utils/posDebtsHelpers';
+import { buildSaleReceipt } from '../utils/receiptDocument';
 
 const REFUND_REASONS = [
   'Mijoz fikridan qaytdi',
@@ -511,15 +513,12 @@ export const PosTransactionDetailScreen: React.FC = () => {
             )}
 
             {/* Utility Actions */}
-            <div className="grid grid-cols-2 gap-2.5">
-              <button
-                type="button"
-                onClick={() => showToast(`Chek ${receiptNumber} chop etishga yuborildi`, 'print')}
-                className="h-11 rounded-xl bg-surface-container-lowest dark:bg-slate-900 border border-surface-container dark:border-slate-800 text-xs font-bold flex items-center justify-center gap-1.5 cursor-pointer"
-              >
-                <span className="material-symbols-outlined text-[18px]">print</span>
-                <span>Qayta chop etish</span>
-              </button>
+            <ReceiptActions
+              key={saleNumericId}
+              receipt={buildSaleReceipt(store, detail)}
+              sale={{ storeId: store.id, saleId: saleNumericId }}
+              printLabel="Qayta chop etish"
+            >
               <button
                 type="button"
                 onClick={() => navigate('pos-receipt', { posTransactionId: String(detail?.id || fallbackTx?.id || '') })}
@@ -528,7 +527,7 @@ export const PosTransactionDetailScreen: React.FC = () => {
                 <span className="material-symbols-outlined text-[18px] text-primary">receipt_long</span>
                 <span>Kassa cheki</span>
               </button>
-            </div>
+            </ReceiptActions>
 
             {detail?.customer?.id && (
               <button

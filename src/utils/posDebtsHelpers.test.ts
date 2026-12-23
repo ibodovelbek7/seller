@@ -83,6 +83,21 @@ test('buildPosCheckoutPayload supports mix split (cash+card without debtor OR pa
   );
 });
 
+test('buildPosCheckoutPayload takes mixed-payment change out of the cash part', () => {
+  const base = {
+    offlineId: 'off-mix-change',
+    shiftId: 7,
+    items: [{ productId: 10, quantity: 1, unitPrice: 100000 }],
+    mode: 'mix' as const,
+  };
+  const payload = buildPosCheckoutPayload({ ...base, cashAmount: 50000, cardAmount: 60000 });
+  assert.equal(payload.cash_amount, 40000);
+  assert.equal(payload.card_amount, 60000);
+  assert.equal(payload.paid_amount, 100000);
+  assert.equal(payload.change_amount, 0);
+  assert.throws(() => buildPosCheckoutPayload({ ...base, cashAmount: 0, cardAmount: 110000 }), /Karta summasi/);
+});
+
 test('buildPosCheckoutPayload requires debtor_id for debt sales and sets paid_amount=0', () => {
   assert.throws(
     () =>

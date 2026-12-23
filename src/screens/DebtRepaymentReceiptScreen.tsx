@@ -1,7 +1,9 @@
 import React, { useMemo } from 'react';
 import { AppShell } from '../components/AppShell';
+import { ReceiptActions } from '../components/ReceiptActions';
 import { useApp } from '../context/AppContext';
 import { formatSum } from '../data/seedData';
+import { buildRepaymentReceipt } from '../utils/receiptDocument';
 
 export const DebtRepaymentReceiptScreen: React.FC = () => {
   const {
@@ -10,7 +12,6 @@ export const DebtRepaymentReceiptScreen: React.FC = () => {
     stores,
     selectedStoreId,
     navigate,
-    showToast,
   } = useApp();
 
   const receipt = useMemo(
@@ -44,18 +45,6 @@ export const DebtRepaymentReceiptScreen: React.FC = () => {
       mode="stack"
       title="Qarz Qaytarildi"
       useCloseIcon
-      rightAction={
-        <button
-          type="button"
-          onClick={() =>
-            showToast(`Chek ${receipt.receiptNumber} ulashish uchun nusxalandi`, 'share')
-          }
-          className="h-9 px-3 rounded-xl bg-surface-container dark:bg-slate-800 text-xs font-bold flex items-center gap-1.5 cursor-pointer"
-        >
-          <span className="material-symbols-outlined text-[17px]">share</span>
-          <span className="hidden sm:inline">Ulashish</span>
-        </button>
-      }
     >
       <div className="max-w-lg mx-auto flex flex-col gap-5 pb-12">
         {/* Success Header */}
@@ -178,24 +167,15 @@ export const DebtRepaymentReceiptScreen: React.FC = () => {
         </section>
 
         {/* Actions */}
-        <div className="grid grid-cols-2 gap-2.5">
-          <button
-            type="button"
-            onClick={() => showToast(`Chek ${receipt.receiptNumber} termal printerga yuborildi`, 'print')}
-            className="h-11 rounded-xl bg-surface-container-lowest dark:bg-slate-900 border border-surface-container dark:border-slate-800 text-xs font-bold flex items-center justify-center gap-1.5 cursor-pointer"
-          >
-            <span className="material-symbols-outlined text-[18px]">print</span>
-            <span>Chop etish</span>
-          </button>
-          <button
-            type="button"
-            onClick={() => navigate('debtor-profile', { debtorId: receipt.debtorId })}
-            className="h-11 rounded-xl bg-surface-container-lowest dark:bg-slate-900 border border-surface-container dark:border-slate-800 text-xs font-bold flex items-center justify-center gap-1.5 cursor-pointer"
-          >
-            <span className="material-symbols-outlined text-[18px] text-primary">person</span>
-            <span>Mijoz profili</span>
-          </button>
-        </div>
+        <ReceiptActions key={receipt.id} receipt={buildRepaymentReceipt(store, receipt)} />
+        <button
+          type="button"
+          onClick={() => navigate('debtor-profile', { debtorId: receipt.debtorId })}
+          className="w-full h-11 rounded-xl bg-surface-container-lowest dark:bg-slate-900 border border-surface-container dark:border-slate-800 text-xs font-bold flex items-center justify-center gap-1.5 cursor-pointer"
+        >
+          <span className="material-symbols-outlined text-[18px] text-primary">person</span>
+          <span>Mijoz profili</span>
+        </button>
 
         <button
           type="button"

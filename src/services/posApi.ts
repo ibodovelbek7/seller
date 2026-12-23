@@ -177,6 +177,16 @@ export interface PosRefundResponseDto {
   refunded_at: string;
 }
 
+export interface PosPrintJobDto {
+  job_id: string;
+  sale_id: number;
+  status: 'pending' | 'printing' | 'printed' | 'failed' | 'expired' | 'unconfirmed';
+  device: string | null;
+  error: string | null;
+  created_at: string;
+  expires_at: string;
+}
+
 export interface PosCatalogCache {
   syncedAt: string | null;
   checksum: string | null;
@@ -408,6 +418,19 @@ export const posApi = {
 
   getSaleDetail(storeId: number | string, saleId: number): Promise<PosSaleDetailDto> {
     return apiEnvelope<PosSaleDetailDto>(`/api/v1/stores/${storeId}/pos/sales/${saleId}`);
+  },
+
+  /** Asks the seller's Windows app at the till to print this receipt. */
+  printSale(storeId: number | string, saleId: number): Promise<PosPrintJobDto> {
+    return apiEnvelope<PosPrintJobDto>(`/api/v1/stores/${storeId}/pos/sales/${saleId}/print`, {
+      method: 'POST',
+    });
+  },
+
+  getPrintJob(storeId: number | string, jobId: string): Promise<PosPrintJobDto> {
+    return apiEnvelope<PosPrintJobDto>(
+      `/api/v1/stores/${storeId}/pos/print-jobs/${encodeURIComponent(jobId)}`
+    );
   },
 
   refundSale(

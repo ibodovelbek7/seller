@@ -100,6 +100,9 @@ export function buildPosCheckoutPayload(input: BuildPosCheckoutInput): PosSaleRe
       throw new Error('Aralash to‘lovda naqd yoki karta summasi 0 dan katta bo‘lishi kerak');
     }
     paidAmount = paid;
+    if (cardAmount > totalAmount) {
+      throw new Error('Karta summasi jami to‘lovdan katta bo‘lishi mumkin emas');
+    }
     if (paid < totalAmount) {
       if (!input.debtorId || input.debtorId <= 0) {
         throw new Error('Yetmagan summa nasiyaga yozilishi uchun qarzdor tanlanishi shart');
@@ -107,7 +110,10 @@ export function buildPosCheckoutPayload(input: BuildPosCheckoutInput): PosSaleRe
       debtorId = input.debtorId;
       changeAmount = 0;
     } else {
-      changeAmount = Math.max(0, Math.round((paid - totalAmount) * 100) / 100);
+      // The server accepts a mixed sale only without change, so change comes out of the cash part.
+      cashAmount = Math.round((totalAmount - cardAmount) * 100) / 100;
+      paidAmount = totalAmount;
+      changeAmount = 0;
       debtorId = input.debtorId && input.debtorId > 0 ? input.debtorId : null;
     }
   }
