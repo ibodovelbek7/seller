@@ -1,5 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import { AppShell } from '../components/AppShell';
+import { LocationPicker } from '../components/LocationPicker';
 import { SafeImage } from '../components/SafeImage';
 import { useApp } from '../context/AppContext';
 
@@ -12,9 +13,11 @@ const STORE_CATEGORIES = [
 ];
 
 export const EditStoreScreen: React.FC = () => {
-  const { stores, selectedStoreId, updateStoreInfo, goBack } = useApp();
+  const { stores, selectedStoreId, updateStoreInfo, updateStoreLocation, goBack } = useApp();
   const store = stores.find((s) => s.id === selectedStoreId) || stores[0];
 
+  const [picking, setPicking] = useState(false);
+  const [savingLocation, setSavingLocation] = useState(false);
   const [name, setName] = useState(store?.name || '');
   const [category, setCategory] = useState(store?.category || STORE_CATEGORIES[0]);
   const [phone, setPhone] = useState(store?.phone || '');
@@ -215,16 +218,22 @@ export const EditStoreScreen: React.FC = () => {
               />
             </div>
 
-            <div className="h-32 rounded-xl overflow-hidden bg-surface-container-high relative">
-              <SafeImage
-                src={store.mapPreviewImage}
-                alt="Xarita"
-                className="w-full h-full object-cover"
-                fallbackIcon="map"
-              />
-              <div className="absolute bottom-2 left-2 px-2.5 py-1 rounded-md bg-surface-container-lowest/90 text-[11px] font-medium text-on-surface">
-                41.3455° N, 69.2845° E
-              </div>
+            <div>
+              <p className="text-xs font-semibold text-on-surface-variant mb-1">Xaritadagi nuqta</p>
+              <p className="text-sm tabular-nums mb-2">
+                {store.latitude != null && store.longitude != null
+                  ? `${store.latitude.toFixed(6)}, ${store.longitude.toFixed(6)}`
+                  : 'Belgilanmagan'}
+              </p>
+              <button
+                type="button"
+                disabled={savingLocation}
+                onClick={() => setPicking(true)}
+                className="w-full h-11 rounded-xl bg-surface-container dark:bg-slate-800 text-primary text-sm font-semibold flex items-center justify-center gap-2 cursor-pointer disabled:opacity-60"
+              >
+                <span className="material-symbols-outlined text-[20px]" aria-hidden="true">location_on</span>
+                {savingLocation ? 'Saqlanmoqda…' : 'Xaritada belgilash'}
+              </button>
             </div>
           </div>
         </div>
@@ -246,6 +255,17 @@ export const EditStoreScreen: React.FC = () => {
           </button>
         </div>
       </form>
+      {picking && (
+        <LocationPicker
+          initial={store.latitude != null && store.longitude != null ? { lat: store.latitude, lng: store.longitude } : null}
+          onClose={() => setPicking(false)}
+          onConfirm={(point) => {
+            setPicking(false);
+            setSavingLocation(true);
+            void updateStoreLocation(store.id, point.lat, point.lng).finally(() => setSavingLocation(false));
+          }}
+        />
+      )}
     </AppShell>
   );
 };

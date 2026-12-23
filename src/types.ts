@@ -130,6 +130,8 @@ export interface Store {
   coverImage: string;
   logoImage: string;
   mapPreviewImage: string;
+  latitude?: number | null;
+  longitude?: number | null;
   todayRevenue: number;
   todayOrdersCount: number;
   activeProductsCount?: number;

@@ -198,6 +198,16 @@ export const storesApi = {
     });
   },
 
+  updateStoreLocation(slug: string, latitude: number, longitude: number) {
+    const body = new FormData();
+    body.set('latitude', String(latitude));
+    body.set('longitude', String(longitude));
+    return apiDirect<{ latitude: number | null; longitude: number | null }>(
+      `/api/v1/commerce/stores/${encodeURIComponent(slug)}`,
+      { method: 'PUT', body }
+    );
+  },
+
   updateStoreStatus(
     storeId: number | string,
     isOpen: boolean | null

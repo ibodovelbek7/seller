@@ -303,6 +303,8 @@ function mapStoreDto(dto: StoreListItemDto): Store {
     coverImage: resolveMediaUrl(dto.cover_image_url),
     logoImage: resolveMediaUrl(dto.cover_image_url),
     mapPreviewImage: '',
+    latitude: dto.address?.latitude ?? null,
+    longitude: dto.address?.longitude ?? null,
     todayRevenue: dto.today_stats?.gross_revenue ?? 0,
     todayOrdersCount: dto.today_stats?.orders_count ?? 0,
     activeProductsCount: dto.today_stats?.active_products_count ?? 0,
@@ -1048,6 +1050,7 @@ interface AppContextValue {
   updateOwnerProfile: (updates: Partial<OwnerProfile>) => Promise<void>;
   addOwnerDocument: (doc: Omit<OwnerDocument, 'id'>) => void;
   toggleStorePause: (storeId: string) => Promise<void>;
+  updateStoreLocation: (storeId: string, latitude: number, longitude: number) => Promise<void>;
   updateStoreInfo: (
     storeId: string,
     updates: Partial<
@@ -2432,6 +2435,17 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       );
     } catch (err) {
       showToast(getReadableErrorMessage(err, 'Do‘kon holatini o‘zgartirib bo‘lmadi'), 'error');
+    }
+  };
+
+  const updateStoreLocation: AppContextValue['updateStoreLocation'] = async (storeId, latitude, longitude) => {
+    try {
+      const slug = await resolveStoreSlug(storeId);
+      await storesApi.updateStoreLocation(slug, latitude, longitude);
+      setStores((prev) => prev.map((s) => (s.id === storeId ? { ...s, latitude, longitude } : s)));
+      showToast('Do‘kon joylashuvi saqlandi', 'location_on');
+    } catch (err) {
+      showToast(getReadableErrorMessage(err, 'Joylashuvni saqlab bo‘lmadi'), 'error');
     }
   };
 
@@ -4591,6 +4605,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         updateOwnerProfile,
         addOwnerDocument,
         toggleStorePause,
+        updateStoreLocation,
         updateStoreInfo,
         saveStoreWorkingHours,
         saveStoreGallery,

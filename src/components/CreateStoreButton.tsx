@@ -1,5 +1,6 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { mapWorkingHoursFromServer, mapWorkingHoursToServer } from '../utils/apiMappers';
+import { LocationPicker } from './LocationPicker';
 import { StoreScheduleFields } from './StoreScheduleFields';
 import { createPortal } from 'react-dom';
 import { useApp } from '../context/AppContext';
@@ -43,7 +44,7 @@ function CreateStoreDialog({ close }: { close: () => void }) {
   const [alwaysOpen, setAlwaysOpen] = useState(false);
   const [created, setCreated] = useState<Awaited<ReturnType<typeof storesApi.createStore>> | null>(null);
   const [saving, setSaving] = useState(false);
-  const [locating, setLocating] = useState(false);
+  const [picking, setPicking] = useState(false);
   const [lat, setLat] = useState('');
   const [lng, setLng] = useState('');
   const [error, setError] = useState('');
@@ -72,20 +73,6 @@ function CreateStoreDialog({ close }: { close: () => void }) {
     return () => { live = false; };
   }, [attempt]);
 
-  function locate() {
-    if (!navigator.geolocation) return setError('Qurilmada joylashuvni aniqlash imkoni yo‘q.');
-    setLocating(true);
-    setError('');
-    navigator.geolocation.getCurrentPosition(({ coords }) => {
-      setLat(coords.latitude.toFixed(6));
-      setLng(coords.longitude.toFixed(6));
-      setLocating(false);
-    }, () => {
-      setLocating(false);
-      setError('Joylashuv aniqlanmadi. Hududni tanlang yoki koordinatalarni qo‘lda kiriting.');
-    }, { enableHighAccuracy: true, timeout: 12000 });
-  }
-
   function dismiss() {
     if (saving) return;
     if (created) {
@@ -98,7 +85,7 @@ function CreateStoreDialog({ close }: { close: () => void }) {
 
   async function submit(e: React.FormEvent<HTMLFormElement>) {
     e.preventDefault();
-    if (submitting.current || loading || failed || locating) return;
+    if (submitting.current || loading || failed) return;
     if (!alwaysOpen && days.some(d => d.isOpen && (!d.openTime || !d.closeTime || d.openTime === d.closeTime))) {
       return setError('Ochilish va yopilish vaqtlarini tekshiring. Kecha-yu kunduz ishlash uchun 24/7 ni tanlang.');
     }
@@ -191,9 +178,9 @@ function CreateStoreDialog({ close }: { close: () => void }) {
                 </select>
               </label>
               <label className="block">Manzil *<input name="address" autoComplete="street-address" required className={field} /></label>
-              <button type="button" disabled={locating} className="flex gap-2 text-primary font-semibold items-center" onClick={locate}>
-                <span className="material-symbols-outlined">my_location</span>
-                {locating ? 'Aniqlanmoqda…' : 'Hozirgi joylashuvni olish'}
+              <button type="button" className="flex gap-2 text-primary font-semibold items-center cursor-pointer" onClick={() => setPicking(true)}>
+                <span className="material-symbols-outlined" aria-hidden="true">location_on</span>
+                Joylashuvni xaritada belgilash
               </button>
               <div className="grid grid-cols-2 gap-3">
                 <label>Kenglik<input name="latitude" type="number" min="-90" max="90" step="any" className={field} value={lat} onChange={e => setLat(e.target.value)} /></label>
@@ -216,11 +203,21 @@ function CreateStoreDialog({ close }: { close: () => void }) {
         </div>
         <footer className="border-t border-outline-variant/40 px-5 py-4">
           {error && <p role="alert" className="text-error mb-2">{error}</p>}
-          <button disabled={saving || locating || loading || failed} className={primary + ' w-full'} type="submit">
+          <button disabled={saving || loading || failed} className={primary + ' w-full'} type="submit">
             {saving ? 'Saqlanmoqda…' : created ? 'Jadvalni qayta saqlash' : 'Do‘kon yaratish'}
           </button>
         </footer>
       </form>
+      {picking && <LocationPicker
+        initial={lat && lng ? { lat: Number(lat), lng: Number(lng) } : null}
+        onClose={() => setPicking(false)}
+        onConfirm={point => {
+          setLat(String(point.lat));
+          setLng(String(point.lng));
+          setError('');
+          setPicking(false);
+        }}
+      />}
     </dialog>
   );
 }
