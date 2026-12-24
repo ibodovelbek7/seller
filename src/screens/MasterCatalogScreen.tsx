@@ -1,5 +1,5 @@
 import { BarcodeCamera } from '../components/BarcodeCamera';
-import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { EmptyStateCard, ErrorRetryBanner } from '../components/ApiStateNotice';
 import { AppShell } from '../components/AppShell';
 import { SafeImage } from '../components/SafeImage';
@@ -23,9 +23,11 @@ import {
   draftToWarehouseItemSpec,
   saleUnitToWarehouseUnit,
 } from '../utils/productHelpers';
+import { findAddedIds, isAlreadyAddedError, markAddedByBarcode } from '../utils/masterCatalog';
 import { MasterProductItem, normalizeMasterProducts } from '../utils/reportNormalizers';
 
 const PAGE_LIMIT = 24;
+const ALREADY_ADDED_MESSAGE = 'Bu mahsulot avval do‘konga qo‘shilgan.';
 
 type StoreScopeFilter = 'all' | 'shops' | 'restaurant';
 
@@ -126,26 +128,79 @@ export const MasterCatalogScreen: React.FC = () => {
     };
   }, [store?.isRestaurant]);
 
+  const storeId = store?.id;
+  const loadRequest = useRef(0);
+
+  // A selection belongs to the store it was made for
+  useEffect(() => {
+    setSelectedIds({});
+    setSelectedMaster(null);
+    setBulkModalOpen(false);
+    setBarcodeNotice('');
+  }, [storeId]);
+
+  const isBarcodeAdded = useCallback(
+    async (barcode: string) => {
+      if (!storeId) return false;
+      try {
+        await productsApi.getMasterProductByBarcode(barcode, storeId);
+        return false;
+      } catch (err) {
+        return isAlreadyAddedError(err);
+      }
+    },
+    [storeId]
+  );
+
+  const unselect = useCallback((ids: number[]) => {
+    setSelectedIds((prev) => {
+      if (!ids.some((id) => prev[id])) return prev;
+      const next = { ...prev };
+      for (const id of ids) delete next[id];
+      return next;
+    });
+  }, []);
+
+  const markAdded = useCallback(
+    (ids: number[]) => {
+      setItems((prev) =>
+        prev.map((item) => (ids.includes(item.id) ? { ...item, alreadyAdded: true } : item))
+      );
+      unselect(ids);
+    },
+    [unselect]
+  );
+
   const loadMasterProducts = useCallback(async () => {
+    const request = ++loadRequest.current;
     setLoading(true);
     setError(null);
     try {
       const raw = await productsApi.getMasterProducts({
         search: query.trim() || undefined,
+        store_id: storeId || undefined,
         page,
         limit: PAGE_LIMIT,
         ...(scopeFilter === 'shops' ? { is_shops: true } : {}),
         ...(scopeFilter === 'restaurant' ? { is_restaurant: true } : {}),
       });
-      const normalized = normalizeMasterProducts(raw);
+      const { page: normalized, barcodeAdded } = await markAddedByBarcode(
+        normalizeMasterProducts(raw),
+        query,
+        isBarcodeAdded
+      );
+      if (request !== loadRequest.current) return;
       setItems(normalized.items);
       setTotal(normalized.total);
+      unselect(normalized.items.filter((item) => item.alreadyAdded).map((item) => item.id));
+      setBarcodeNotice(barcodeAdded ? ALREADY_ADDED_MESSAGE : '');
     } catch (err) {
+      if (request !== loadRequest.current) return;
       setError(getReadableErrorMessage(err, 'Master katalog mahsulotlarini yuklab bo‘lmadi'));
     } finally {
-      setLoading(false);
+      if (request === loadRequest.current) setLoading(false);
     }
-  }, [query, page, scopeFilter]);
+  }, [query, page, scopeFilter, storeId, isBarcodeAdded, unselect]);
 
   useEffect(() => {
     void loadMasterProducts();
@@ -171,6 +226,13 @@ export const MasterCatalogScreen: React.FC = () => {
         showToast('Shtrix-kod bo‘yicha master mahsulot topilmadi', 'search_off');
       }
     } catch (err) {
+      if (isAlreadyAddedError(err)) {
+        // Show the product itself, with its badge
+        setScopeFilter('all');
+        setPage(1);
+        setQuery(code.trim());
+        if (query === code.trim() && page === 1 && scopeFilter === 'all') void loadMasterProducts();
+      }
       const message = getReadableErrorMessage(err, 'Shtrix-kod bo‘yicha master mahsulot topilmadi');
       setBarcodeNotice(message);
       showToast(message, 'info');
@@ -243,11 +305,13 @@ export const MasterCatalogScreen: React.FC = () => {
         'check_circle'
       );
       setSelectedMaster(null);
+      markAdded([selectedMaster.id]);
       void refreshProducts(store.id);
       if (warehouseSpec.create) {
         void refreshWarehouse(store.id);
       }
     } catch (err) {
+      if (isAlreadyAddedError(err)) markAdded([selectedMaster.id]);
       setImportError(getReadableErrorMessage(err, 'Mahsulotni do‘konga qo‘shib bo‘lmadi'));
     } finally {
       setImporting(false);
@@ -257,6 +321,7 @@ export const MasterCatalogScreen: React.FC = () => {
   const selectedCount = useMemo(() => Object.keys(selectedIds).length, [selectedIds]);
 
   const toggleSelectItem = (item: MasterProductItem) => {
+    if (item.alreadyAdded) return;
     setSelectedIds((prev) => {
       if (prev[item.id]) {
         const next = { ...prev };
@@ -418,12 +483,25 @@ export const MasterCatalogScreen: React.FC = () => {
         'check_circle'
       );
       setBulkModalOpen(false);
+      markAdded(payloadProducts.map((p) => p.master_product_id));
       setSelectedIds({});
       void refreshProducts(store.id);
       if (bulkWarehouseEnabled || payloadProducts.some((p) => p.warehouse_item?.create)) {
         void refreshWarehouse(store.id);
       }
     } catch (err) {
+      if (isAlreadyAddedError(err)) {
+        // One such product rejects the whole request and the server does not name it
+        const added = await findAddedIds(bulkDrafts.map((d) => d.item), isBarcodeAdded);
+        markAdded(added);
+        setBulkDrafts((prev) => prev.filter((d) => !added.includes(d.item.id)));
+        setBulkError(
+          added.length > 0
+            ? `${added.length} ta mahsulot do‘konda avvaldan bor, ro‘yxatdan olib tashlandi. Qolganini qo‘shish uchun qayta yuboring.`
+            : 'Tanlangan mahsulotlardan ba’zilari do‘konda avvaldan bor. Ularni olib tashlab, qayta yuboring.'
+        );
+        return;
+      }
       setBulkError(
         getReadableErrorMessage(err, 'Ko‘p mahsulotlarni qo‘shishda xatolik yuz berdi')
       );
@@ -595,17 +673,19 @@ export const MasterCatalogScreen: React.FC = () => {
                           alt={item.name}
                           className="w-full h-full object-cover"
                         />
-                        <label
-                          title="Ko‘pini qo‘shish uchun tanlash"
-                          className="absolute top-1 left-1 w-5 h-5 rounded bg-white/95 dark:bg-slate-900/95 border border-outline-variant flex items-center justify-center cursor-pointer shadow-xs"
-                        >
-                          <input
-                            type="checkbox"
-                            checked={isSelected}
-                            onChange={() => toggleSelectItem(item)}
-                            className="w-3.5 h-3.5 accent-primary cursor-pointer"
-                          />
-                        </label>
+                        {!item.alreadyAdded && (
+                          <label
+                            title="Ko‘pini qo‘shish uchun tanlash"
+                            className="absolute top-1 left-1 w-5 h-5 rounded bg-white/95 dark:bg-slate-900/95 border border-outline-variant flex items-center justify-center cursor-pointer shadow-xs"
+                          >
+                            <input
+                              type="checkbox"
+                              checked={isSelected}
+                              onChange={() => toggleSelectItem(item)}
+                              className="w-3.5 h-3.5 accent-primary cursor-pointer"
+                            />
+                          </label>
+                        )}
                       </div>
                       <div className="min-w-0 flex-1">
                         <div className="text-[11px] font-semibold text-primary truncate">
@@ -635,16 +715,23 @@ export const MasterCatalogScreen: React.FC = () => {
                           <span>Narx do‘konda belgilanadi</span>
                         )}
                       </div>
-                      <button
-                        type="button"
-                        onClick={() => openImportModal(item)}
-                        className="h-9 px-3.5 rounded-xl bg-primary text-on-primary text-xs font-bold hover:bg-primary-container transition-colors cursor-pointer inline-flex items-center gap-1 shrink-0"
-                      >
-                        <span className="material-symbols-outlined text-[16px]">
-                          add_shopping_cart
+                      {item.alreadyAdded ? (
+                        <span className="h-9 px-3 rounded-xl bg-primary/10 text-primary text-xs font-bold inline-flex items-center gap-1 shrink-0">
+                          <span className="material-symbols-outlined text-[16px]">check_circle</span>
+                          <span>Avval qo‘shilgan</span>
                         </span>
-                        <span>Qo‘shish</span>
-                      </button>
+                      ) : (
+                        <button
+                          type="button"
+                          onClick={() => openImportModal(item)}
+                          className="h-9 px-3.5 rounded-xl bg-primary text-on-primary text-xs font-bold hover:bg-primary-container transition-colors cursor-pointer inline-flex items-center gap-1 shrink-0"
+                        >
+                          <span className="material-symbols-outlined text-[16px]">
+                            add_shopping_cart
+                          </span>
+                          <span>Qo‘shish</span>
+                        </button>
+                      )}
                     </div>
                   </div>
                 );

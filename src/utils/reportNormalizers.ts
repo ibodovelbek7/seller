@@ -47,6 +47,7 @@ export interface MasterProductItem {
   suggestedPrice: number | null;
   imageUrl: string | null;
   brand: string | null;
+  alreadyAdded: boolean;
 }
 
 export interface NormalizedMasterProducts {
@@ -425,6 +426,7 @@ export function normalizeMasterProducts(raw: unknown): NormalizedMasterProducts 
         suggestedPrice: pickNumber(rec, ['price', 'suggested_price', 'recommended_price', 'default_price']),
         imageUrl: pickString(rec, ['image_url', 'thumbnail_url', 'image']) ?? firstImg ?? null,
         brand: extractLocalizedText(rec.brand_name ?? rec.brand, '') || null,
+        alreadyAdded: rec.already_added === true,
       };
     })
     .filter((item): item is MasterProductItem => item !== null);

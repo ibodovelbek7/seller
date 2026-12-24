@@ -556,6 +556,7 @@ export const productsApi = {
     is_restaurant?: boolean;
     brand?: string;
     is_active?: boolean;
+    store_id?: string;
     page?: number;
     limit?: number;
   }): Promise<unknown> {

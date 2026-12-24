@@ -158,7 +158,7 @@ export const ProductsScreen: React.FC = () => {
     list = [...list].sort((a, b) => {
       switch (filters.sortBy) {
         case 'newest':
-          return b.createdAt - a.createdAt;
+          return Number(b.id) - Number(a.id);
         case 'price_asc':
           return getFinalPrice(a) - getFinalPrice(b);
         case 'price_desc':
@@ -169,7 +169,7 @@ export const ProductsScreen: React.FC = () => {
           return a.name.uz.localeCompare(b.name.uz);
         case 'popular':
         default:
-          return b.soldCount - a.soldCount;
+          return b.soldCount - a.soldCount || Number(b.id) - Number(a.id);
       }
     });
 
