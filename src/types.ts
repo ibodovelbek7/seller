@@ -107,6 +107,10 @@ export interface GalleryPhoto {
   url: string;
   label: string;
   isCover?: boolean;
+  /** Set for a picture chosen here that is not on the server yet. */
+  file?: File;
+  status?: 'pending' | 'approved' | 'rejected';
+  rejectionReason?: string | null;
 }
 
 export interface Store {

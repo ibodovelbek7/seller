@@ -162,6 +162,16 @@ export interface StoreQrDto {
   qr_code_base64?: string | null;
 }
 
+export interface StoreMediaDto {
+  id: number;
+  media_type: string;
+  url: string;
+  is_logo: boolean;
+  display_order: number;
+  moderation_status: 'pending' | 'approved' | 'rejected';
+  rejection_reason: string | null;
+}
+
 export const storesApi = {
   getServiceRegions() {
     return apiDirect<StoreRegion[]>('/api/v1/customer/regions', { skipAuth: true });
@@ -289,6 +299,37 @@ export const storesApi = {
       method: 'POST',
       body: fd,
       timeoutMs: 30000,
+    });
+  },
+
+  getStoreMedia(storeId: number | string): Promise<{ gallery: StoreMediaDto[] }> {
+    return apiDirect<{ gallery: StoreMediaDto[] }>(`/api/v1/commerce/stores/${storeId}/media`, {
+      query: { include_unapproved: true },
+    });
+  },
+
+  uploadGalleryImage(storeId: number | string, file: File): Promise<StoreMediaDto> {
+    const body = new FormData();
+    body.set('image', file);
+    body.set('media_type', 'image');
+    return apiDirect<StoreMediaDto>(`/api/v1/commerce/stores/${storeId}/gallery`, {
+      method: 'POST',
+      body,
+      timeoutMs: 60000,
+    });
+  },
+
+  deleteGalleryMedia(storeId: number | string, mediaId: number | string) {
+    return apiDirect<{ detail: string }>(
+      `/api/v1/commerce/stores/${storeId}/gallery/${mediaId}`,
+      { method: 'DELETE' }
+    );
+  },
+
+  reorderGallery(storeId: number | string, mediaIds: number[]) {
+    return apiDirect<{ status: string }>(`/api/v1/commerce/stores/${storeId}/gallery/reorder`, {
+      method: 'PUT',
+      body: { media_ids: mediaIds },
     });
   },
 

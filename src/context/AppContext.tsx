@@ -1066,7 +1066,7 @@ interface AppContextValue {
     >
   ) => void;
   saveStoreWorkingHours: (storeId: string, is247: boolean, workingHours: DaySchedule[]) => Promise<void>;
-  saveStoreGallery: (storeId: string, gallery: GalleryPhoto[]) => void;
+  applyStoreGallery: (storeId: string, gallery: GalleryPhoto[]) => void;
   openQuickStock: (productId: string) => void;
   closeQuickStock: () => void;
   updateProductStock: (productId: string, newStock: number, newThreshold?: number) => Promise<void>;
@@ -2570,8 +2570,8 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     }
   };
 
-  const saveStoreGallery: AppContextValue['saveStoreGallery'] = () => {
-    showToast('Galereya rasmlari markaziy operator orqali yangilanadi', 'info');
+  const applyStoreGallery: AppContextValue['applyStoreGallery'] = (storeId, gallery) => {
+    setStores((prev) => prev.map((s) => (s.id === storeId ? { ...s, gallery } : s)));
   };
 
   const openQuickStock = (productId: string) => setQuickStockProductId(productId);
@@ -4692,7 +4692,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         updateStoreLocation,
         updateStoreInfo,
         saveStoreWorkingHours,
-        saveStoreGallery,
+        applyStoreGallery,
         openQuickStock,
         closeQuickStock,
         updateProductStock,

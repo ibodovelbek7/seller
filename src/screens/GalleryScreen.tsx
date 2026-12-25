@@ -1,52 +1,125 @@
-import React, { useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { AppShell } from '../components/AppShell';
 import { SafeImage } from '../components/SafeImage';
 import { useApp } from '../context/AppContext';
+import { ApiClientError, getReadableErrorMessage, resolveMediaUrl } from '../services/apiClient';
+import { StoreMediaDto, storesApi } from '../services/storesApi';
 import { GalleryPhoto } from '../types';
 
-export const GalleryScreen: React.FC = () => {
-  const { stores, selectedStoreId, saveStoreGallery, showToast } = useApp();
-  const store = stores.find((s) => s.id === selectedStoreId) || stores[0];
+const MAX_PHOTOS = 15;
+const MAX_FILE_BYTES = 10 * 1024 * 1024;
 
-  const [photos, setPhotos] = useState<GalleryPhoto[]>(() =>
-    Array.isArray(store?.gallery) ? store.gallery.map((g) => ({ ...g })) : []
+const STATUS_LABELS: Partial<Record<NonNullable<GalleryPhoto['status']>, string>> = {
+  pending: 'Tekshiruvda',
+  rejected: 'Rad etilgan',
+};
+
+function toPhoto(media: StoreMediaDto, index: number): GalleryPhoto {
+  return {
+    id: String(media.id),
+    url: resolveMediaUrl(media.url),
+    label: media.media_type === 'video' ? 'Video' : `Rasm #${index + 1}`,
+    isCover: index === 0,
+    status: media.moderation_status,
+    rejectionReason: media.rejection_reason,
+  };
+}
+
+function coverFirst(photos: GalleryPhoto[]): GalleryPhoto[] {
+  const cover = photos.find((p) => p.isCover) || photos[0];
+  return cover ? [cover, ...photos.filter((p) => p.id !== cover.id)] : [];
+}
+
+function photoTag(photo: GalleryPhoto): string {
+  if (photo.file) return 'Saqlanmagan';
+  return (photo.status && STATUS_LABELS[photo.status]) || photo.label;
+}
+
+export const GalleryScreen: React.FC = () => {
+  const { stores, selectedStoreId, applyStoreGallery, showToast } = useApp();
+  const store = stores.find((s) => s.id === selectedStoreId) || stores[0];
+  const storeId = store?.id;
+
+  const [photos, setPhotos] = useState<GalleryPhoto[]>([]);
+  const [removedIds, setRemovedIds] = useState<string[]>([]);
+  const [isDirty, setIsDirty] = useState(false);
+  const [loadState, setLoadState] = useState<'loading' | 'ready' | 'error'>('loading');
+  const [uploadState, setUploadState] = useState<{ fileName: string; progress: number } | null>(
+    null
   );
-  const [uploadState, setUploadState] = useState<{
-    fileName: string;
-    progress: number;
-  } | null>(null);
+  const [isSaving, setIsSaving] = useState(false);
   const [dragIndex, setDragIndex] = useState<number | null>(null);
+  const previewUrls = useRef<string[]>([]);
+  const loadId = useRef(0);
 
   const coverPhoto = photos.find((p) => p.isCover) || photos[0];
   const gridPhotos = photos.filter((p) => p.id !== coverPhoto?.id);
+  const locked = isSaving || loadState !== 'ready';
 
-  const handleFileUpload = (e: React.ChangeEvent<HTMLInputElement>) => {
-    const file = e.target.files?.[0];
-    if (!file) return;
+  const loadGallery = useCallback(async () => {
+    if (!storeId) return;
+    const current = ++loadId.current;
+    setLoadState('loading');
+    setPhotos([]);
+    setRemovedIds([]);
+    setIsDirty(false);
+    try {
+      const media = await storesApi.getStoreMedia(storeId);
+      if (current !== loadId.current) return;
+      setPhotos(media.gallery.map(toPhoto));
+      setLoadState('ready');
+    } catch {
+      if (current === loadId.current) setLoadState('error');
+    }
+  }, [storeId]);
 
-    const reader = new FileReader();
-    setUploadState({ fileName: file.name, progress: 25 });
-
-    reader.onload = () => {
-      const dataUrl = reader.result as string;
-      setUploadState({ fileName: file.name, progress: 78 });
-      window.setTimeout(() => {
-        const newPhoto: GalleryPhoto = {
-          id: `gal-${Date.now()}`,
-          url: dataUrl,
-          label: 'Yangi rasm',
-          isCover: photos.length === 0,
-        };
-        setPhotos((prev) => [...prev, newPhoto]);
-        setUploadState(null);
-        showToast('Yangi rasm galereyaga qo‘shildi', 'add_photo_alternate');
-      }, 450);
+  useEffect(() => {
+    void loadGallery();
+    return () => {
+      loadId.current += 1;
     };
-    reader.readAsDataURL(file);
+  }, [loadGallery]);
+
+  useEffect(
+    () => () => {
+      previewUrls.current.forEach((url) => URL.revokeObjectURL(url));
+    },
+    []
+  );
+
+  const handleFileUpload = (e: React.ChangeEvent<HTMLInputElement>, asCover = false) => {
+    const file = e.target.files?.[0];
     e.target.value = '';
+    if (!file || locked) return;
+    if (file.type && !file.type.startsWith('image/')) {
+      showToast('Faqat rasm tanlang', 'error');
+      return;
+    }
+    if (file.size > MAX_FILE_BYTES) {
+      showToast('Rasm hajmi 10 MB dan oshmasligi kerak', 'error');
+      return;
+    }
+    if (photos.length >= MAX_PHOTOS) {
+      showToast(`Galereyaga ko‘pi bilan ${MAX_PHOTOS} ta rasm qo‘shiladi`, 'error');
+      return;
+    }
+
+    const url = URL.createObjectURL(file);
+    previewUrls.current.push(url);
+    setPhotos((prev) => {
+      const isCover = asCover || prev.length === 0;
+      const added: GalleryPhoto = { id: url, url, label: 'Yangi rasm', isCover, file };
+      return [...prev.map((p) => (isCover ? { ...p, isCover: false } : p)), added];
+    });
+    setIsDirty(true);
+    showToast('Rasm qo‘shildi. Yuborish uchun «Galereyani saqlash»ni bosing', 'add_photo_alternate');
   };
 
   const handleDeletePhoto = (id: string) => {
+    if (locked) return;
+    const photo = photos.find((p) => p.id === id);
+    if (!photo) return;
+    if (!photo.file) setRemovedIds((prev) => [...prev, id]);
     setPhotos((prev) => {
       const next = prev.filter((p) => p.id !== id);
       if (next.length > 0 && !next.some((p) => p.isCover)) {
@@ -54,29 +127,96 @@ export const GalleryScreen: React.FC = () => {
       }
       return next;
     });
-    showToast('Rasm galereyadan o‘chirildi', 'delete');
+    setIsDirty(true);
   };
 
   const handleSetCover = (id: string) => {
-    setPhotos((prev) =>
-      prev.map((p) => ({
-        ...p,
-        isCover: p.id === id,
-      }))
-    );
-    showToast('Asosiy muqova yangilandi', 'star');
+    if (locked) return;
+    setPhotos((prev) => prev.map((p) => ({ ...p, isCover: p.id === id })));
+    setIsDirty(true);
   };
 
   const moveGridPhoto = (fromIdx: number, toIdx: number) => {
-    if (toIdx < 0 || toIdx >= gridPhotos.length) return;
+    if (locked || toIdx < 0 || toIdx >= gridPhotos.length) return;
     const reordered = [...gridPhotos];
     const [moved] = reordered.splice(fromIdx, 1);
     reordered.splice(toIdx, 0, moved);
     setPhotos(coverPhoto ? [coverPhoto, ...reordered] : reordered);
+    setIsDirty(true);
   };
 
-  const handleSaveGallery = () => {
-    saveStoreGallery(store.id, photos);
+  const handleSaveGallery = async () => {
+    if (!storeId || locked) return;
+    if (!isDirty) {
+      showToast('O‘zgarish yo‘q', 'info');
+      return;
+    }
+
+    // Each finished step is written back to the screen, so pressing save again
+    // after a failure continues from there and uploads nothing twice.
+    const session = loadId.current;
+    const isCurrent = () => session === loadId.current;
+    let working = coverFirst(photos);
+    const newCount = working.filter((p) => p.file).length;
+    let uploaded = 0;
+    setIsSaving(true);
+    try {
+      for (const photo of working) {
+        if (!photo.file) continue;
+        setUploadState({
+          fileName: photo.file.name,
+          progress: Math.round(((uploaded + 0.5) / newCount) * 100),
+        });
+        const media = await storesApi.uploadGalleryImage(storeId, photo.file);
+        uploaded += 1;
+        const saved: GalleryPhoto = {
+          ...photo,
+          id: String(media.id),
+          url: resolveMediaUrl(media.url),
+          file: undefined,
+          status: media.moderation_status,
+        };
+        working = working.map((p) => (p.id === photo.id ? saved : p));
+        if (isCurrent()) setPhotos(working);
+      }
+
+      for (const id of removedIds) {
+        try {
+          await storesApi.deleteGalleryMedia(storeId, id);
+        } catch (err) {
+          // Already deleted elsewhere: the result is the one asked for.
+          if (!(err instanceof ApiClientError && err.status === 404)) throw err;
+        }
+        if (isCurrent()) setRemovedIds((prev) => prev.filter((r) => r !== id));
+      }
+
+      if (working.length > 0) {
+        await storesApi.reorderGallery(storeId, working.map((p) => Number(p.id)));
+      }
+
+      const gallery = working.map((p, index) => ({
+        ...p,
+        label: p.label === 'Video' ? p.label : `Rasm #${index + 1}`,
+        isCover: index === 0,
+      }));
+      applyStoreGallery(storeId, gallery);
+      if (isCurrent()) {
+        setPhotos(gallery);
+        setIsDirty(false);
+      }
+      const hasPending = uploaded > 0 && gallery.some((p) => p.status === 'pending');
+      showToast(
+        hasPending
+          ? 'Galereya saqlandi. Yangi rasmlar admin tasdig‘iga yuborildi'
+          : 'Galereya saqlandi',
+        'check_circle'
+      );
+    } catch (err) {
+      showToast(getReadableErrorMessage(err, 'Galereyani saqlab bo‘lmadi'), 'error');
+    } finally {
+      setUploadState(null);
+      setIsSaving(false);
+    }
   };
 
   return (
@@ -86,19 +226,20 @@ export const GalleryScreen: React.FC = () => {
         <div className="flex items-center justify-between">
           <div className="flex items-center gap-2">
             <span className="text-lg font-bold text-on-surface dark:text-white">
-              {(store.name || '').split(' ').slice(0, 2).join(' ')}
+              {(store?.name || '').split(' ').slice(0, 2).join(' ')}
             </span>
             <span className="px-2.5 py-0.5 rounded-full bg-secondary-container text-on-secondary-container text-xs font-semibold tabular-nums">
-              {photos.length} / 15 ta rasm
+              {photos.length} / {MAX_PHOTOS} ta rasm
             </span>
           </div>
           <button
             type="button"
             onClick={handleSaveGallery}
-            className="px-3 py-1.5 rounded-lg bg-surface-container-high dark:bg-slate-800 text-primary hover:bg-surface-container-highest transition-colors text-xs font-semibold flex items-center gap-1 active:scale-95 cursor-pointer"
+            disabled={locked}
+            className="disabled:opacity-60 disabled:cursor-not-allowed px-3 py-1.5 rounded-lg bg-surface-container-high dark:bg-slate-800 text-primary hover:bg-surface-container-highest transition-colors text-xs font-semibold flex items-center gap-1 active:scale-95 cursor-pointer"
           >
             <span className="material-symbols-outlined text-[18px]">cloud_done</span>
-            <span>Saqlash</span>
+            <span>{isSaving ? 'Saqlanmoqda...' : 'Saqlash'}</span>
           </button>
         </div>
 
@@ -141,7 +282,7 @@ export const GalleryScreen: React.FC = () => {
           </label>
         </div>
 
-        {/* Upload Progress Simulation */}
+        {/* Upload Progress */}
         {uploadState && (
           <div className="rounded-xl bg-surface-container-lowest dark:bg-slate-900 p-3 shadow-sm flex flex-col gap-2">
             <div className="flex items-center justify-between">
@@ -160,13 +301,6 @@ export const GalleryScreen: React.FC = () => {
                   </span>
                 </div>
               </div>
-              <button
-                type="button"
-                onClick={() => setUploadState(null)}
-                className="w-8 h-8 flex items-center justify-center text-on-surface-variant hover:text-error rounded-full cursor-pointer"
-              >
-                <span className="material-symbols-outlined text-[18px]">close</span>
-              </button>
             </div>
             <div className="w-full bg-surface-container rounded-full h-1.5 overflow-hidden">
               <div
@@ -174,6 +308,26 @@ export const GalleryScreen: React.FC = () => {
                 style={{ width: `${uploadState.progress}%` }}
               />
             </div>
+          </div>
+        )}
+
+        {loadState === 'loading' && (
+          <p className="text-sm text-center text-on-surface-variant dark:text-slate-400 py-4">
+            Galereya yuklanmoqda...
+          </p>
+        )}
+        {loadState === 'error' && (
+          <div className="flex flex-col items-center gap-2 py-4">
+            <p className="text-sm text-on-surface-variant dark:text-slate-400">
+              Galereyani yuklab bo‘lmadi
+            </p>
+            <button
+              type="button"
+              onClick={() => void loadGallery()}
+              className="px-4 h-10 rounded-lg bg-surface-container-high dark:bg-slate-800 text-primary text-sm font-semibold cursor-pointer"
+            >
+              Qayta urinish
+            </button>
           </div>
         )}
 
@@ -200,7 +354,12 @@ export const GalleryScreen: React.FC = () => {
                 <span className="material-symbols-outlined material-symbols-filled text-[16px] text-amber-500">
                   star
                 </span>
-                <span className="text-xs font-semibold text-on-surface">Asosiy muqova</span>
+                <span className="text-xs font-semibold text-on-surface">
+                  Asosiy muqova
+                  {coverPhoto.file || coverPhoto.status !== 'approved'
+                    ? ` · ${photoTag(coverPhoto)}`
+                    : ''}
+                </span>
               </div>
               <div className="absolute bottom-3 right-3 flex items-center gap-2">
                 <label className="h-10 px-3.5 rounded-lg bg-surface-container-lowest/90 backdrop-blur-md text-on-surface hover:bg-white text-xs font-semibold flex items-center gap-1.5 shadow-sm active:scale-95 transition-all cursor-pointer">
@@ -209,7 +368,7 @@ export const GalleryScreen: React.FC = () => {
                   <input
                     accept="image/*"
                     type="file"
-                    onChange={handleFileUpload}
+                    onChange={(e) => handleFileUpload(e, true)}
                     className="sr-only"
                   />
                 </label>
@@ -268,8 +427,10 @@ export const GalleryScreen: React.FC = () => {
 
                 {/* Top Row */}
                 <div className="absolute top-2 inset-x-2 flex items-center justify-between">
-                  <span className="px-2 py-0.5 rounded-md bg-black/45 backdrop-blur-md text-white text-[11px] font-medium">
-                    {photo.label}
+                  <span
+                    title={photo.rejectionReason || undefined}
+                    className="px-2 py-0.5 rounded-md bg-black/45 backdrop-blur-md text-white text-[11px] font-medium">
+                    {photoTag(photo)}
                   </span>
                   <button
                     type="button"
@@ -323,10 +484,11 @@ export const GalleryScreen: React.FC = () => {
           <button
             type="button"
             onClick={handleSaveGallery}
-            className="w-full h-12 rounded-xl bg-primary hover:bg-primary-container text-on-primary text-sm font-semibold flex items-center justify-center gap-2 shadow-md active:scale-[0.98] transition-all cursor-pointer"
+            disabled={locked}
+            className="disabled:opacity-60 disabled:cursor-not-allowed w-full h-12 rounded-xl bg-primary hover:bg-primary-container text-on-primary text-sm font-semibold flex items-center justify-center gap-2 shadow-md active:scale-[0.98] transition-all cursor-pointer"
           >
             <span className="material-symbols-outlined text-[20px]">check_circle</span>
-            <span>Galereyani saqlash</span>
+            <span>{isSaving ? 'Saqlanmoqda...' : 'Galereyani saqlash'}</span>
           </button>
         </div>
       </div>
