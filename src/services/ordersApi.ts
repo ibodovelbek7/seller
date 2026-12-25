@@ -92,12 +92,11 @@ export interface CommerceOrderDetailDto {
   order_type?: 'delivery' | 'pickup' | string;
   payment_method?: string;
   payment_status?: string;
-  subtotal?: number;
-  delivery_fee?: number;
+  subtotal: number;
+  delivering_fee: number;
   service_fee?: number;
-  discount?: number;
   discount_amount?: number;
-  total: number;
+  total_amount: number;
   recipient_name?: string | null;
   recipient_phone?: string | null;
   customer_name?: string | null;
@@ -117,14 +116,16 @@ export interface CommerceOrderDetailDto {
   delivered_at?: string | null;
   items: Array<{
     id?: number;
-    product_id?: number;
+    product_id?: number | null;
+    item_name?: string;
     product_name?: string;
-    name?: string | Record<string, string>;
+    /** Kasr bo‘lishi mumkin: 1.1 kg. */
     quantity: number;
-    price: number;
-    total?: number;
-    image_url?: string | null;
-    selected_options?: Array<{ name?: string; price?: number }>;
+    sale_unit?: string;
+    price_snapshot: number;
+    total_item_amount: number;
+    item_image_url?: string | null;
+    comment?: string | null;
   }>;
   [key: string]: unknown;
 }

@@ -3,6 +3,7 @@ import { AppShell } from '../components/AppShell';
 import { useApp } from '../context/AppContext';
 import { formatSum } from '../data/seedData';
 import { Order, OrderStatus } from '../types';
+import { formatQuantity } from '../utils/orderItems';
 
 type OrderTab = 'all' | OrderStatus;
 
@@ -543,7 +544,7 @@ export const OrdersScreen: React.FC = () => {
                             {order.itemsSummary}
                           </span>
                           <span className="text-[11px] font-semibold text-outline shrink-0">
-                            {order.itemCount} ta
+                            {formatQuantity(order.itemCount)} ta
                           </span>
                         </div>
                         {order.note && (

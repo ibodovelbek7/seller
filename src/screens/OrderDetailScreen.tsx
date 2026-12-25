@@ -1,11 +1,12 @@
-import React, { useMemo, useRef, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { AppShell } from '../components/AppShell';
 import { SafeImage } from '../components/SafeImage';
 import { useApp } from '../context/AppContext';
 import { formatSum } from '../data/seedData';
 import { getReadableErrorMessage } from '../services/apiClient';
-import { ordersApi } from '../services/ordersApi';
+import { ordersApi, type CommerceOrderDetailDto } from '../services/ordersApi';
 import { OrderStatus } from '../types';
+import { mapOrderLines, parseItemsSummary } from '../utils/orderItems';
 
 const STEPS: { status: OrderStatus; label: string; icon: string }[] = [
   { status: 'pending', label: 'Yangi', icon: 'notifications_active' },
@@ -26,7 +27,6 @@ export const OrderDetailScreen: React.FC = () => {
   const {
     orders,
     stores,
-    products,
     selectedOrderId,
     updateOrderStatus,
     navigate,
@@ -63,38 +63,35 @@ export const OrderDetailScreen: React.FC = () => {
     }
   };
 
-  const parsedItems = useMemo(() => {
-    if (!order) return [];
-    const parts = order.itemsSummary.split(',').map((s) => s.trim()).filter(Boolean);
-    const totalQty = parts.reduce((acc, p) => {
-      const m = p.match(/^(\d+)\s*[×x]/i);
-      return acc + (m ? Number(m[1]) : 1);
-    }, 0) || 1;
+  // Miqdor va narxlar serverdagi buyurtma qatorlaridan olinadi.
+  const [detail, setDetail] = useState<CommerceOrderDetailDto | null>(null);
+  const [detailFailed, setDetailFailed] = useState(false);
+  const orderId = order?.id;
+  const orderStatus = order?.status;
+  useEffect(() => {
+    const numericId = Number(orderId);
+    if (!Number.isFinite(numericId) || numericId <= 0) return;
+    let active = true;
+    setDetailFailed(false);
+    ordersApi
+      .getOrderDetail(numericId)
+      .then((res) => {
+        if (active) setDetail(res);
+      })
+      .catch(() => {
+        if (active) setDetailFailed(true);
+      });
+    return () => {
+      active = false;
+    };
+  }, [orderId, orderStatus]);
 
-    return parts.map((part, idx) => {
-      const match = part.match(/^(\d+)\s*[×x]\s*(.+)$/i);
-      const qty = match ? Number(match[1]) : 1;
-      const name = match ? match[2].trim() : part;
-      const matchedProduct = products.find(
-        (pr) =>
-          pr.storeId === order.storeId &&
-          (name.toLowerCase().includes(pr.name.uz.toLowerCase().slice(0, 8)) ||
-            pr.name.uz.toLowerCase().includes(name.toLowerCase().slice(0, 8)))
-      );
-      const lineShare = Math.round((order.totalAmount * qty) / totalQty);
-      const unitPrice = matchedProduct
-        ? Math.round(matchedProduct.price * (1 - matchedProduct.discountPercent / 100))
-        : Math.round(lineShare / qty);
-      return {
-        id: `${order.id}-item-${idx}`,
-        name,
-        qty,
-        unitPrice,
-        lineTotal: matchedProduct ? unitPrice * qty : lineShare,
-        image: matchedProduct?.images[0],
-      };
-    });
-  }, [order, products]);
+  const currentDetail = detail && String(detail.id) === orderId ? detail : null;
+  const itemsSummary = order?.itemsSummary ?? '';
+  const lines = useMemo(
+    () => (currentDetail ? mapOrderLines(currentDetail.items) : parseItemsSummary(itemsSummary)),
+    [currentDetail, itemsSummary]
+  );
 
   if (!order) {
     return (
@@ -108,8 +105,6 @@ export const OrderDetailScreen: React.FC = () => {
 
   const currentStepIndex = STEPS.findIndex((s) => s.status === order.status);
   const isCancelled = order.status === 'cancelled';
-  const deliveryFee = order.deliveryType === 'delivery' ? 12000 : 0;
-  const subtotal = Math.max(0, order.totalAmount - deliveryFee);
   const platformFee = Math.round(order.totalAmount * 0.08);
   const netStoreIncome = Math.max(0, order.totalAmount - platformFee);
 
@@ -242,12 +237,12 @@ export const OrderDetailScreen: React.FC = () => {
                   Buyurtma tarkibi
                 </h3>
                 <span className="px-2 py-0.5 rounded-full bg-surface-container dark:bg-slate-800 text-xs font-bold tabular-nums">
-                  {order.itemCount} dona
+                  {lines.length} xil
                 </span>
               </div>
 
               <div className="divide-y divide-surface-container dark:divide-slate-800">
-                {parsedItems.map((item) => (
+                {lines.map((item) => (
                   <div key={item.id} className="py-3 first:pt-1 last:pb-1 flex items-center justify-between gap-3">
                     <div className="flex items-center gap-3 min-w-0">
                       <div className="w-12 h-12 rounded-xl overflow-hidden bg-surface-container-low dark:bg-slate-800 shrink-0">
@@ -263,16 +258,26 @@ export const OrderDetailScreen: React.FC = () => {
                           {item.name}
                         </p>
                         <p className="text-xs text-outline tabular-nums">
-                          {item.qty} × {formatSum(item.unitPrice)} so‘m
+                          {item.quantityLabel}
+                          {item.unitPrice !== undefined && ` × ${formatSum(item.unitPrice)} so‘m`}
                         </p>
+                        {item.comment && <p className="text-xs text-outline">{item.comment}</p>}
                       </div>
                     </div>
-                    <span className="text-sm font-bold text-on-surface dark:text-white shrink-0 tabular-nums">
-                      {formatSum(item.lineTotal)} so‘m
-                    </span>
+                    {item.lineTotal !== undefined && (
+                      <span className="text-sm font-bold text-on-surface dark:text-white shrink-0 tabular-nums">
+                        {formatSum(item.lineTotal)} so‘m
+                      </span>
+                    )}
                   </div>
                 ))}
               </div>
+
+              {detailFailed && !currentDetail && (
+                <p className="text-xs text-error">
+                  Mahsulot narxlarini yuklab bo‘lmadi. Sahifani yangilang.
+                </p>
+              )}
 
               {order.note && (
                 <div className="p-3 rounded-xl bg-amber-50 dark:bg-amber-950/40 border border-amber-200/70 dark:border-amber-800/50 flex items-start gap-2.5">
@@ -314,14 +319,36 @@ export const OrderDetailScreen: React.FC = () => {
               <div className="space-y-2 text-xs">
                 <div className="flex items-center justify-between text-on-surface-variant dark:text-slate-300">
                   <span>Mahsulotlar qiymati</span>
-                  <span className="font-semibold tabular-nums">{formatSum(subtotal)} so‘m</span>
+                  <span className="font-semibold tabular-nums">
+                    {currentDetail ? `${formatSum(currentDetail.subtotal)} so‘m` : '—'}
+                  </span>
                 </div>
                 <div className="flex items-center justify-between text-on-surface-variant dark:text-slate-300">
                   <span>Yetkazib berish xizmati</span>
                   <span className="font-semibold tabular-nums">
-                    {deliveryFee > 0 ? `${formatSum(deliveryFee)} so‘m` : 'Bepul (Samovivoz)'}
+                    {order.deliveryType !== 'delivery'
+                      ? 'Bepul (Samovivoz)'
+                      : currentDetail
+                      ? `${formatSum(currentDetail.delivering_fee)} so‘m`
+                      : '—'}
                   </span>
                 </div>
+                {!!currentDetail?.service_fee && (
+                  <div className="flex items-center justify-between text-on-surface-variant dark:text-slate-300">
+                    <span>Servis haqi</span>
+                    <span className="font-semibold tabular-nums">
+                      {formatSum(currentDetail.service_fee)} so‘m
+                    </span>
+                  </div>
+                )}
+                {!!currentDetail?.discount_amount && (
+                  <div className="flex items-center justify-between text-on-surface-variant dark:text-slate-300">
+                    <span>Chegirma</span>
+                    <span className="font-semibold tabular-nums">
+                      -{formatSum(currentDetail.discount_amount)} so‘m
+                    </span>
+                  </div>
+                )}
                 <div className="flex items-center justify-between text-on-surface-variant dark:text-slate-300">
                   <span>Platforma xizmat haqi (8%)</span>
                   <span className="font-semibold text-error tabular-nums">
