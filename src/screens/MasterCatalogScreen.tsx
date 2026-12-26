@@ -1,4 +1,5 @@
 import { BarcodeCamera } from '../components/BarcodeCamera';
+import { BarcodeImage } from '../components/BarcodeImage';
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { EmptyStateCard, ErrorRetryBanner } from '../components/ApiStateNotice';
 import { AppShell } from '../components/AppShell';
@@ -654,7 +655,7 @@ export const MasterCatalogScreen: React.FC = () => {
               </span>
             </div>
 
-            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3.5">
+            <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-3 gap-3.5">
               {items.map((item) => {
                 const isSelected = Boolean(selectedIds[item.id]);
                 return (
@@ -695,12 +696,13 @@ export const MasterCatalogScreen: React.FC = () => {
                           {item.name}
                         </h3>
                         <div className="mt-1 flex flex-wrap items-center gap-2 text-[11px] text-on-surface-variant dark:text-slate-400">
-                          {item.barcode && <span className="font-mono">{item.barcode}</span>}
-                          <span>• {item.unit}</span>
+                          <span>{item.unit}</span>
                           {item.brand && <span>• {item.brand}</span>}
                         </div>
                       </div>
                     </div>
+
+                    {item.barcode && <BarcodeImage value={item.barcode} />}
 
                     <div className="pt-2.5 border-t border-surface-container/70 dark:border-slate-800 flex items-center justify-between gap-2">
                       <div className="text-xs text-on-surface-variant dark:text-slate-400 tabular-nums">
