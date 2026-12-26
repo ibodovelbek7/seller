@@ -73,8 +73,10 @@ export interface StoreDetailDto {
   store: {
     id: number;
     uuid: string | null;
-    slug?: string;
+    slug?: string | null;
     name: string;
+    description?: string | null;
+    store_type?: StoreKind | null;
     category: string | null;
     venue_type: VenueTypeDto | null;
     venue_types: VenueTypeDto[];
@@ -172,6 +174,24 @@ export interface StoreMediaDto {
   rejection_reason: string | null;
 }
 
+export interface StoreMediaGroupDto {
+  /** The logo in use, or the waiting one when nothing is accepted yet. */
+  logo: StoreMediaDto | null;
+  /** A newer upload that is not accepted yet (pending or rejected). */
+  pending_logo?: StoreMediaDto | null;
+  logo_url: string | null;
+  gallery: StoreMediaDto[];
+}
+
+/** Only the sent fields change; an empty text clears the field. */
+export interface StoreUpdateFields {
+  name?: string;
+  description?: string;
+  address?: string;
+  phone?: string;
+  venueTypeIds?: number[];
+}
+
 export const storesApi = {
   getServiceRegions() {
     return apiDirect<StoreRegion[]>('/api/v1/customer/regions', { skipAuth: true });
@@ -206,6 +226,19 @@ export const storesApi = {
     return apiEnvelope<StoreDetailDto>(`/api/v1/stores/${storeId}/detail`, {
       query: { period },
     });
+  },
+
+  updateStore(slug: string, fields: StoreUpdateFields) {
+    const { venueTypeIds, ...texts } = fields;
+    const body = new FormData();
+    for (const [key, value] of Object.entries(texts)) {
+      if (value !== undefined) body.set(key, value);
+    }
+    if (venueTypeIds) body.set('venue_type_ids', venueTypeIds.join(','));
+    return apiDirect<{ id: number; name: string }>(
+      `/api/v1/commerce/stores/${encodeURIComponent(slug)}`,
+      { method: 'PUT', body }
+    );
   },
 
   updateStoreLocation(slug: string, latitude: number, longitude: number) {
@@ -291,19 +324,18 @@ export const storesApi = {
     });
   },
 
-  uploadStoreLogo(storeId: number | string, file: File): Promise<Record<string, unknown>> {
-    const fd = new FormData();
-    fd.append('file', file);
-    fd.append('logo', file);
-    return apiDirect(`/api/v1/commerce/stores/${storeId}/logo`, {
+  uploadStoreLogo(storeId: number | string, file: File): Promise<StoreMediaDto> {
+    const body = new FormData();
+    body.set('image', file);
+    return apiDirect<StoreMediaDto>(`/api/v1/commerce/stores/${storeId}/logo`, {
       method: 'POST',
-      body: fd,
-      timeoutMs: 30000,
+      body,
+      timeoutMs: 60000,
     });
   },
 
-  getStoreMedia(storeId: number | string): Promise<{ gallery: StoreMediaDto[] }> {
-    return apiDirect<{ gallery: StoreMediaDto[] }>(`/api/v1/commerce/stores/${storeId}/media`, {
+  getStoreMedia(storeId: number | string): Promise<StoreMediaGroupDto> {
+    return apiDirect<StoreMediaGroupDto>(`/api/v1/commerce/stores/${storeId}/media`, {
       query: { include_unapproved: true },
     });
   },
@@ -319,7 +351,8 @@ export const storesApi = {
     });
   },
 
-  deleteGalleryMedia(storeId: number | string, mediaId: number | string) {
+  /** Deletes a gallery picture or a logo. */
+  deleteStoreMedia(storeId: number | string, mediaId: number | string) {
     return apiDirect<{ detail: string }>(
       `/api/v1/commerce/stores/${storeId}/gallery/${mediaId}`,
       { method: 'DELETE' }

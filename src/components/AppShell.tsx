@@ -214,6 +214,8 @@ export const AppShell: React.FC<AppShellProps> = ({
               { target: 'staff' as ScreenId, label: 'Xodimlar', icon: 'group' },
               { target: 'reviews' as ScreenId, label: 'Mijozlar Sharhlari', icon: 'reviews' },
               { target: 'working-hours' as ScreenId, label: 'Ish vaqtlari', icon: 'schedule' },
+              { target: 'edit-store' as ScreenId, label: 'Do‘kon ma’lumotlari', icon: 'edit_note' },
+              { target: 'store-logo' as ScreenId, label: 'Do‘kon logosi', icon: 'account_circle' },
               { target: 'gallery' as ScreenId, label: 'Do‘kon galereyasi', icon: 'photo_library' },
               { target: 'qr-code' as ScreenId, label: 'Do‘kon QR kodi', icon: 'qr_code_2' },
             ].map((sub) => {

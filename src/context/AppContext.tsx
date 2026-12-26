@@ -43,7 +43,7 @@ import {
   SellerStatisticsDto,
 } from '../services/profileNotificationsApi';
 import { PayrollDashboardDto, staffApi } from '../services/staffApi';
-import { StoreListItemDto, storesApi } from '../services/storesApi';
+import { StoreListItemDto, StoreUpdateFields, storesApi } from '../services/storesApi';
 import { SupplierDto, warehouseApi, WarehouseInvoiceDto, WarehouseProductDto } from '../services/warehouseApi';
 import { ApiSyncState, nasiyaPosReducer } from '../store/nasiyaPosStore';
 import {
@@ -1056,17 +1056,11 @@ interface AppContextValue {
   addOwnerDocument: (doc: Omit<OwnerDocument, 'id'>) => void;
   toggleStorePause: (storeId: string) => Promise<void>;
   updateStoreLocation: (storeId: string, latitude: number, longitude: number) => Promise<void>;
-  updateStoreInfo: (
-    storeId: string,
-    updates: Partial<
-      Pick<
-        Store,
-        'name' | 'category' | 'phone' | 'address' | 'landmark' | 'description' | 'coverImage' | 'logoImage'
-      >
-    >
-  ) => void;
+  /** Resolves to false when the server did not accept the change. */
+  updateStoreInfo: (storeId: string, fields: StoreUpdateFields, category?: string) => Promise<boolean>;
   saveStoreWorkingHours: (storeId: string, is247: boolean, workingHours: DaySchedule[]) => Promise<void>;
   applyStoreGallery: (storeId: string, gallery: GalleryPhoto[]) => void;
+  applyStoreLogo: (storeId: string, logoUrl: string) => void;
   openQuickStock: (productId: string) => void;
   closeQuickStock: () => void;
   updateProductStock: (productId: string, newStock: number, newThreshold?: number) => Promise<void>;
@@ -2530,8 +2524,21 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     }
   };
 
-  const updateStoreInfo: AppContextValue['updateStoreInfo'] = () => {
-    showToast('Do‘kon profili ma’lumotlari markaziy operator orqali tahrirlanadi', 'info');
+  const updateStoreInfo: AppContextValue['updateStoreInfo'] = async (storeId, fields, category) => {
+    try {
+      await storesApi.updateStore(await resolveStoreSlug(storeId), fields);
+      const { venueTypeIds: _venueTypeIds, ...texts } = fields;
+      setStores((prev) =>
+        prev.map((s) =>
+          s.id === storeId ? { ...s, ...texts, category: category || s.category } : s
+        )
+      );
+      showToast('Do‘kon ma’lumotlari saqlandi', 'check_circle');
+      return true;
+    } catch (err) {
+      showToast(getReadableErrorMessage(err, 'Do‘kon ma’lumotlarini saqlab bo‘lmadi'), 'error');
+      return false;
+    }
   };
 
   const saveStoreWorkingHours: AppContextValue['saveStoreWorkingHours'] = async (
@@ -2571,7 +2578,15 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   };
 
   const applyStoreGallery: AppContextValue['applyStoreGallery'] = (storeId, gallery) => {
-    setStores((prev) => prev.map((s) => (s.id === storeId ? { ...s, gallery } : s)));
+    setStores((prev) =>
+      prev.map((s) =>
+        s.id === storeId ? { ...s, gallery, coverImage: gallery[0]?.url || s.logoImage } : s
+      )
+    );
+  };
+
+  const applyStoreLogo: AppContextValue['applyStoreLogo'] = (storeId, logoImage) => {
+    setStores((prev) => prev.map((s) => (s.id === storeId ? { ...s, logoImage } : s)));
   };
 
   const openQuickStock = (productId: string) => setQuickStockProductId(productId);
@@ -4336,7 +4351,6 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   const needsStoreDetail =
     screen === 'store-detail' ||
     screen === 'working-hours' ||
-    screen === 'edit-store' ||
     screen === 'gallery';
   const isStaffScreen =
     screen === 'staff' ||
@@ -4442,7 +4456,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     }
   }, [needsTelegramStatus, isAuthenticated, refreshTelegramStatus]);
 
-  // Hydrate real store detail & working hours when opening Store Detail / Working Hours / Edit / Gallery screens
+  // Hydrate real store detail & working hours when opening Store Detail / Working Hours / Gallery screens
   useEffect(() => {
     if (!needsStoreDetail || !selectedStoreId || !isAuthenticated || !apiConfig.getAccessToken()) {
       return;
@@ -4465,7 +4479,9 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
                   slug: st.slug || s.slug,
                   name: st.name || s.name,
                   address: st.address || s.address,
-                  phone: st.phone ?? s.phone,
+                  phone: st.phone ?? '',
+                  description: st.description ?? '',
+                  coverImage: st.gallery?.[0]?.url ? resolveMediaUrl(st.gallery[0].url) : s.coverImage,
                   logoImage: st.logo_url ? resolveMediaUrl(st.logo_url) : s.logoImage,
                   isOpen: typeof st.is_open === 'boolean' ? st.is_open : s.isOpen,
                   isPaused: typeof st.is_open === 'boolean' ? !st.is_open : s.isPaused,
@@ -4478,15 +4494,14 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
                   nasiyaTotal: sum?.active_debt_total ?? s.nasiyaTotal,
                   monthlyExpenses: sum?.today_expenses_total ?? s.monthlyExpenses,
                   staffCount: badges?.staff_count ?? s.staffCount,
-                  gallery:
-                    Array.isArray(st.gallery) && st.gallery.length > 0
-                      ? st.gallery.map((g, idx) => ({
-                          id: String(g.id ?? idx),
-                          url: resolveMediaUrl(g.url),
-                          label: g.is_main ? 'Asosiy rasm' : `Rasm #${idx + 1}`,
-                          isCover: Boolean(g.is_main),
-                        }))
-                      : s.gallery,
+                  gallery: Array.isArray(st.gallery)
+                    ? st.gallery.map((g, idx) => ({
+                        id: String(g.id ?? idx),
+                        url: resolveMediaUrl(g.url),
+                        label: g.is_main ? 'Asosiy rasm' : `Rasm #${idx + 1}`,
+                        isCover: Boolean(g.is_main),
+                      }))
+                    : s.gallery,
                 }
               : s
           )
@@ -4693,6 +4708,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         updateStoreInfo,
         saveStoreWorkingHours,
         applyStoreGallery,
+        applyStoreLogo,
         openQuickStock,
         closeQuickStock,
         updateProductStock,

@@ -1,60 +1,58 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { AppShell } from '../components/AppShell';
+import { ImageFilePicker } from '../components/ImageFilePicker';
 import { SafeImage } from '../components/SafeImage';
 import { useApp } from '../context/AppContext';
 import { ApiClientError, getReadableErrorMessage, resolveMediaUrl } from '../services/apiClient';
-import { StoreMediaDto, storesApi } from '../services/storesApi';
+import { storesApi } from '../services/storesApi';
 import { GalleryPhoto } from '../types';
+import { imageFileError, MAX_STORE_PHOTOS, moveItem, toGalleryPhotos } from '../utils/storeMedia';
 
-const MAX_PHOTOS = 15;
-const MAX_FILE_BYTES = 10 * 1024 * 1024;
+const TILE_BUTTON =
+  'w-8 h-8 rounded-full bg-surface-container-lowest/90 text-on-surface flex items-center justify-center shadow-sm hover:bg-white cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed';
 
-const STATUS_LABELS: Partial<Record<NonNullable<GalleryPhoto['status']>, string>> = {
-  pending: 'Tekshiruvda',
-  rejected: 'Rad etilgan',
+const PhotoStatus: React.FC<{ photo: GalleryPhoto }> = ({ photo }) => {
+  const text = photo.file
+    ? 'Saqlanmagan'
+    : photo.status === 'pending'
+    ? 'Tekshiruvda'
+    : photo.status === 'rejected'
+    ? 'Rad etilgan'
+    : '';
+  if (!text) return null;
+  return (
+    <span
+      title={photo.rejectionReason || undefined}
+      className={`px-2 py-0.5 rounded-md text-white text-[11px] font-medium ${
+        photo.status === 'rejected' && !photo.file ? 'bg-error' : 'bg-black/60'
+      }`}
+    >
+      {text}
+    </span>
+  );
 };
 
-function toPhoto(media: StoreMediaDto, index: number): GalleryPhoto {
-  return {
-    id: String(media.id),
-    url: resolveMediaUrl(media.url),
-    label: media.media_type === 'video' ? 'Video' : `Rasm #${index + 1}`,
-    isCover: index === 0,
-    status: media.moderation_status,
-    rejectionReason: media.rejection_reason,
-  };
-}
-
-function coverFirst(photos: GalleryPhoto[]): GalleryPhoto[] {
-  const cover = photos.find((p) => p.isCover) || photos[0];
-  return cover ? [cover, ...photos.filter((p) => p.id !== cover.id)] : [];
-}
-
-function photoTag(photo: GalleryPhoto): string {
-  if (photo.file) return 'Saqlanmagan';
-  return (photo.status && STATUS_LABELS[photo.status]) || photo.label;
-}
-
 export const GalleryScreen: React.FC = () => {
-  const { stores, selectedStoreId, applyStoreGallery, showToast } = useApp();
+  const { stores, selectedStoreId, applyStoreGallery, showToast, navigate } = useApp();
   const store = stores.find((s) => s.id === selectedStoreId) || stores[0];
   const storeId = store?.id;
 
+  // The first picture is the main one, the rest is the gallery.
   const [photos, setPhotos] = useState<GalleryPhoto[]>([]);
+  const [logoUrl, setLogoUrl] = useState<string | null>(null);
   const [removedIds, setRemovedIds] = useState<string[]>([]);
   const [isDirty, setIsDirty] = useState(false);
   const [loadState, setLoadState] = useState<'loading' | 'ready' | 'error'>('loading');
-  const [uploadState, setUploadState] = useState<{ fileName: string; progress: number } | null>(
-    null
-  );
+  const [uploadState, setUploadState] = useState<{ done: number; total: number } | null>(null);
   const [isSaving, setIsSaving] = useState(false);
   const [dragIndex, setDragIndex] = useState<number | null>(null);
   const previewUrls = useRef<string[]>([]);
   const loadId = useRef(0);
 
-  const coverPhoto = photos.find((p) => p.isCover) || photos[0];
-  const gridPhotos = photos.filter((p) => p.id !== coverPhoto?.id);
+  const mainPhoto = photos[0];
+  const gridPhotos = photos.slice(1);
   const locked = isSaving || loadState !== 'ready';
+  const freeSlots = MAX_STORE_PHOTOS - photos.length;
 
   const loadGallery = useCallback(async () => {
     if (!storeId) return;
@@ -66,7 +64,8 @@ export const GalleryScreen: React.FC = () => {
     try {
       const media = await storesApi.getStoreMedia(storeId);
       if (current !== loadId.current) return;
-      setPhotos(media.gallery.map(toPhoto));
+      setPhotos(toGalleryPhotos(media.gallery));
+      setLogoUrl(media.logo_url);
       setLoadState('ready');
     } catch {
       if (current === loadId.current) setLoadState('error');
@@ -87,86 +86,75 @@ export const GalleryScreen: React.FC = () => {
     []
   );
 
-  const handleFileUpload = (e: React.ChangeEvent<HTMLInputElement>, asCover = false) => {
-    const file = e.target.files?.[0];
-    e.target.value = '';
-    if (!file || locked) return;
-    if (file.type && !file.type.startsWith('image/')) {
-      showToast('Faqat rasm tanlang', 'error');
-      return;
-    }
-    if (file.size > MAX_FILE_BYTES) {
-      showToast('Rasm hajmi 10 MB dan oshmasligi kerak', 'error');
-      return;
-    }
-    if (photos.length >= MAX_PHOTOS) {
-      showToast(`Galereyaga ko‘pi bilan ${MAX_PHOTOS} ta rasm qo‘shiladi`, 'error');
-      return;
-    }
-
-    const url = URL.createObjectURL(file);
-    previewUrls.current.push(url);
-    setPhotos((prev) => {
-      const isCover = asCover || prev.length === 0;
-      const added: GalleryPhoto = { id: url, url, label: 'Yangi rasm', isCover, file };
-      return [...prev.map((p) => (isCover ? { ...p, isCover: false } : p)), added];
-    });
+  const change = (next: GalleryPhoto[], removed?: GalleryPhoto) => {
+    setPhotos(next);
+    if (removed && !removed.file) setRemovedIds((prev) => [...prev, removed.id]);
     setIsDirty(true);
-    showToast('Rasm qo‘shildi. Yuborish uchun «Galereyani saqlash»ni bosing', 'add_photo_alternate');
   };
 
-  const handleDeletePhoto = (id: string) => {
-    if (locked) return;
-    const photo = photos.find((p) => p.id === id);
-    if (!photo) return;
-    if (!photo.file) setRemovedIds((prev) => [...prev, id]);
-    setPhotos((prev) => {
-      const next = prev.filter((p) => p.id !== id);
-      if (next.length > 0 && !next.some((p) => p.isCover)) {
-        next[0] = { ...next[0], isCover: true };
+  const draftsOf = (files: File[]): GalleryPhoto[] =>
+    files.flatMap((file) => {
+      const error = imageFileError(file);
+      if (error) {
+        showToast(error, 'error');
+        return [];
       }
-      return next;
+      const url = URL.createObjectURL(file);
+      previewUrls.current.push(url);
+      return [{ id: url, url, label: 'Yangi rasm', file }];
     });
-    setIsDirty(true);
-  };
 
-  const handleSetCover = (id: string) => {
+  const addPhotos = (files: File[]) => {
     if (locked) return;
-    setPhotos((prev) => prev.map((p) => ({ ...p, isCover: p.id === id })));
-    setIsDirty(true);
+    if (files.length > freeSlots) {
+      showToast(`Ko‘pi bilan ${MAX_STORE_PHOTOS} ta rasm qo‘yiladi`, 'error');
+    }
+    const drafts = draftsOf(files.slice(0, Math.max(0, freeSlots)));
+    if (drafts.length > 0) change([...photos, ...drafts]);
   };
 
-  const moveGridPhoto = (fromIdx: number, toIdx: number) => {
-    if (locked || toIdx < 0 || toIdx >= gridPhotos.length) return;
-    const reordered = [...gridPhotos];
-    const [moved] = reordered.splice(fromIdx, 1);
-    reordered.splice(toIdx, 0, moved);
-    setPhotos(coverPhoto ? [coverPhoto, ...reordered] : reordered);
-    setIsDirty(true);
+  /** The new picture takes the very same place. */
+  const replacePhoto = (index: number, files: File[]) => {
+    if (locked) return;
+    const [draft] = draftsOf(files.slice(0, 1));
+    if (draft) change(photos.map((p, i) => (i === index ? draft : p)), photos[index]);
+  };
+
+  const deletePhoto = (index: number) => {
+    if (locked) return;
+    change(photos.filter((_, i) => i !== index), photos[index]);
+    if (index === 0 && photos.length > 1) {
+      showToast('Galereyadagi birinchi rasm asosiy bo‘ldi', 'star');
+    }
+  };
+
+  const movePhoto = (from: number, to: number) => {
+    if (!locked) change(moveItem(photos, from, to));
+  };
+
+  /** The old main picture goes to the freed place in the gallery. */
+  const makeMain = (index: number) => {
+    if (locked) return;
+    const next = [...photos];
+    [next[0], next[index]] = [next[index], next[0]];
+    change(next);
   };
 
   const handleSaveGallery = async () => {
-    if (!storeId || locked) return;
-    if (!isDirty) {
-      showToast('O‘zgarish yo‘q', 'info');
-      return;
-    }
+    if (!storeId || locked || !isDirty) return;
 
     // Each finished step is written back to the screen, so pressing save again
     // after a failure continues from there and uploads nothing twice.
     const session = loadId.current;
     const isCurrent = () => session === loadId.current;
-    let working = coverFirst(photos);
-    const newCount = working.filter((p) => p.file).length;
+    let working = photos;
+    const total = working.filter((p) => p.file).length;
     let uploaded = 0;
     setIsSaving(true);
     try {
-      for (const photo of working) {
+      for (const photo of photos) {
         if (!photo.file) continue;
-        setUploadState({
-          fileName: photo.file.name,
-          progress: Math.round(((uploaded + 0.5) / newCount) * 100),
-        });
+        setUploadState({ done: uploaded, total });
         const media = await storesApi.uploadGalleryImage(storeId, photo.file);
         uploaded += 1;
         const saved: GalleryPhoto = {
@@ -179,10 +167,11 @@ export const GalleryScreen: React.FC = () => {
         working = working.map((p) => (p.id === photo.id ? saved : p));
         if (isCurrent()) setPhotos(working);
       }
+      setUploadState(null);
 
       for (const id of removedIds) {
         try {
-          await storesApi.deleteGalleryMedia(storeId, id);
+          await storesApi.deleteStoreMedia(storeId, id);
         } catch (err) {
           // Already deleted elsewhere: the result is the one asked for.
           if (!(err instanceof ApiClientError && err.status === 404)) throw err;
@@ -196,7 +185,7 @@ export const GalleryScreen: React.FC = () => {
 
       const gallery = working.map((p, index) => ({
         ...p,
-        label: p.label === 'Video' ? p.label : `Rasm #${index + 1}`,
+        label: p.label === 'Video' ? p.label : index === 0 ? 'Asosiy rasm' : `Rasm #${index + 1}`,
         isCover: index === 0,
       }));
       applyStoreGallery(storeId, gallery);
@@ -204,15 +193,14 @@ export const GalleryScreen: React.FC = () => {
         setPhotos(gallery);
         setIsDirty(false);
       }
-      const hasPending = uploaded > 0 && gallery.some((p) => p.status === 'pending');
       showToast(
-        hasPending
-          ? 'Galereya saqlandi. Yangi rasmlar admin tasdig‘iga yuborildi'
-          : 'Galereya saqlandi',
+        uploaded > 0 && gallery.some((p) => p.status === 'pending')
+          ? 'Rasmlar saqlandi. Yangilari admin tasdig‘iga yuborildi'
+          : 'Rasmlar saqlandi',
         'check_circle'
       );
     } catch (err) {
-      showToast(getReadableErrorMessage(err, 'Galereyani saqlab bo‘lmadi'), 'error');
+      showToast(getReadableErrorMessage(err, 'Rasmlarni saqlab bo‘lmadi'), 'error');
     } finally {
       setUploadState(null);
       setIsSaving(false);
@@ -220,106 +208,45 @@ export const GalleryScreen: React.FC = () => {
   };
 
   return (
-    <AppShell mode="stack" title="Do‘kon Galereyasi">
-      <div className="flex flex-col gap-5 pb-20">
-        {/* Sub-Header Status Action Bar */}
-        <div className="flex items-center justify-between">
-          <div className="flex items-center gap-2">
-            <span className="text-lg font-bold text-on-surface dark:text-white">
-              {(store?.name || '').split(' ').slice(0, 2).join(' ')}
+    <AppShell
+      mode="stack"
+      title="Do‘kon rasmlari"
+      headerBadge={
+        <span className="px-2.5 py-1 rounded-full bg-secondary-container text-on-secondary-container text-[11px] font-bold tabular-nums">
+          {photos.length} / {MAX_STORE_PHOTOS}
+        </span>
+      }
+    >
+      <div className="flex flex-col gap-6 pb-24">
+        <button
+          type="button"
+          onClick={() => navigate('store-logo', { storeId })}
+          className="flex items-center gap-3 p-3 rounded-2xl bg-surface-container-lowest dark:bg-slate-900 border border-surface-container/60 dark:border-slate-800 shadow-sm text-left cursor-pointer"
+        >
+          <SafeImage
+            src={logoUrl}
+            alt="Logo"
+            className="w-11 h-11 rounded-xl object-cover shrink-0"
+            fallbackIcon="storefront"
+          />
+          <span className="flex-1 min-w-0">
+            <span className="block text-sm font-bold text-on-surface dark:text-white">Do‘kon logosi</span>
+            <span className="block text-xs text-on-surface-variant dark:text-slate-400">
+              Logo alohida sahifada o‘zgartiriladi
             </span>
-            <span className="px-2.5 py-0.5 rounded-full bg-secondary-container text-on-secondary-container text-xs font-semibold tabular-nums">
-              {photos.length} / {MAX_PHOTOS} ta rasm
-            </span>
-          </div>
-          <button
-            type="button"
-            onClick={handleSaveGallery}
-            disabled={locked}
-            className="disabled:opacity-60 disabled:cursor-not-allowed px-3 py-1.5 rounded-lg bg-surface-container-high dark:bg-slate-800 text-primary hover:bg-surface-container-highest transition-colors text-xs font-semibold flex items-center gap-1 active:scale-95 cursor-pointer"
-          >
-            <span className="material-symbols-outlined text-[18px]">cloud_done</span>
-            <span>{isSaving ? 'Saqlanmoqda...' : 'Saqlash'}</span>
-          </button>
-        </div>
-
-        {/* Upload Guidance & Zone */}
-        <div className="rounded-xl bg-surface-container-lowest dark:bg-slate-900 shadow-sm p-4 flex flex-col gap-4 border border-surface-container/60 dark:border-slate-800">
-          <div className="flex items-start gap-3">
-            <div className="w-10 h-10 rounded-full bg-secondary-fixed flex items-center justify-center shrink-0 text-on-secondary-fixed-variant">
-              <span className="material-symbols-outlined text-[22px]">lightbulb</span>
-            </div>
-            <div className="flex flex-col gap-1 min-w-0">
-              <span className="text-sm font-semibold text-on-surface dark:text-white">
-                Mijozlarni jalb qilish siri
-              </span>
-              <p className="text-xs text-on-surface-variant dark:text-slate-400 leading-relaxed">
-                Do‘koningiz va taomlaringizning sifatli rasmlari mijozlar ishonchini oshiradi va buyurtmalarni{' '}
-                <span className="font-bold text-primary">+30%</span> gacha ko‘paytiradi. Tavsiya: 16:9 yoki 4:3, kamida 1200×800px.
-              </p>
-            </div>
-          </div>
-
-          <label className="relative flex flex-col items-center justify-center text-center p-6 rounded-xl bg-surface-container-low dark:bg-slate-800 hover:bg-surface-container transition-all cursor-pointer shadow-inner group border border-dashed border-outline-variant/60">
-            <input
-              accept="image/*"
-              type="file"
-              onChange={handleFileUpload}
-              className="sr-only"
-            />
-            <div className="w-14 h-14 rounded-full bg-surface-container-lowest dark:bg-slate-900 shadow-sm flex items-center justify-center text-primary group-hover:scale-105 transition-transform mb-2">
-              <div className="flex items-center -space-x-1">
-                <span className="material-symbols-outlined text-[24px]">photo_camera</span>
-                <span className="material-symbols-outlined text-[20px] text-tertiary">
-                  add_photo_alternate
-                </span>
-              </div>
-            </div>
-            <span className="text-sm font-bold text-primary">+ Yangi rasm qo‘shish</span>
-            <span className="text-xs text-on-surface-variant dark:text-slate-400 mt-0.5">
-              Kamera yoki galereyadan tanlang (Maks: 10 MB)
-            </span>
-          </label>
-        </div>
-
-        {/* Upload Progress */}
-        {uploadState && (
-          <div className="rounded-xl bg-surface-container-lowest dark:bg-slate-900 p-3 shadow-sm flex flex-col gap-2">
-            <div className="flex items-center justify-between">
-              <div className="flex items-center gap-2 min-w-0">
-                <div className="w-8 h-8 rounded-lg bg-secondary-fixed flex items-center justify-center shrink-0">
-                  <span className="material-symbols-outlined text-[18px] text-primary">
-                    cloud_upload
-                  </span>
-                </div>
-                <div className="flex flex-col min-w-0">
-                  <span className="text-xs font-semibold text-on-surface dark:text-white truncate">
-                    {uploadState.fileName}
-                  </span>
-                  <span className="text-[11px] text-on-surface-variant">
-                    {uploadState.progress}% yuklanmoqda...
-                  </span>
-                </div>
-              </div>
-            </div>
-            <div className="w-full bg-surface-container rounded-full h-1.5 overflow-hidden">
-              <div
-                className="bg-primary h-1.5 rounded-full transition-all duration-300"
-                style={{ width: `${uploadState.progress}%` }}
-              />
-            </div>
-          </div>
-        )}
+          </span>
+          <span className="material-symbols-outlined text-outline" aria-hidden="true">chevron_right</span>
+        </button>
 
         {loadState === 'loading' && (
           <p className="text-sm text-center text-on-surface-variant dark:text-slate-400 py-4">
-            Galereya yuklanmoqda...
+            Rasmlar yuklanmoqda...
           </p>
         )}
         {loadState === 'error' && (
           <div className="flex flex-col items-center gap-2 py-4">
             <p className="text-sm text-on-surface-variant dark:text-slate-400">
-              Galereyani yuklab bo‘lmadi
+              Rasmlarni yuklab bo‘lmadi
             </p>
             <button
               type="button"
@@ -331,164 +258,192 @@ export const GalleryScreen: React.FC = () => {
           </div>
         )}
 
-        {/* Main Cover Photo */}
-        {coverPhoto && (
-          <div className="flex flex-col gap-2">
-            <div className="flex items-center justify-between">
-              <span className="text-base font-bold text-on-surface dark:text-white">
-                Asosiy muqova rasmi
-              </span>
-              <span className="text-xs text-on-surface-variant dark:text-slate-400">
-                Katalogda birinchi ko‘rinadi
-              </span>
-            </div>
-            <div className="relative w-full h-56 lg:h-72 rounded-xl overflow-hidden shadow-md group bg-surface-container">
-              <SafeImage
-                src={coverPhoto.url}
-                alt="Restoran asosiy muqovasi"
-                className="w-full h-full object-cover group-hover:scale-[1.02] transition-transform duration-500"
-                fallbackIcon="photo"
-              />
-              <div className="absolute inset-0 bg-gradient-to-t from-black/80 via-transparent to-black/30 pointer-events-none" />
-              <div className="absolute top-3 left-3 bg-surface-container-lowest/90 backdrop-blur-md px-3 py-1 rounded-full shadow-sm flex items-center gap-1.5 text-primary">
-                <span className="material-symbols-outlined material-symbols-filled text-[16px] text-amber-500">
-                  star
-                </span>
-                <span className="text-xs font-semibold text-on-surface">
-                  Asosiy muqova
-                  {coverPhoto.file || coverPhoto.status !== 'approved'
-                    ? ` · ${photoTag(coverPhoto)}`
-                    : ''}
-                </span>
+        {loadState === 'ready' && (
+          <>
+            {/* Main picture */}
+            <section className="flex flex-col gap-2">
+              <div>
+                <h3 className="text-base font-bold text-on-surface dark:text-white">Asosiy rasm</h3>
+                <p className="text-xs text-on-surface-variant dark:text-slate-400">
+                  Mijozlar do‘konlar ro‘yxatida shu rasmni ko‘radi. Tavsiya: 16:9, kamida 1200×675 px
+                </p>
               </div>
-              <div className="absolute bottom-3 right-3 flex items-center gap-2">
-                <label className="h-10 px-3.5 rounded-lg bg-surface-container-lowest/90 backdrop-blur-md text-on-surface hover:bg-white text-xs font-semibold flex items-center gap-1.5 shadow-sm active:scale-95 transition-all cursor-pointer">
-                  <span className="material-symbols-outlined text-[18px] text-primary">edit</span>
-                  <span>O‘zgartirish</span>
-                  <input
-                    accept="image/*"
-                    type="file"
-                    onChange={(e) => handleFileUpload(e, true)}
-                    className="sr-only"
+              {mainPhoto ? (
+                <div className="relative w-full aspect-video max-h-96 rounded-2xl overflow-hidden shadow-sm bg-surface-container">
+                  <SafeImage
+                    src={mainPhoto.url}
+                    alt="Do‘konning asosiy rasmi"
+                    className="w-full h-full object-cover"
+                    fallbackIcon="photo"
                   />
-                </label>
-                <button
-                  type="button"
-                  aria-label="Muqovani o'chirish"
-                  onClick={() => handleDeletePhoto(coverPhoto.id)}
-                  className="w-10 h-10 rounded-lg bg-error-container/90 backdrop-blur-md text-on-error-container hover:bg-error-container flex items-center justify-center shadow-sm active:scale-95 transition-all cursor-pointer"
-                >
-                  <span className="material-symbols-outlined text-[20px]">delete</span>
-                </button>
-              </div>
-            </div>
-          </div>
-        )}
-
-        {/* All Photos Grid */}
-        <div className="flex flex-col gap-2.5">
-          <div className="flex items-center justify-between">
-            <div className="flex items-center gap-1.5">
-              <span className="text-base font-bold text-on-surface dark:text-white">
-                Barcha fotosuratlar
-              </span>
-              <span className="text-xs text-on-surface-variant dark:text-slate-400">
-                ({gridPhotos.length} ta rasm)
-              </span>
-            </div>
-            <div className="flex items-center gap-1 text-on-surface-variant dark:text-slate-400">
-              <span className="material-symbols-outlined text-[16px]">drag_indicator</span>
-              <span className="text-xs font-medium">Tartiblash faol</span>
-            </div>
-          </div>
-
-          <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-4 gap-3">
-            {gridPhotos.map((photo, index) => (
-              <div
-                key={photo.id}
-                draggable
-                onDragStart={() => setDragIndex(index)}
-                onDragOver={(e) => e.preventDefault()}
-                onDrop={() => {
-                  if (dragIndex !== null && dragIndex !== index) {
-                    moveGridPhoto(dragIndex, index);
-                  }
-                  setDragIndex(null);
-                }}
-                className="relative rounded-xl overflow-hidden bg-surface-container shadow-sm flex flex-col group aspect-square"
-              >
-                <SafeImage
-                  src={photo.url}
-                  alt={photo.label}
-                  className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-300"
-                  fallbackIcon="photo"
-                />
-                <div className="absolute inset-0 bg-gradient-to-t from-black/75 via-black/10 to-black/40 pointer-events-none" />
-
-                {/* Top Row */}
-                <div className="absolute top-2 inset-x-2 flex items-center justify-between">
-                  <span
-                    title={photo.rejectionReason || undefined}
-                    className="px-2 py-0.5 rounded-md bg-black/45 backdrop-blur-md text-white text-[11px] font-medium">
-                    {photoTag(photo)}
-                  </span>
-                  <button
-                    type="button"
-                    title="Oldinga siljitish"
-                    onClick={() => moveGridPhoto(index, index === 0 ? gridPhotos.length - 1 : index - 1)}
-                    className="w-7 h-7 rounded-full bg-black/45 backdrop-blur-md flex items-center justify-center text-white cursor-grab active:cursor-grabbing shadow-sm"
-                  >
-                    <span className="material-symbols-outlined text-[16px]">drag_indicator</span>
-                  </button>
-                </div>
-
-                {/* Bottom Row */}
-                <div className="absolute bottom-2 inset-x-2 flex items-center justify-between">
-                  <span className="text-xs font-semibold text-white drop-shadow tabular-nums">
-                    #{index + 1}
-                  </span>
-                  <div className="flex items-center gap-1">
+                  <div className="absolute top-3 left-3">
+                    <PhotoStatus photo={mainPhoto} />
+                  </div>
+                  <div className="absolute bottom-3 right-3 flex items-center gap-2">
+                    <ImageFilePicker
+                      onPick={(files) => replacePhoto(0, files)}
+                      disabled={locked}
+                      label="Asosiy rasmni almashtirish"
+                      className="h-10 px-3.5 rounded-lg bg-surface-container-lowest/95 text-on-surface text-xs font-semibold flex items-center gap-1.5 shadow-sm"
+                    >
+                      <span className="material-symbols-outlined text-[18px] text-primary" aria-hidden="true">edit</span>
+                      Almashtirish
+                    </ImageFilePicker>
                     <button
                       type="button"
-                      title="Asosiy muqova qilish"
-                      onClick={() => handleSetCover(photo.id)}
-                      className="w-7 h-7 rounded-full bg-surface-container-lowest/85 backdrop-blur-md text-on-surface flex items-center justify-center hover:bg-white cursor-pointer"
+                      aria-label="Asosiy rasmni o‘chirish"
+                      disabled={locked}
+                      onClick={() => deletePhoto(0)}
+                      className="w-10 h-10 rounded-lg bg-error-container text-on-error-container flex items-center justify-center shadow-sm cursor-pointer disabled:opacity-60"
                     >
-                      <span className="material-symbols-outlined text-[16px]">star_border</span>
-                    </button>
-                    <button
-                      type="button"
-                      aria-label="O'chirish"
-                      onClick={() => handleDeletePhoto(photo.id)}
-                      className="w-7 h-7 rounded-full bg-error-container/85 backdrop-blur-md text-on-error-container flex items-center justify-center hover:bg-error-container cursor-pointer"
-                    >
-                      <span className="material-symbols-outlined text-[16px]">delete</span>
+                      <span className="material-symbols-outlined text-[20px]">delete</span>
                     </button>
                   </div>
                 </div>
+              ) : (
+                <ImageFilePicker
+                  onPick={(files) => addPhotos(files.slice(0, 1))}
+                  disabled={locked}
+                  label="Asosiy rasmni qo‘shish"
+                  className="w-full aspect-video max-h-72 rounded-2xl border-2 border-dashed border-outline-variant bg-surface-container-low dark:bg-slate-800 flex flex-col items-center justify-center gap-1.5 text-primary"
+                >
+                  <span className="material-symbols-outlined text-[34px]" aria-hidden="true">add_photo_alternate</span>
+                  <span className="text-sm font-bold">Asosiy rasmni qo‘shish</span>
+                  <span className="text-xs text-on-surface-variant dark:text-slate-400">10 MB gacha</span>
+                </ImageFilePicker>
+              )}
+            </section>
+
+            {/* Other pictures, each in its own field */}
+            <section className="flex flex-col gap-2.5">
+              <div>
+                <h3 className="text-base font-bold text-on-surface dark:text-white">Galereya rasmlari</h3>
+                <p className="text-xs text-on-surface-variant dark:text-slate-400">
+                  {mainPhoto
+                    ? 'Zal, vitrina, mahsulotlar. Tartibini strelkalar bilan yoki sudrab o‘zgartiring'
+                    : 'Avval asosiy rasmni qo‘shing'}
+                </p>
               </div>
-            ))}
-          </div>
-        </div>
+              {mainPhoto && (
+                <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-4 gap-3">
+                  {gridPhotos.map((photo, gridIndex) => {
+                    const index = gridIndex + 1;
+                    return (
+                      <div
+                        key={photo.id}
+                        draggable={!locked}
+                        onDragStart={() => setDragIndex(index)}
+                        onDragEnd={() => setDragIndex(null)}
+                        onDragOver={(e) => e.preventDefault()}
+                        onDrop={(e) => {
+                          e.preventDefault();
+                          if (dragIndex !== null && dragIndex !== index) movePhoto(dragIndex, index);
+                          setDragIndex(null);
+                        }}
+                        className={`relative rounded-xl overflow-hidden bg-surface-container shadow-sm aspect-square ${
+                          dragIndex === index ? 'opacity-50' : ''
+                        }`}
+                      >
+                        <SafeImage
+                          src={photo.url}
+                          alt={photo.label}
+                          className="w-full h-full object-cover"
+                          fallbackIcon={photo.label === 'Video' ? 'movie' : 'photo'}
+                        />
+                        <div className="absolute inset-0 bg-gradient-to-t from-black/50 via-transparent to-black/30 pointer-events-none" />
+                        <div className="absolute top-2 inset-x-2 flex items-start justify-between gap-1">
+                          <PhotoStatus photo={photo} />
+                          <button
+                            type="button"
+                            aria-label={`${gridIndex + 1}-rasmni o‘chirish`}
+                            disabled={locked}
+                            onClick={() => deletePhoto(index)}
+                            className="ml-auto w-8 h-8 rounded-full bg-error-container text-on-error-container flex items-center justify-center shadow-sm cursor-pointer disabled:opacity-60"
+                          >
+                            <span className="material-symbols-outlined text-[17px]">delete</span>
+                          </button>
+                        </div>
+                        <div className="absolute bottom-2 inset-x-2 flex items-center justify-between">
+                          <button
+                            type="button"
+                            aria-label={`${gridIndex + 1}-rasmni oldinga surish`}
+                            disabled={locked || gridIndex === 0}
+                            onClick={() => movePhoto(index, index - 1)}
+                            className={TILE_BUTTON}
+                          >
+                            <span className="material-symbols-outlined text-[18px]">chevron_left</span>
+                          </button>
+                          <ImageFilePicker
+                            onPick={(files) => replacePhoto(index, files)}
+                            disabled={locked}
+                            label={`${gridIndex + 1}-rasmni almashtirish`}
+                            className={TILE_BUTTON}
+                          >
+                            <span className="material-symbols-outlined text-[17px]" aria-hidden="true">edit</span>
+                          </ImageFilePicker>
+                          <button
+                            type="button"
+                            title="Asosiy rasm qilish"
+                            aria-label={`${gridIndex + 1}-rasmni asosiy qilish`}
+                            disabled={locked || photo.label === 'Video'}
+                            onClick={() => makeMain(index)}
+                            className={TILE_BUTTON}
+                          >
+                            <span className="material-symbols-outlined text-[17px]">star</span>
+                          </button>
+                          <button
+                            type="button"
+                            aria-label={`${gridIndex + 1}-rasmni keyinga surish`}
+                            disabled={locked || gridIndex === gridPhotos.length - 1}
+                            onClick={() => movePhoto(index, index + 1)}
+                            className={TILE_BUTTON}
+                          >
+                            <span className="material-symbols-outlined text-[18px]">chevron_right</span>
+                          </button>
+                        </div>
+                      </div>
+                    );
+                  })}
+                  {freeSlots > 0 && (
+                    <ImageFilePicker
+                      onPick={addPhotos}
+                      multiple
+                      disabled={locked}
+                      label="Galereyaga rasm qo‘shish"
+                      className="aspect-square rounded-xl border-2 border-dashed border-outline-variant bg-surface-container-low dark:bg-slate-800 flex flex-col items-center justify-center gap-1 text-primary text-center px-2"
+                    >
+                      <span className="material-symbols-outlined text-[28px]" aria-hidden="true">add_photo_alternate</span>
+                      <span className="text-xs font-bold">Rasm qo‘shish</span>
+                      <span className="text-[11px] text-on-surface-variant dark:text-slate-400">
+                        Yana {freeSlots} ta mumkin
+                      </span>
+                    </ImageFilePicker>
+                  )}
+                </div>
+              )}
+            </section>
+          </>
+        )}
       </div>
 
       {/* Sticky Bottom Save Bar */}
       <div className="fixed bottom-0 left-0 right-0 lg:left-72 z-40 bg-surface-container-lowest/95 dark:bg-slate-900/95 backdrop-blur-xl shadow-[0_-4px_16px_rgba(0,0,0,0.06)] px-4 py-3 border-t border-surface-container dark:border-slate-800 pb-safe">
         <div className="max-w-3xl mx-auto flex flex-col gap-1.5">
-          <div className="flex items-center justify-center gap-1.5 text-on-surface-variant dark:text-slate-400">
-            <span className="material-symbols-outlined text-[16px] text-primary">touch_app</span>
-            <span className="text-xs">
-              Rasmlar ketma-ketligini sudrab o‘zgartirishingiz mumkin
-            </span>
-          </div>
+          <p className="text-xs text-center text-on-surface-variant dark:text-slate-400" aria-live="polite">
+            {uploadState
+              ? `Rasm yuklanmoqda: ${uploadState.done + 1} / ${uploadState.total}`
+              : isDirty
+              ? 'Saqlanmagan o‘zgarishlar bor'
+              : 'Yangi rasmlar admin tasdig‘idan o‘tadi'}
+          </p>
           <button
             type="button"
-            onClick={handleSaveGallery}
-            disabled={locked}
-            className="disabled:opacity-60 disabled:cursor-not-allowed w-full h-12 rounded-xl bg-primary hover:bg-primary-container text-on-primary text-sm font-semibold flex items-center justify-center gap-2 shadow-md active:scale-[0.98] transition-all cursor-pointer"
+            onClick={() => void handleSaveGallery()}
+            disabled={locked || !isDirty}
+            className="disabled:opacity-60 disabled:cursor-not-allowed w-full h-12 rounded-xl bg-primary hover:bg-primary-container text-on-primary text-sm font-semibold flex items-center justify-center gap-2 shadow-md cursor-pointer"
           >
-            <span className="material-symbols-outlined text-[20px]">check_circle</span>
-            <span>{isSaving ? 'Saqlanmoqda...' : 'Galereyani saqlash'}</span>
+            <span className="material-symbols-outlined text-[20px]" aria-hidden="true">check_circle</span>
+            <span>{isSaving ? 'Saqlanmoqda...' : 'Rasmlarni saqlash'}</span>
           </button>
         </div>
       </div>

@@ -5,6 +5,7 @@ export type ScreenId =
   | 'store-detail'
   | 'working-hours'
   | 'gallery'
+  | 'store-logo'
   | 'qr-code'
   | 'products'
   | 'add-product'

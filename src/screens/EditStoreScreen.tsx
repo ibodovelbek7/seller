@@ -1,72 +1,128 @@
-import React, { useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { AppShell } from '../components/AppShell';
 import { LocationPicker } from '../components/LocationPicker';
 import { SafeImage } from '../components/SafeImage';
 import { useApp } from '../context/AppContext';
+import { StoreUpdateFields, storesApi, VenueTypeDto } from '../services/storesApi';
 
-const STORE_CATEGORIES = [
-  'Restoran & Fast Food',
-  'Supermarket & Oziq-ovqat',
-  'Dorixona & Tibbiyot',
-  'Qahvaxona & Shirinliklar',
-  'Elektronika & Aksessuarlar',
-];
+interface StoreForm {
+  name: string;
+  phone: string;
+  address: string;
+  description: string;
+  venueTypeIds: number[];
+}
+
+const INPUT =
+  'w-full px-3.5 rounded-xl bg-surface-container-low dark:bg-slate-800 text-sm focus:outline-none focus:ring-2 focus:ring-primary';
+const LABEL = 'text-xs font-semibold text-on-surface-variant dark:text-slate-400 block mb-1';
+const CARD =
+  'bg-surface-container-lowest dark:bg-slate-900 rounded-2xl p-5 shadow-sm border border-surface-container/60 dark:border-slate-800';
+
+function changedFields(before: StoreForm, now: StoreForm): StoreUpdateFields {
+  const changed: StoreUpdateFields = {};
+  for (const key of ['name', 'phone', 'address', 'description'] as const) {
+    if (now[key].trim() !== before[key].trim()) changed[key] = now[key].trim();
+  }
+  const ids = (list: number[]) => [...list].sort((a, b) => a - b).join(',');
+  if (ids(now.venueTypeIds) !== ids(before.venueTypeIds)) changed.venueTypeIds = now.venueTypeIds;
+  return changed;
+}
 
 export const EditStoreScreen: React.FC = () => {
-  const { stores, selectedStoreId, updateStoreInfo, updateStoreLocation, goBack } = useApp();
+  const { stores, selectedStoreId, updateStoreInfo, updateStoreLocation, navigate, goBack, showToast } =
+    useApp();
   const store = stores.find((s) => s.id === selectedStoreId) || stores[0];
+  const storeId = store?.id;
 
   const [picking, setPicking] = useState(false);
   const [savingLocation, setSavingLocation] = useState(false);
-  const [name, setName] = useState(store?.name || '');
-  const [category, setCategory] = useState(store?.category || STORE_CATEGORIES[0]);
-  const [phone, setPhone] = useState(store?.phone || '');
-  const [address, setAddress] = useState(store?.address || '');
-  const [landmark, setLandmark] = useState(store?.landmark || '');
-  const [description, setDescription] = useState(store?.description || '');
-  const [coverImage, setCoverImage] = useState(store?.coverImage || '');
-  const [logoImage, setLogoImage] = useState(store?.logoImage || '');
+  const [saving, setSaving] = useState(false);
+  const [failed, setFailed] = useState(false);
+  const [saved, setSaved] = useState<StoreForm | null>(null);
+  const [form, setForm] = useState<StoreForm | null>(null);
+  const [logoUrl, setLogoUrl] = useState<string | null>(null);
+  const [venueTypes, setVenueTypes] = useState<VenueTypeDto[]>([]);
+  const loadId = useRef(0);
+
+  const load = useCallback(async () => {
+    if (!storeId) return;
+    const id = ++loadId.current;
+    setFailed(false);
+    setForm(null);
+    try {
+      const [{ store: detail }, types] = await Promise.all([
+        storesApi.getStoreDetail(storeId),
+        storesApi.getVenueTypes().catch(() => [] as VenueTypeDto[]),
+      ]);
+      if (id !== loadId.current) return;
+      const venueTypeIds = detail.venue_types.map((v) => v.id);
+      const loaded: StoreForm = {
+        name: detail.name || '',
+        phone: detail.phone || '',
+        address: detail.address || '',
+        description: detail.description || '',
+        venueTypeIds,
+      };
+      const kind = detail.store_type;
+      setVenueTypes(
+        kind
+          ? types.filter(
+              (v) => venueTypeIds.includes(v.id) || (v.store_types ?? [v.store_type]).includes(kind)
+            )
+          : types
+      );
+      setLogoUrl(detail.logo_url);
+      setSaved(loaded);
+      setForm(loaded);
+    } catch {
+      if (id === loadId.current) setFailed(true);
+    }
+  }, [storeId]);
 
   useEffect(() => {
-    if (!store) return;
-    setName(store.name || '');
-    setCategory(store.category || STORE_CATEGORIES[0]);
-    setPhone(store.phone || '');
-    setAddress(store.address || '');
-    setLandmark(store.landmark || '');
-    setDescription(store.description || '');
-    setCoverImage(store.coverImage || '');
-    setLogoImage(store.logoImage || '');
-  }, [store?.id, store?.phone, store?.address]);
-
-  const handleImageUpload = (
-    e: React.ChangeEvent<HTMLInputElement>,
-    setter: React.Dispatch<React.SetStateAction<string>>
-  ) => {
-    const file = e.target.files?.[0];
-    if (!file) return;
-    const reader = new FileReader();
-    reader.onload = () => {
-      if (typeof reader.result === 'string') setter(reader.result);
+    void load();
+    return () => {
+      loadId.current += 1;
     };
-    reader.readAsDataURL(file);
+  }, [load]);
+
+  const set = (patch: Partial<StoreForm>) => setForm((prev) => (prev ? { ...prev, ...patch } : prev));
+
+  const handleSave = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!storeId || !form || !saved || saving) return;
+    const changed = changedFields(saved, form);
+    if (Object.keys(changed).length === 0) {
+      showToast('O‘zgarish yo‘q', 'info');
+      return;
+    }
+    if (changed.name === '') return showToast('Do‘kon nomini kiriting', 'error');
+    if (changed.venueTypeIds?.length === 0) {
+      return showToast('Kamida bitta faoliyat turini tanlang', 'error');
+    }
+    const category = venueTypes.find((v) => changed.venueTypeIds?.includes(v.id))?.name;
+    const id = loadId.current;
+    setSaving(true);
+    const ok = await updateStoreInfo(storeId, changed, category);
+    setSaving(false);
+    if (ok && id === loadId.current) goBack();
   };
 
-  const handleSave = (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!name.trim()) return;
-    updateStoreInfo(store.id, {
-      name: name.trim(),
-      category,
-      phone: phone.trim(),
-      address: address.trim(),
-      landmark: landmark.trim(),
-      description: description.trim(),
-      coverImage,
-      logoImage,
-    });
-    goBack();
-  };
+  const imageLinks = [
+    {
+      target: 'store-logo' as const,
+      title: 'Do‘kon logosi',
+      hint: 'Logoni ko‘rish va almashtirish',
+      src: logoUrl || store?.logoImage,
+    },
+    {
+      target: 'gallery' as const,
+      title: 'Asosiy rasm va galereya',
+      hint: 'Mijozlar ko‘radigan rasmlar',
+      src: store?.coverImage,
+    },
+  ];
 
   return (
     <AppShell
@@ -74,187 +130,178 @@ export const EditStoreScreen: React.FC = () => {
       title="Do‘konni Tahrirlash"
       headerBadge={
         <span className="px-2.5 py-1 rounded-full bg-secondary-container text-on-secondary-container text-[11px] font-bold">
-          {store.branchId}
+          {store?.branchId}
         </span>
       }
     >
-      <form onSubmit={handleSave} className="flex flex-col gap-5 pb-12">
-        {/* Cover & Logo Upload Card */}
-        <div className="bg-surface-container-lowest dark:bg-slate-900 rounded-2xl overflow-hidden shadow-sm border border-surface-container/60 dark:border-slate-800">
-          <div className="relative h-40 lg:h-48 bg-surface-container-high">
-            <SafeImage
-              src={coverImage}
-              alt={name}
-              className="w-full h-full object-cover"
-              fallbackIcon="storefront"
-            />
-            <div className="absolute inset-0 bg-black/30" />
-            <label className="absolute top-3 right-3 px-3 py-1.5 rounded-xl bg-surface-container-lowest/90 text-on-surface text-xs font-bold flex items-center gap-1.5 cursor-pointer shadow-sm">
-              <span className="material-symbols-outlined text-[16px]">photo_camera</span>
-              <span>Muqovani almashtirish</span>
-              <input
-                type="file"
-                accept="image/*"
-                className="hidden"
-                onChange={(e) => handleImageUpload(e, setCoverImage)}
-              />
-            </label>
-          </div>
-
-          <div className="px-5 pb-5 flex items-end gap-4 -mt-10 relative z-10">
-            <div className="relative w-20 h-20 rounded-2xl bg-surface-container-lowest dark:bg-slate-900 p-1 shadow-md">
+      <div className="flex flex-col gap-5 pb-12">
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+          {imageLinks.map((link) => (
+            <button
+              key={link.target}
+              type="button"
+              onClick={() => navigate(link.target, { storeId })}
+              className="flex items-center gap-3 p-3 rounded-2xl bg-surface-container-lowest dark:bg-slate-900 border border-surface-container/60 dark:border-slate-800 shadow-sm text-left cursor-pointer"
+            >
               <SafeImage
-                src={logoImage}
-                alt="Logo"
-                className="w-full h-full rounded-xl object-cover"
-                fallbackIcon="store"
+                src={link.src}
+                alt=""
+                className="w-14 h-14 rounded-xl object-cover shrink-0"
+                fallbackIcon="photo"
               />
-              <label className="absolute -bottom-1.5 -right-1.5 w-7 h-7 rounded-full bg-primary text-on-primary flex items-center justify-center shadow-md cursor-pointer">
-                <span className="material-symbols-outlined text-[15px]">edit</span>
-                <input
-                  type="file"
-                  accept="image/*"
-                  className="hidden"
-                  onChange={(e) => handleImageUpload(e, setLogoImage)}
-                />
-              </label>
-            </div>
-            <div className="pb-1">
-              <div className="text-sm font-bold text-on-surface dark:text-white">{name}</div>
-              <div className="text-xs text-outline">Kod: {store.code}</div>
-            </div>
-          </div>
+              <span className="flex-1 min-w-0">
+                <span className="block text-sm font-bold text-on-surface dark:text-white">{link.title}</span>
+                <span className="block text-xs text-on-surface-variant dark:text-slate-400">{link.hint}</span>
+              </span>
+              <span className="material-symbols-outlined text-outline" aria-hidden="true">chevron_right</span>
+            </button>
+          ))}
         </div>
 
-        {/* Form Fields */}
-        <div className="grid grid-cols-1 lg:grid-cols-12 gap-5">
-          <div className="lg:col-span-7 bg-surface-container-lowest dark:bg-slate-900 rounded-2xl p-5 shadow-sm border border-surface-container/60 dark:border-slate-800 space-y-4">
-            <h3 className="text-sm font-bold text-on-surface dark:text-white">
-              Asosiy ma’lumotlar
-            </h3>
-
-            <div>
-              <label className="text-xs font-semibold text-on-surface-variant block mb-1">
-                Do‘kon nomi *
-              </label>
-              <input
-                type="text"
-                required
-                value={name}
-                onChange={(e) => setName(e.target.value)}
-                className="w-full h-11 px-3.5 rounded-xl bg-surface-container-low dark:bg-slate-800 text-sm focus:outline-none focus:ring-2 focus:ring-primary"
-              />
-            </div>
-
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-              <div>
-                <label className="text-xs font-semibold text-on-surface-variant block mb-1">
-                  Kategoriya
-                </label>
-                <select
-                  value={category}
-                  onChange={(e) => setCategory(e.target.value)}
-                  className="w-full h-11 px-3 rounded-xl bg-surface-container-low dark:bg-slate-800 text-sm focus:outline-none focus:ring-2 focus:ring-primary"
-                >
-                  {STORE_CATEGORIES.map((c) => (
-                    <option key={c} value={c}>
-                      {c}
-                    </option>
-                  ))}
-                </select>
-              </div>
-              <div>
-                <label className="text-xs font-semibold text-on-surface-variant block mb-1">
-                  Aloqa telefoni
-                </label>
-                <input
-                  type="text"
-                  value={phone}
-                  onChange={(e) => setPhone(e.target.value)}
-                  className="w-full h-11 px-3.5 rounded-xl bg-surface-container-low dark:bg-slate-800 text-sm focus:outline-none focus:ring-2 focus:ring-primary"
-                />
-              </div>
-            </div>
-
-            <div>
-              <label className="text-xs font-semibold text-on-surface-variant block mb-1">
-                Do‘kon tavsifi
-              </label>
-              <textarea
-                rows={4}
-                value={description}
-                onChange={(e) => setDescription(e.target.value)}
-                className="w-full p-3.5 rounded-xl bg-surface-container-low dark:bg-slate-800 text-sm focus:outline-none focus:ring-2 focus:ring-primary resize-none"
-              />
-            </div>
+        {failed && (
+          <div className="flex flex-col items-center gap-2 py-6">
+            <p className="text-sm text-on-surface-variant dark:text-slate-400">
+              Do‘kon ma’lumotlarini yuklab bo‘lmadi
+            </p>
+            <button
+              type="button"
+              onClick={() => void load()}
+              className="px-4 h-10 rounded-lg bg-surface-container-high dark:bg-slate-800 text-primary text-sm font-semibold cursor-pointer"
+            >
+              Qayta urinish
+            </button>
           </div>
+        )}
+        {!form && !failed && (
+          <p className="text-sm text-center text-on-surface-variant dark:text-slate-400 py-6">
+            Ma’lumotlar yuklanmoqda...
+          </p>
+        )}
 
-          <div className="lg:col-span-5 bg-surface-container-lowest dark:bg-slate-900 rounded-2xl p-5 shadow-sm border border-surface-container/60 dark:border-slate-800 space-y-4">
-            <h3 className="text-sm font-bold text-on-surface dark:text-white">
-              Manzil va joylashuv
-            </h3>
+        {form && (
+          <form onSubmit={(e) => void handleSave(e)} className="flex flex-col gap-5">
+            <div className="grid grid-cols-1 lg:grid-cols-12 gap-5">
+              <div className={`lg:col-span-7 space-y-4 ${CARD}`}>
+                <h3 className="text-sm font-bold text-on-surface dark:text-white">Asosiy ma’lumotlar</h3>
+                <div>
+                  <label htmlFor="store-name" className={LABEL}>Do‘kon nomi *</label>
+                  <input
+                    id="store-name"
+                    type="text"
+                    required
+                    maxLength={100}
+                    value={form.name}
+                    onChange={(e) => set({ name: e.target.value })}
+                    className={`${INPUT} h-11`}
+                  />
+                </div>
+                <div>
+                  <label htmlFor="store-phone" className={LABEL}>Aloqa telefoni</label>
+                  <input
+                    id="store-phone"
+                    type="tel"
+                    maxLength={20}
+                    placeholder="+998 90 123 45 67"
+                    value={form.phone}
+                    onChange={(e) => set({ phone: e.target.value })}
+                    className={`${INPUT} h-11`}
+                  />
+                </div>
+                <div>
+                  <label htmlFor="store-description" className={LABEL}>Do‘kon tavsifi</label>
+                  <textarea
+                    id="store-description"
+                    rows={4}
+                    value={form.description}
+                    onChange={(e) => set({ description: e.target.value })}
+                    className={`${INPUT} py-3 resize-y`}
+                  />
+                </div>
+                {venueTypes.length > 0 && (
+                  <fieldset>
+                    <legend className={LABEL}>Faoliyat turlari</legend>
+                    <div className="flex flex-wrap gap-2">
+                      {venueTypes.map((v) => {
+                        const active = form.venueTypeIds.includes(v.id);
+                        return (
+                          <button
+                            key={v.id}
+                            type="button"
+                            aria-pressed={active}
+                            onClick={() =>
+                              set({
+                                venueTypeIds: active
+                                  ? form.venueTypeIds.filter((id) => id !== v.id)
+                                  : [...form.venueTypeIds, v.id],
+                              })
+                            }
+                            className={`px-3 h-9 rounded-full text-xs font-semibold cursor-pointer ${
+                              active
+                                ? 'bg-primary text-on-primary'
+                                : 'bg-surface-container dark:bg-slate-800 text-on-surface-variant dark:text-slate-300'
+                            }`}
+                          >
+                            {v.name}
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </fieldset>
+                )}
+              </div>
 
-            <div>
-              <label className="text-xs font-semibold text-on-surface-variant block mb-1">
-                To‘liq manzil
-              </label>
-              <input
-                type="text"
-                value={address}
-                onChange={(e) => setAddress(e.target.value)}
-                className="w-full h-11 px-3.5 rounded-xl bg-surface-container-low dark:bg-slate-800 text-sm focus:outline-none focus:ring-2 focus:ring-primary"
-              />
+              <div className={`lg:col-span-5 space-y-4 h-fit ${CARD}`}>
+                <h3 className="text-sm font-bold text-on-surface dark:text-white">Manzil va joylashuv</h3>
+                <div>
+                  <label htmlFor="store-address" className={LABEL}>To‘liq manzil</label>
+                  <input
+                    id="store-address"
+                    type="text"
+                    maxLength={255}
+                    value={form.address}
+                    onChange={(e) => set({ address: e.target.value })}
+                    className={`${INPUT} h-11`}
+                  />
+                </div>
+                <div>
+                  <p className={LABEL}>Xaritadagi nuqta</p>
+                  <p className="text-sm tabular-nums mb-2">
+                    {store.latitude != null && store.longitude != null
+                      ? `${store.latitude.toFixed(6)}, ${store.longitude.toFixed(6)}`
+                      : 'Belgilanmagan'}
+                  </p>
+                  <button
+                    type="button"
+                    disabled={savingLocation}
+                    onClick={() => setPicking(true)}
+                    className="w-full h-11 rounded-xl bg-surface-container dark:bg-slate-800 text-primary text-sm font-semibold flex items-center justify-center gap-2 cursor-pointer disabled:opacity-60"
+                  >
+                    <span className="material-symbols-outlined text-[20px]" aria-hidden="true">location_on</span>
+                    {savingLocation ? 'Saqlanmoqda…' : 'Xaritada belgilash'}
+                  </button>
+                </div>
+              </div>
             </div>
 
-            <div>
-              <label className="text-xs font-semibold text-on-surface-variant block mb-1">
-                Mo‘ljal
-              </label>
-              <input
-                type="text"
-                value={landmark}
-                onChange={(e) => setLandmark(e.target.value)}
-                className="w-full h-11 px-3.5 rounded-xl bg-surface-container-low dark:bg-slate-800 text-sm focus:outline-none focus:ring-2 focus:ring-primary"
-              />
-            </div>
-
-            <div>
-              <p className="text-xs font-semibold text-on-surface-variant mb-1">Xaritadagi nuqta</p>
-              <p className="text-sm tabular-nums mb-2">
-                {store.latitude != null && store.longitude != null
-                  ? `${store.latitude.toFixed(6)}, ${store.longitude.toFixed(6)}`
-                  : 'Belgilanmagan'}
-              </p>
+            <div className="flex gap-3">
               <button
                 type="button"
-                disabled={savingLocation}
-                onClick={() => setPicking(true)}
-                className="w-full h-11 rounded-xl bg-surface-container dark:bg-slate-800 text-primary text-sm font-semibold flex items-center justify-center gap-2 cursor-pointer disabled:opacity-60"
+                onClick={goBack}
+                className="flex-1 sm:flex-none sm:px-6 h-12 rounded-xl bg-surface-container dark:bg-slate-800 text-sm font-semibold cursor-pointer"
               >
-                <span className="material-symbols-outlined text-[20px]" aria-hidden="true">location_on</span>
-                {savingLocation ? 'Saqlanmoqda…' : 'Xaritada belgilash'}
+                Bekor qilish
+              </button>
+              <button
+                type="submit"
+                disabled={saving}
+                className="flex-1 sm:flex-none sm:px-8 h-12 rounded-xl bg-primary hover:bg-primary-container text-on-primary text-sm font-bold shadow-sm cursor-pointer disabled:opacity-60"
+              >
+                {saving ? 'Saqlanmoqda...' : 'O‘zgarishlarni saqlash'}
               </button>
             </div>
-          </div>
-        </div>
-
-        {/* Save Actions */}
-        <div className="flex gap-3">
-          <button
-            type="button"
-            onClick={goBack}
-            className="flex-1 sm:flex-none sm:px-6 h-12 rounded-xl bg-surface-container dark:bg-slate-800 text-sm font-semibold cursor-pointer"
-          >
-            Bekor qilish
-          </button>
-          <button
-            type="submit"
-            className="flex-1 sm:flex-none sm:px-8 h-12 rounded-xl bg-primary hover:bg-primary-container text-on-primary text-sm font-bold shadow-sm cursor-pointer"
-          >
-            O‘zgarishlarni saqlash
-          </button>
-        </div>
-      </form>
+          </form>
+        )}
+      </div>
       {picking && (
         <LocationPicker
           initial={store.latitude != null && store.longitude != null ? { lat: store.latitude, lng: store.longitude } : null}

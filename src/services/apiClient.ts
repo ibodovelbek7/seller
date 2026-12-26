@@ -629,6 +629,8 @@ const ERROR_CODE_LABELS: Record<string, string> = {
   permission_denied: 'Bu amalni bajarish uchun ruxsatingiz yetarli emas',
   forbidden: 'Bu amalni bajarish uchun ruxsatingiz yetarli emas',
   FORBIDDEN: 'Bu amalni bajarish uchun ruxsatingiz yetarli emas',
+  image_upload_failed: 'Rasmni yuklab bo‘lmadi. Birozdan so‘ng qayta urinib ko‘ring.',
+  not_authorized_to_update_this_store: 'Bu do‘konni tahrirlash huquqingiz yo‘q',
   not_authorized: 'Bu amalni bajarish uchun ruxsatingiz yetarli emas',
   DEBT_DISPUTED: 'To‘lovdan oldin qarz bo‘yicha e’tirozni hal qiling',
   DEBT_DISPUTE_NOT_PENDING: 'Bu qarz bo‘yicha ochiq e’tiroz qolmagan',

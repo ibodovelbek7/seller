@@ -31,6 +31,7 @@ import { ExpenseDetailScreen } from './screens/ExpenseDetailScreen';
 import { ExpenseObligationsScreen } from './screens/ExpenseObligationsScreen';
 import { ExpensesScreen } from './screens/ExpensesScreen';
 import { GalleryScreen } from './screens/GalleryScreen';
+import { StoreLogoScreen } from './screens/StoreLogoScreen';
 import { GlobalAnalyticsScreen } from './screens/GlobalAnalyticsScreen';
 import { LoginScreen } from './screens/LoginScreen';
 import { MasterCatalogScreen } from './screens/MasterCatalogScreen';
@@ -180,6 +181,8 @@ const AppRouter: React.FC = () => {
         return <WorkingHoursScreen />;
       case 'gallery':
         return <GalleryScreen />;
+      case 'store-logo':
+        return <StoreLogoScreen />;
       case 'qr-code':
         return <QrCodeScreen />;
       case 'products':

@@ -141,12 +141,19 @@ export const StoreDetailScreen: React.FC = () => {
           <div className="px-4 pb-5 pt-0">
             <div className="flex items-end justify-between -mt-10 mb-3 relative z-10">
               <div className="relative w-20 h-20 rounded-2xl bg-surface-container-lowest dark:bg-slate-900 shadow-md p-1">
-                <SafeImage
-                  src={store.logoImage}
-                  alt={store.name}
-                  className="w-full h-full rounded-xl object-cover"
-                  fallbackIcon={store.categoryIcon}
-                />
+                <button
+                  type="button"
+                  aria-label="Logoni o‘zgartirish"
+                  onClick={() => navigate('store-logo', { storeId: store.id })}
+                  className="block w-full h-full rounded-xl cursor-pointer"
+                >
+                  <SafeImage
+                    src={store.logoImage}
+                    alt={store.name}
+                    className="w-full h-full rounded-xl object-cover"
+                    fallbackIcon={store.categoryIcon}
+                  />
+                </button>
                 <span className="absolute -bottom-1 -right-1 w-5 h-5 rounded-full bg-primary flex items-center justify-center shadow-sm">
                   <span className="material-symbols-outlined text-on-primary text-[13px]">
                     verified
