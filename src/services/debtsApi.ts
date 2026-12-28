@@ -180,6 +180,28 @@ export interface DebtCalendarResponseDto {
   }>;
 }
 
+export interface DebtCalendarDayResponseDto {
+  date: string;
+  summary: {
+    expected_amount: number;
+    paid_amount: number;
+    remaining_amount: number;
+    debtors_count: number;
+    debts_count: number;
+  };
+  items: Array<{
+    debt_id: number;
+    debtor: { id: number | null; full_name: string | null; phone: string | null };
+    original_amount: number;
+    paid_amount: number;
+    remaining_amount: number;
+    due_date: string;
+    status: DebtDocumentDto['status'];
+    dispute_status: string;
+  }>;
+  pagination: DebtorsListResponseDto['pagination'];
+}
+
 export interface DebtReportResponseDto {
   store_id: number;
   store_name: string;
@@ -401,6 +423,12 @@ export const debtsApi = {
   getCalendar(storeId: number | string, month: string): Promise<DebtCalendarResponseDto> {
     return apiEnvelope<DebtCalendarResponseDto>(`/api/v1/stores/${storeId}/debts/calendar`, {
       query: { month },
+    });
+  },
+
+  getCalendarDay(storeId: number | string, date: string, page = 1): Promise<DebtCalendarDayResponseDto> {
+    return apiEnvelope<DebtCalendarDayResponseDto>(`/api/v1/stores/${storeId}/debts/calendar/day`, {
+      query: { date, page, limit: 20 },
     });
   },
 

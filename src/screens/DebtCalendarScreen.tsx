@@ -3,7 +3,7 @@ import { AppShell } from '../components/AppShell';
 import { ListRowSkeleton } from '../components/Skeleton';
 import { useApp } from '../context/AppContext';
 import { formatDateShort, formatSum } from '../data/seedData';
-import { DebtCalendarResponseDto, debtsApi } from '../services/debtsApi';
+import { DebtCalendarDayResponseDto, DebtCalendarResponseDto, debtsApi } from '../services/debtsApi';
 
 const UZ_MONTHS = [
   'Yanvar',
@@ -25,6 +25,44 @@ function shiftMonthKey(monthKey: string, delta: number): string {
   const d = new Date(Number(yStr), Number(mStr) - 1 + delta, 1);
   return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`;
 }
+
+const statusLabels = { active: 'Faol', overdue: 'Muddati o‘tgan', partially_paid: 'Qisman to‘langan', paid: 'To‘langan' };
+
+const CalendarDayDetails: React.FC<{ storeId: number | string; date: string }> = ({ storeId, date }) => {
+  const { navigate } = useApp();
+  const [page, setPage] = useState(1);
+  const [data, setData] = useState<DebtCalendarDayResponseDto | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [retry, setRetry] = useState(0);
+  useEffect(() => {
+    let active = true;
+    setData(null);
+    setError(null);
+    debtsApi.getCalendarDay(storeId, date, page).then(result => {
+      if (active) setData(result);
+    }).catch(err => {
+      if (active) setError(err instanceof Error ? err.message : 'Qarzlarni yuklab bo‘lmadi');
+    });
+    return () => { active = false; };
+  }, [storeId, date, page, retry]);
+  if (error) return <div className="text-sm text-error">{error} <button className="text-primary font-bold" onClick={() => setRetry(n => n + 1)}>Qayta urinish</button></div>;
+  if (!data) return <ListRowSkeleton />;
+  return <div className="space-y-3">
+    <div className="grid grid-cols-2 sm:grid-cols-3 gap-2 text-xs">
+      {[["Jami qarz", data.summary.expected_amount], ["To‘langan", data.summary.paid_amount], ["Qoldiq", data.summary.remaining_amount]].map(([label, amount]) => (
+        <div key={label} className="p-3 rounded-xl bg-surface-container-low dark:bg-slate-800"><span className="text-outline block">{label}</span><strong className="text-sm tabular-nums">{formatSum(Number(amount))} so‘m</strong></div>
+      ))}
+    </div>
+    <div className="text-xs text-outline">{data.summary.debtors_count} ta qarzdor · {data.summary.debts_count} ta qarz</div>
+    {data.items.length === 0 && <div className="p-4 text-center text-xs text-outline">Ushbu sana uchun belgilangan nasiya to‘lovi yo‘q</div>}
+    {data.items.map(item => <button key={item.debt_id} type="button" onClick={() => navigate('debt-detail', { storeId: String(storeId), debtDocId: String(item.debt_id), debtorId: item.debtor.id == null ? null : String(item.debtor.id) })} className="w-full text-left p-3 rounded-xl border border-surface-container dark:border-slate-800 flex flex-wrap items-center justify-between gap-3 hover:bg-surface-container-low dark:hover:bg-slate-800 cursor-pointer">
+      <div><div className="font-bold text-sm">{item.debtor.full_name || 'Mijoz'}</div><div className="text-xs text-outline">{item.debtor.phone || '—'} · #{item.debt_id}</div></div>
+      <div className="text-xs"><div>Qarz: {formatSum(item.original_amount)} so‘m</div><div>To‘langan: {formatSum(item.paid_amount)} so‘m</div></div>
+      <div className="text-right"><div className="font-bold text-sm">{formatSum(item.remaining_amount)} so‘m</div><div className={`text-xs ${item.status === 'overdue' ? 'text-error' : 'text-primary'}`}>{statusLabels[item.status] || item.status}</div></div>
+    </button>)}
+    {data.pagination.total_pages > 1 && <div className="flex items-center justify-between text-xs"><button disabled={page === 1} onClick={() => setPage(p => p - 1)} className="text-primary disabled:opacity-40">Oldingi</button><span>{page} / {data.pagination.total_pages}</span><button disabled={!data.pagination.has_next} onClick={() => setPage(p => p + 1)} className="text-primary disabled:opacity-40">Keyingi</button></div>}
+  </div>;
+};
 
 export const DebtCalendarScreen: React.FC = () => {
   const { stores, selectedStoreId, navigate, showToast } = useApp();
@@ -102,7 +140,6 @@ export const DebtCalendarScreen: React.FC = () => {
     0
   );
   const selectedIso = `${monthKey}-${String(selectedDay).padStart(2, '0')}`;
-  const selectedDayInfo = daysByNumber.get(selectedDay) || null;
   const activeDaysSorted = useMemo(
     () =>
       [...daysList]
@@ -321,33 +358,7 @@ export const DebtCalendarScreen: React.FC = () => {
                 </button>
               </div>
 
-              {selectedDayInfo &&
-              (selectedDayInfo.expected_amount > 0 || selectedDayInfo.debts_count > 0) ? (
-                <div className="grid grid-cols-3 gap-2.5 text-xs">
-                  <div className="p-3 rounded-xl bg-emerald-50/70 dark:bg-emerald-950/30">
-                    <span className="text-outline block">Kutilayotgan summa</span>
-                    <strong className="text-sm text-primary tabular-nums mt-0.5 block">
-                      {formatSum(selectedDayInfo.expected_amount)} {calendarData?.currency || 'so‘m'}
-                    </strong>
-                  </div>
-                  <div className="p-3 rounded-xl bg-surface-container-low dark:bg-slate-800">
-                    <span className="text-outline block">Qarzdorlar</span>
-                    <strong className="text-sm tabular-nums mt-0.5 block">
-                      {selectedDayInfo.debtors_count} ta mijoz
-                    </strong>
-                  </div>
-                  <div className="p-3 rounded-xl bg-surface-container-low dark:bg-slate-800">
-                    <span className="text-outline block">Qarz hujjatlari</span>
-                    <strong className="text-sm tabular-nums mt-0.5 block">
-                      {selectedDayInfo.debts_count} ta hujjat
-                    </strong>
-                  </div>
-                </div>
-              ) : (
-                <div className="p-4 rounded-xl bg-surface-container-low dark:bg-slate-800/60 text-center text-xs text-outline">
-                  Ushbu sana uchun belgilangan nasiya to‘lovi yo‘q
-                </div>
-              )}
+              {store?.id && selectedDay <= daysInMonth && <CalendarDayDetails key={`${store.id}-${selectedIso}`} storeId={store.id} date={selectedIso} />}
             </section>
           </>
         ) : (
@@ -375,7 +386,7 @@ export const DebtCalendarScreen: React.FC = () => {
                     </span>
                     <button
                       type="button"
-                      onClick={() => navigate('nasiya')}
+                      onClick={() => { setSelectedDay(Number(d.date.split('-')[2])); setViewMode('month'); }}
                       className="h-9 px-3 rounded-xl bg-surface-container dark:bg-slate-800 text-xs font-bold cursor-pointer"
                     >
                       Ochish
