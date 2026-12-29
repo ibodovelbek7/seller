@@ -1,3 +1,4 @@
+import { getTashkentTodayIso } from './expenseMeta';
 import type { PosSalesHistoryItemDto } from '../services/posApi';
 
 export interface DailyChartPoint {
@@ -208,8 +209,7 @@ export function buildAnalyticsQueryForPeriod(
   from?: string;
   to?: string;
 } {
-  const currentYear = now.getFullYear();
-  const currentMonth = now.getMonth() + 1;
+  const [currentYear, currentMonth] = getTashkentTodayIso(now).split('-').map(Number);
 
   if (month === 'all') {
     if (year === currentYear) {
@@ -227,7 +227,7 @@ export function buildAnalyticsQueryForPeriod(
   }
 
   const mm = String(month).padStart(2, '0');
-  const lastDay = new Date(year, month, 0).getDate();
+  const lastDay = new Date(Date.UTC(year, month, 0)).getUTCDate();
   const dd = String(lastDay).padStart(2, '0');
   return {
     period: 'custom',
@@ -248,9 +248,7 @@ function extractTashkentDateKey(rawTimestamp: string | null | undefined): string
     const fallbackMatch = /^(\d{4}-\d{2}-\d{2})/.exec(trimmed);
     return fallbackMatch ? fallbackMatch[1] : null;
   }
-  // Convert to UTC+5 (Asia/Tashkent) cleanly without relying on host ICU locale
-  const tashkent = new Date(parsed.getTime() + 5 * 60 * 60 * 1000);
-  return tashkent.toISOString().slice(0, 10);
+  return getTashkentTodayIso(parsed);
 }
 
 /**

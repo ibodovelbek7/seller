@@ -1,8 +1,10 @@
-import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { AppShell } from '../components/AppShell';
 import { ListRowSkeleton } from '../components/Skeleton';
 import { useApp } from '../context/AppContext';
 import { formatDateShort, formatSum } from '../data/seedData';
+import { getTashkentTodayIso, shiftMonthKey } from '../utils/expenseMeta';
+import { selectCalendarMonth } from '../utils/debtCalendarDates';
 import { DebtCalendarDayResponseDto, DebtCalendarResponseDto, debtsApi } from '../services/debtsApi';
 
 const UZ_MONTHS = [
@@ -19,12 +21,6 @@ const UZ_MONTHS = [
   'Noyabr',
   'Dekabr',
 ];
-
-function shiftMonthKey(monthKey: string, delta: number): string {
-  const [yStr, mStr] = monthKey.split('-');
-  const d = new Date(Number(yStr), Number(mStr) - 1 + delta, 1);
-  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`;
-}
 
 const statusLabels = { active: 'Faol', overdue: 'Muddati o‘tgan', partially_paid: 'Qisman to‘langan', paid: 'To‘langan' };
 
@@ -68,39 +64,50 @@ export const DebtCalendarScreen: React.FC = () => {
   const { stores, selectedStoreId, navigate, showToast } = useApp();
 
   const store = stores.find((s) => s.id === selectedStoreId) || stores[0];
-  const [monthKey, setMonthKey] = useState<string>(() => new Date().toISOString().slice(0, 7));
-  const [selectedDay, setSelectedDay] = useState<number>(() => new Date().getDate());
+  const [selectedIso, setSelectedIso] = useState(getTashkentTodayIso);
+  const monthKey = selectedIso.slice(0, 7);
+  const selectedDay = Number(selectedIso.slice(8));
+  const setSelectedDay = (day: number) => setSelectedIso(`${monthKey}-${String(day).padStart(2, '0')}`);
+  const changeMonth = (delta: number) => setSelectedIso(date => selectCalendarMonth(date, shiftMonthKey(date.slice(0, 7), delta)));
   const [viewMode, setViewMode] = useState<'month' | 'list'>('month');
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [calendarData, setCalendarData] = useState<DebtCalendarResponseDto | null>(null);
 
+  const requestVersion = useRef(0);
+  const [loadedKey, setLoadedKey] = useState('');
+  const calendarKey = `${store?.id}-${monthKey}`;
   const fetchCalendar = useCallback(async () => {
     if (!store?.id || !monthKey) return;
+    const version = ++requestVersion.current;
     setLoading(true);
     setError(null);
     try {
       const res = await debtsApi.getCalendar(store.id, monthKey);
-      setCalendarData(res);
+      if (version === requestVersion.current) {
+        setCalendarData(res);
+        setLoadedKey(calendarKey);
+      }
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'To‘lov taqvimini yuklab bo‘lmadi');
+      if (version === requestVersion.current) setError(err instanceof Error ? err.message : 'To‘lov taqvimini yuklab bo‘lmadi');
     } finally {
-      setLoading(false);
+      if (version === requestVersion.current) setLoading(false);
     }
-  }, [store?.id, monthKey]);
+  }, [store?.id, monthKey, calendarKey]);
 
   useEffect(() => {
     void fetchCalendar();
+    return () => { requestVersion.current++; };
   }, [fetchCalendar]);
 
   const { year, monthIndex, monthLabel, daysInMonth, startOffset } = useMemo(() => {
     const [yStr, mStr] = monthKey.split('-');
-    const y = Number(yStr) || new Date().getFullYear();
+    const y = Number(yStr);
     const mIdx = Math.max(0, Math.min(11, (Number(mStr) || 1) - 1));
-    const firstDay = new Date(y, mIdx, 1);
-    const jsDay = firstDay.getDay(); // 0=Sun..6=Sat
+    const firstDay = new Date(Date.UTC(y, mIdx, 1));
+    const jsDay = firstDay.getUTCDay(); // 0=Sun..6=Sat
     const monStartOffset = (jsDay + 6) % 7; // Mon=0..Sun=6
-    const totalDays = new Date(y, mIdx + 1, 0).getDate();
+    const totalDays = new Date(Date.UTC(y, mIdx + 1, 0)).getUTCDate();
     return {
       year: y,
       monthIndex: mIdx,
@@ -110,13 +117,7 @@ export const DebtCalendarScreen: React.FC = () => {
     };
   }, [monthKey]);
 
-  useEffect(() => {
-    if (selectedDay > daysInMonth) {
-      setSelectedDay(1);
-    }
-  }, [daysInMonth, selectedDay]);
-
-  const daysList = calendarData?.days || [];
+  const daysList = (loadedKey === calendarKey ? calendarData?.days : undefined) || [];
   const daysByNumber = useMemo(() => {
     const map = new Map<
       number,
@@ -139,7 +140,6 @@ export const DebtCalendarScreen: React.FC = () => {
     (acc, d) => acc + Number(d.debts_count || 0),
     0
   );
-  const selectedIso = `${monthKey}-${String(selectedDay).padStart(2, '0')}`;
   const activeDaysSorted = useMemo(
     () =>
       [...daysList]
@@ -229,7 +229,7 @@ export const DebtCalendarScreen: React.FC = () => {
             <button
               type="button"
               aria-label="Oldingi oy"
-              onClick={() => setMonthKey((prev) => shiftMonthKey(prev, -1))}
+              onClick={() => changeMonth(-1)}
               className="w-9 h-9 rounded-xl bg-surface-container dark:bg-slate-800 flex items-center justify-center cursor-pointer"
             >
               <span className="material-symbols-outlined text-[18px]">chevron_left</span>
@@ -239,14 +239,15 @@ export const DebtCalendarScreen: React.FC = () => {
               aria-label="Oy tanlash"
               value={monthKey}
               onChange={(e) => {
-                if (e.target.value) setMonthKey(e.target.value);
+                const month = e.target.value;
+                if (month) setSelectedIso(date => selectCalendarMonth(date, month));
               }}
               className="h-9 px-3 rounded-xl bg-surface-container-lowest dark:bg-slate-900 border border-surface-container dark:border-slate-800 text-xs font-bold"
             />
             <button
               type="button"
               aria-label="Keyingi oy"
-              onClick={() => setMonthKey((prev) => shiftMonthKey(prev, 1))}
+              onClick={() => changeMonth(1)}
               className="w-9 h-9 rounded-xl bg-surface-container dark:bg-slate-800 flex items-center justify-center cursor-pointer"
             >
               <span className="material-symbols-outlined text-[18px]">chevron_right</span>
@@ -277,7 +278,7 @@ export const DebtCalendarScreen: React.FC = () => {
           </div>
         </div>
 
-        {loading ? (
+        {loading || (!error && loadedKey !== calendarKey) ? (
           <ListRowSkeleton rows={4} />
         ) : error ? (
           <div className="p-6 rounded-2xl bg-rose-50 dark:bg-rose-950/30 border border-rose-200 dark:border-rose-900/50 text-center space-y-3">

@@ -1,3 +1,4 @@
+import { getTashkentTodayIso } from '../utils/expenseMeta';
 import React, { useEffect, useMemo, useState } from 'react';
 import { AppShell } from '../components/AppShell';
 import { useApp } from '../context/AppContext';
@@ -14,7 +15,7 @@ const REASONS: DebtReason[] = [
 
 function addDaysIso(days: number): string {
   const d = new Date(Date.now() + days * 86400000);
-  return d.toISOString().slice(0, 10);
+  return getTashkentTodayIso(d);
 }
 
 export const AddDebtScreen: React.FC = () => {

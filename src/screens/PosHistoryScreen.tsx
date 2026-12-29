@@ -1,3 +1,4 @@
+import { getTashkentTodayIso } from '../utils/expenseMeta';
 import React, { useCallback, useEffect, useState } from 'react';
 import { AppShell } from '../components/AppShell';
 import { ListRowSkeleton } from '../components/Skeleton';
@@ -16,7 +17,7 @@ type StatusFilter = 'all' | 'completed' | 'partially_refunded' | 'refunded';
 
 function computeDateRange(preset: PeriodChip): { from?: string; to?: string } {
   const now = new Date();
-  const toIsoDate = (d: Date) => d.toISOString().slice(0, 10);
+  const toIsoDate = (d: Date) => getTashkentTodayIso(d);
   if (preset === 'today') {
     const today = toIsoDate(now);
     return { from: today, to: today };
@@ -42,8 +43,9 @@ export const PosHistoryScreen: React.FC = () => {
 
   const store = stores.find((s) => s.id === selectedStoreId) || stores[0];
   const [period, setPeriod] = useState<PeriodChip>('today');
-  const [customFrom, setCustomFrom] = useState(() => new Date().toISOString().slice(0, 10));
-  const [customTo, setCustomTo] = useState(() => new Date().toISOString().slice(0, 10));
+  const [initialDate] = useState(getTashkentTodayIso);
+  const [customFrom, setCustomFrom] = useState(initialDate);
+  const [customTo, setCustomTo] = useState(initialDate);
   const [paymentMethod, setPaymentMethod] = useState<PaymentFilter>('all');
   const [statusFilter, setStatusFilter] = useState<StatusFilter>('all');
   const [search, setSearch] = useState('');

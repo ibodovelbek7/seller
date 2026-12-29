@@ -1,3 +1,4 @@
+import { getTashkentTodayIso } from '../utils/expenseMeta';
 import React from 'react';
 import { AppShell } from '../components/AppShell';
 import { PosStepBar } from '../components/PosStepBar';
@@ -46,7 +47,7 @@ export const PosNasiyaSetupScreen: React.FC = () => {
   ];
 
   const handleDuePreset = (label: string, days: number) => {
-    const iso = new Date(Date.now() + days * 86400000).toISOString().slice(0, 10);
+    const iso = getTashkentTodayIso(new Date(Date.now() + days * 86400000));
     updatePosCheckoutDraft({ dueDateLabel: label, dueIsoDate: iso });
   };
 

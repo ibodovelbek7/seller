@@ -1,3 +1,4 @@
+import { getTashkentTodayIso } from '../../utils/expenseMeta';
 import React, { useEffect, useMemo, useState } from 'react';
 import { useApp } from '../../context/AppContext';
 import { getReadableErrorMessage } from '../../services/apiClient';
@@ -14,7 +15,7 @@ type BackendActionFilter = 'all' | 'pos' | 'warehouse' | 'order' | 'settings';
 type DateRangeFilter = 'all' | 'today' | 'yesterday' | '7d';
 
 function toIsoDate(d: Date): string {
-  return d.toISOString().slice(0, 10);
+  return getTashkentTodayIso(d);
 }
 
 export const StaffAuditPanel: React.FC<StaffAuditPanelProps> = ({ storeId, member }) => {

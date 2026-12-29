@@ -24,6 +24,7 @@ export function formatDateShort(isoOrStr: string | null | undefined): string {
   const parsed = new Date(isoOrStr);
   if (Number.isNaN(parsed.getTime())) return isoOrStr;
   return parsed.toLocaleDateString('uz-UZ', {
+    timeZone: 'Asia/Tashkent',
     day: '2-digit',
     month: 'short',
     year: 'numeric',

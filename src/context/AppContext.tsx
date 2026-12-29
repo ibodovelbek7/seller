@@ -1458,7 +1458,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     initialPaid: 0,
     initialPayMethod: 'Naqd',
     dueDateLabel: '7 kun ichida',
-    dueIsoDate: new Date(Date.now() + 7 * 86400000).toISOString().slice(0, 10),
+    dueIsoDate: getTashkentTodayIso(new Date(Date.now() + 7 * 86400000)),
     debtorId: null,
     newDebtor: null,
     debtNote: '',
@@ -4426,7 +4426,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     if (!isSettlementsScreen || !selectedStoreId || !isAuthenticated || !apiConfig.getAccessToken()) {
       return;
     }
-    const year = new Date().getFullYear();
+    const year = Number(getTashkentTodayIso().slice(0, 4));
     financeAnalyticsApi
       .getSettlementsHistory(selectedStoreId, { year, month: 'all', page: 1, limit: 30 })
       .then((hist) => {

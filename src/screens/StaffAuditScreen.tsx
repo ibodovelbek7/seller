@@ -1,3 +1,4 @@
+import { getTashkentTodayIso } from '../utils/expenseMeta';
 import React, { useEffect, useMemo, useState } from 'react';
 import { AppShell } from '../components/AppShell';
 import { ListRowSkeleton } from '../components/Skeleton';
@@ -55,7 +56,7 @@ const CATEGORY_META: Record<
 function computeDateRange(filter: DateFilter): { from_date?: string; to_date?: string } {
   if (filter === 'all') return {};
   const now = new Date();
-  const fmt = (d: Date) => d.toISOString().slice(0, 10);
+  const fmt = (d: Date) => getTashkentTodayIso(d);
   if (filter === 'today') {
     const s = fmt(now);
     return { from_date: s, to_date: s };

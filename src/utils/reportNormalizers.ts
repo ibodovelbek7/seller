@@ -1,3 +1,4 @@
+import { getTashkentTodayIso } from './expenseMeta';
 export interface ProfitLossSummary {
   revenue: number;
   posRevenue: number | null;
@@ -216,7 +217,7 @@ export function buildProfitLossDateRange(
   year: number,
   month: number | 'all'
 ): { from: string; to: string } {
-  const safeYear = Number.isFinite(year) ? Math.trunc(year) : new Date().getFullYear();
+  const safeYear = Number.isFinite(year) ? Math.trunc(year) : Number(getTashkentTodayIso().slice(0, 4));
   if (month === 'all') {
     return {
       from: `${safeYear}-01-01`,
@@ -225,7 +226,7 @@ export function buildProfitLossDateRange(
   }
   const safeMonth = Math.min(12, Math.max(1, Math.trunc(Number(month) || 1)));
   const mm = String(safeMonth).padStart(2, '0');
-  const lastDay = new Date(safeYear, safeMonth, 0).getDate();
+  const lastDay = new Date(Date.UTC(safeYear, safeMonth, 0)).getUTCDate();
   const dd = String(lastDay).padStart(2, '0');
   return {
     from: `${safeYear}-${mm}-01`,

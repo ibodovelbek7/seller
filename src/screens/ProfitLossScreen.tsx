@@ -1,3 +1,4 @@
+import { getTashkentTodayIso } from '../utils/expenseMeta';
 import React, { useCallback, useEffect, useState } from 'react';
 import { EmptyStateCard, ErrorRetryBanner } from '../components/ApiStateNotice';
 import { AppShell } from '../components/AppShell';
@@ -33,9 +34,9 @@ export const ProfitLossScreen: React.FC = () => {
   const { stores, selectedStoreId, navigate, showToast } = useApp();
   const store = stores.find((s) => s.id === selectedStoreId) || stores[0];
 
-  const now = new Date();
-  const [year, setYear] = useState<number>(now.getFullYear());
-  const [month, setMonth] = useState<number | 'all'>(now.getMonth() + 1);
+  const [currentYear, currentMonth] = getTashkentTodayIso().split('-').map(Number);
+  const [year, setYear] = useState<number>(currentYear);
+  const [month, setMonth] = useState<number | 'all'>(currentMonth);
   const [page, setPage] = useState<number>(1);
   const [summary, setSummary] = useState<ProfitLossSummary | null>(null);
   const [lines, setLines] = useState<NormalizedProfitLossLines>({
@@ -128,10 +129,10 @@ export const ProfitLossScreen: React.FC = () => {
 
   const handleNext = () => {
     if (month === 'all') {
-      setYear((y) => Math.min(now.getFullYear(), y + 1));
+      setYear((y) => Math.min(currentYear, y + 1));
       return;
     }
-    if (year > now.getFullYear() || (year === now.getFullYear() && month >= now.getMonth() + 1)) {
+    if (year > currentYear || (year === currentYear && month >= currentMonth)) {
       return;
     }
     if (month === 12) {
@@ -221,7 +222,7 @@ export const ProfitLossScreen: React.FC = () => {
             </span>
             <button
               type="button"
-              onClick={() => setMonth(now.getMonth() + 1)}
+              onClick={() => setMonth(currentMonth)}
               className={`h-8 px-3 rounded-lg text-xs font-semibold cursor-pointer ${
                 month !== 'all'
                   ? 'bg-primary text-on-primary'

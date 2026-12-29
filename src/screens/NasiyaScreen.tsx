@@ -1,3 +1,4 @@
+import { getTashkentTodayIso } from '../utils/expenseMeta';
 import React, { useCallback, useEffect, useState } from 'react';
 import { AppShell } from '../components/AppShell';
 import { ListRowSkeleton } from '../components/Skeleton';
@@ -29,11 +30,9 @@ export const NasiyaScreen: React.FC = () => {
   const [data, setData] = useState<DebtorsListResponseDto | null>(null);
 
   const [reportModalOpen, setReportModalOpen] = useState(false);
-  const [reportFrom, setReportFrom] = useState(() => {
-    const d = new Date();
-    return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-01`;
-  });
-  const [reportTo, setReportTo] = useState(() => new Date().toISOString().slice(0, 10));
+  const [initialReportDate] = useState(getTashkentTodayIso);
+  const [reportFrom, setReportFrom] = useState(() => initialReportDate.slice(0, 7) + '-01');
+  const [reportTo, setReportTo] = useState(initialReportDate);
   const [reportLoading, setReportLoading] = useState(false);
   const [reportData, setReportData] = useState<DebtReportResponseDto | null>(null);
   const [exportingFormat, setExportingFormat] = useState<'pdf' | 'xlsx' | null>(null);

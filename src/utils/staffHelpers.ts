@@ -1,3 +1,4 @@
+import { getTashkentTodayIso as businessDateIso } from './expenseMeta';
 import type {
   CustomRole,
   PayrollRecord,
@@ -74,15 +75,13 @@ export function normalizePhoneUzE164(raw: string): string | null {
 }
 
 export function formatMonthKey(date: Date = new Date()): string {
-  const y = date.getFullYear();
-  const m = String(date.getMonth() + 1).padStart(2, '0');
-  return `${y}-${m}`;
+  return getTashkentTodayIso(date.getTime()).slice(0, 7);
 }
 
 export function stepMonthKey(monthKey: string, deltaMonths: number): string {
   const match = /^(\d{4})-(\d{2})$/.exec(monthKey.trim());
-  const baseYear = match ? Number(match[1]) : new Date().getFullYear();
-  const baseMonth = match ? Number(match[2]) - 1 : new Date().getMonth();
+  const [baseYear, month] = (match ? monthKey.trim() : formatMonthKey()).split('-').map(Number);
+  const baseMonth = month - 1;
   const d = new Date(Date.UTC(baseYear, baseMonth + deltaMonths, 1));
   return `${d.getUTCFullYear()}-${String(d.getUTCMonth() + 1).padStart(2, '0')}`;
 }
@@ -97,12 +96,7 @@ export function formatMonthLabelUz(monthKey: string): string {
 }
 
 export function getTashkentTodayIso(nowMs: number = Date.now()): string {
-  // Uzbekistan is permanently UTC+5 with no DST.
-  const tashkentDate = new Date(nowMs + 5 * 60 * 60 * 1000);
-  const y = tashkentDate.getUTCFullYear();
-  const m = String(tashkentDate.getUTCMonth() + 1).padStart(2, '0');
-  const d = String(tashkentDate.getUTCDate()).padStart(2, '0');
-  return `${y}-${m}-${d}`;
+  return businessDateIso(new Date(nowMs));
 }
 
 export function getCurrentMonthFirstIso(todayIso: string = getTashkentTodayIso()): string {
@@ -506,25 +500,28 @@ export function mapActivityLogsToAuditEvents(
   nowMs: number = Date.now()
 ): StaffAuditEvent[] {
   const items = Array.isArray(dto?.items) ? dto.items : [];
-  const todayStr = new Date(nowMs).toISOString().slice(0, 10);
-  const yesterdayStr = new Date(nowMs - 86400000).toISOString().slice(0, 10);
+  const todayStr = getTashkentTodayIso(nowMs);
+  const yesterdayStr = getTashkentTodayIso(nowMs - 86400000);
 
   return items.map((item) => {
     const { category, badgeLabel } = classifyActivityAction(item.action);
-    const isoDay = (item.created_at || '').slice(0, 10);
+    const timestamp = Date.parse(item.created_at);
+    const isoDay = Number.isFinite(timestamp) ? getTashkentTodayIso(timestamp) : '';
     const datePeriod: StaffAuditEvent['datePeriod'] =
       isoDay === todayStr ? 'today' : isoDay === yesterdayStr ? 'yesterday' : '7d';
+    const [auditYear, auditMonth, auditDay] = isoDay.split('-').map(Number);
+    const auditDateLabel = isoDay ? `${auditDay} ${UZ_MONTHS_SHORT[auditMonth - 1]}, ${auditYear}` : (item.created_at || '—');
     const dayGroupLabel =
       datePeriod === 'today'
-        ? `Bugun (${formatIsoDateShortUz(item.created_at)})`
+        ? `Bugun (${auditDateLabel})`
         : datePeriod === 'yesterday'
-        ? `Kecha (${formatIsoDateShortUz(item.created_at)})`
-        : formatIsoDateShortUz(item.created_at);
+        ? `Kecha (${auditDateLabel})`
+        : auditDateLabel;
 
     const dt = new Date(item.created_at);
     const timeLabel = Number.isNaN(dt.getTime())
       ? item.created_at
-      : `${String(dt.getHours()).padStart(2, '0')}:${String(dt.getMinutes()).padStart(2, '0')}`;
+      : dt.toLocaleTimeString('en-GB', { timeZone: 'Asia/Tashkent', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' });
 
     return {
       id: `log-${staffId}-${item.log_id}`,
