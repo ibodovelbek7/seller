@@ -3,6 +3,7 @@ import { AppShell } from '../components/AppShell';
 import { ListRowSkeleton } from '../components/Skeleton';
 import { useApp } from '../context/AppContext';
 import { formatSum } from '../data/seedData';
+import { cartTotals } from '../utils/posCart';
 import { DebtorDto, debtsApi } from '../services/debtsApi';
 
 export const PosDebtorSearchScreen: React.FC = () => {
@@ -44,9 +45,7 @@ export const PosDebtorSearchScreen: React.FC = () => {
     };
   }, [selectedStoreId, query]);
 
-  const subtotal = posCart.reduce((acc, item) => acc + item.qty * item.unitPrice, 0);
-  const effectiveDiscount = Math.min(subtotal, Math.max(0, posDiscount));
-  const finalTotal = Math.max(0, subtotal - effectiveDiscount);
+  const { total: finalTotal } = cartTotals(posCart, posDiscount);
 
   const isMixFlow = posCheckoutDraft.paymentChannel === 'mix';
   const paidAlready = isMixFlow
@@ -81,7 +80,7 @@ export const PosDebtorSearchScreen: React.FC = () => {
         id: r.id,
         customerName: r.customerName,
         customerPhone: r.customerPhone,
-        remainingDebt: Math.max(0, r.totalDebt - r.paidAmount),
+        remainingDebt: r.totalDebt,
         overdueAmount: r.overdueAmount ?? 0,
         creditLimit: r.creditLimit ?? null,
         status: r.status === 'closed' ? 'paid' : r.status,
@@ -89,7 +88,7 @@ export const PosDebtorSearchScreen: React.FC = () => {
   }, [serverDebtors, nasiyaRecords, selectedStoreId, query]);
 
   const handleSelectDebtor = (debtorId: string) => {
-    updatePosCheckoutDraft({ debtorId, newDebtor: null });
+    updatePosCheckoutDraft({ debtorId, debtorStoreId: selectedStoreId, newDebtor: null });
     navigate(isMixFlow ? 'pos-checkout' : 'pos-nasiya-setup');
   };
 

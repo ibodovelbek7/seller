@@ -316,7 +316,7 @@ export const PosHistoryScreen: React.FC = () => {
                   { id: 'card', label: 'Karta' },
                   { id: 'mixed', label: 'Aralash' },
                   { id: 'debt', label: 'Nasiya' },
-                  { id: 'online', label: 'Onlayn' },
+                  { id: 'online', label: 'QR (Click, Payme)' },
                 ] as { id: PaymentFilter; label: string }[]
               ).map((t) => (
                 <button
@@ -405,7 +405,7 @@ export const PosHistoryScreen: React.FC = () => {
                     <div className="flex items-center justify-between gap-2">
                       <span className="font-semibold">{formatQuantity(tx.items_count)} dona tovar</span>
                       <span className="font-bold text-on-surface dark:text-white">
-                        {mapPosPaymentMethodLabelUz(tx.payment_method)}
+                        {mapPosPaymentMethodLabelUz(tx.payment_method, tx.card_channel)}
                       </span>
                     </div>
                     <div className="flex flex-wrap items-center gap-2 text-[11px] text-outline tabular-nums">

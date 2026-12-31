@@ -4,6 +4,7 @@ import { PosPaymentQrPanel } from '../components/PosPaymentQrPanel';
 import { PosStepBar } from '../components/PosStepBar';
 import { useApp } from '../context/AppContext';
 import { formatSum } from '../data/seedData';
+import { cartTotals } from '../utils/posCart';
 
 export const PosCardPaymentScreen: React.FC = () => {
   const {
@@ -18,25 +19,17 @@ export const PosCardPaymentScreen: React.FC = () => {
   } = useApp();
 
   const tab = posCheckoutDraft.cardSubTab || 'pos';
-  const [cardType, setCardType] = useState<'Humo •• 4120' | 'Uzcard •• 8600' | 'Visa •• 9914'>(
-    'Humo •• 4120'
-  );
-  const [rrn] = useState(() => `RRN-${Math.floor(10000000 + Math.random() * 89999999)}`);
   const [qrReady, setQrReady] = useState(false);
   const [submitting, setSubmitting] = useState(false);
 
-  const subtotal = posCart.reduce((acc, item) => acc + item.qty * item.unitPrice, 0);
-  const effectiveDiscount = Math.min(subtotal, Math.max(0, posDiscount));
-  const finalTotal = Math.max(0, subtotal - effectiveDiscount);
+  const { total: finalTotal } = cartTotals(posCart, posDiscount);
 
   const handleConfirm = async () => {
     updatePosCheckoutDraft({
       paymentChannel: tab === 'pos' ? 'card' : 'online',
     });
     setSubmitting(true);
-    const receipt = await completePosCheckoutSale(
-      tab === 'pos' ? { terminalCardMask: cardType, terminalRrn: rrn } : undefined
-    );
+    const receipt = await completePosCheckoutSale();
     setSubmitting(false);
     if (receipt) {
       navigate('pos-receipt', { posTransactionId: receipt.id });
@@ -87,7 +80,7 @@ export const PosCardPaymentScreen: React.FC = () => {
             </div>
           </div>
           <span className="px-2.5 py-1 rounded-full bg-secondary-container text-on-secondary-container text-[11px] font-bold">
-            {tab === 'pos' ? 'Pax A930 Terminal' : 'Do‘kon QR kodi'}
+            {tab === 'pos' ? 'Bank terminali' : 'Do‘kon QR kodi'}
           </span>
         </div>
 
@@ -99,31 +92,11 @@ export const PosCardPaymentScreen: React.FC = () => {
               </div>
               <div>
                 <div className="text-sm font-bold text-on-surface dark:text-white">
-                  Kartani POS terminalga tekkizing
+                  Summani bank terminalida kiriting
                 </div>
-                <div className="text-xs text-outline font-mono">{rrn}</div>
-              </div>
-            </div>
-
-            <div className="space-y-1.5">
-              <div className="text-[11px] font-semibold text-outline uppercase tracking-wider">
-                Karta tizimi
-              </div>
-              <div className="grid grid-cols-3 gap-2">
-                {(['Humo •• 4120', 'Uzcard •• 8600', 'Visa •• 9914'] as const).map((c) => (
-                  <button
-                    key={c}
-                    type="button"
-                    onClick={() => setCardType(c)}
-                    className={`h-10 rounded-xl text-xs font-bold cursor-pointer ${
-                      cardType === c
-                        ? 'bg-primary text-on-primary'
-                        : 'bg-surface-container-low dark:bg-slate-800 text-on-surface-variant'
-                    }`}
-                  >
-                    {c.split(' ')[0]}
-                  </button>
-                ))}
+                <div className="text-xs text-outline">
+                  Terminal kassaga ulanmagan, natijani kassir o‘zi tasdiqlaydi
+                </div>
               </div>
             </div>
 
@@ -136,7 +109,7 @@ export const PosCardPaymentScreen: React.FC = () => {
               </div>
               <div className="flex items-center gap-2 text-outline">
                 <span className="material-symbols-outlined text-[16px]">receipt</span>
-                <span>Serverda naqdsiz karta (card) savdo sifatida qayd etiladi</span>
+                <span>Chekda “Karta (terminal)” deb yoziladi, QR to‘lovlardan alohida hisoblanadi</span>
               </div>
             </div>
           </div>
@@ -148,11 +121,14 @@ export const PosCardPaymentScreen: React.FC = () => {
           <button
             type="button"
             onClick={() =>
-              showToast('To‘lov amalga oshmadi, terminalni qayta urinib ko‘ring', 'error')
+              {
+              showToast('Savdo saqlanmadi. Boshqa to‘lov turini tanlang', 'info');
+              navigate('pos-checkout');
+            }
             }
             className="h-10 rounded-xl bg-surface-container-lowest dark:bg-slate-900 border border-surface-container dark:border-slate-800 text-xs font-semibold text-error hover:bg-error-container/30 cursor-pointer"
           >
-            To‘lov amalga oshmadi (Qayta urinish)
+            To‘lov o‘tmadi (boshqa usul)
           </button>
         )}
       </div>
@@ -172,7 +148,7 @@ export const PosCardPaymentScreen: React.FC = () => {
                 ? 'Chek rasmiylashtirilmoqda...'
                 : tab === 'qr'
                 ? 'Pul tushdi, savdoni yakunlash'
-                : 'To‘lovni tasdiqlash va Chek'}
+                : 'Terminal to‘lovi o‘tdi, tasdiqlash'}
             </span>
           </button>
         </div>

@@ -7,7 +7,9 @@ import { InvoiceDetailModal } from '../components/warehouse/InvoiceDetailModal';
 import { useApp } from '../context/AppContext';
 import { formatDateShort, formatSum } from '../data/seedData';
 import { getReadableErrorMessage } from '../services/apiClient';
+import { useServerData } from '../hooks/useServerData';
 import { SupplierDto, warehouseApi } from '../services/warehouseApi';
+import { loadUnpaidInvoices } from '../services/supplierInvoices';
 import { Supplier } from '../types';
 import { PAYMENT_METHOD_OPTIONS, WarehousePaymentMethod } from '../utils/warehouseHelpers';
 
@@ -40,7 +42,6 @@ export const SuppliersScreen: React.FC = () => {
     stores,
     selectedStoreId,
     suppliers,
-    warehouseIntakes,
     warehouseLoading,
     warehouseError,
     refreshWarehouse,
@@ -150,16 +151,25 @@ export const SuppliersScreen: React.FC = () => {
     [baseStoreSuppliers]
   );
 
-  const unpaidInvoicesForModalSupplier = useMemo(() => {
-    if (!payModalSupplier || !currentStore) return [];
-    return warehouseIntakes.filter(
-      (inv) =>
-        inv.storeId === currentStore.id &&
-        inv.supplierId === payModalSupplier.id &&
-        inv.debtAmount > 0 &&
-        !Number.isNaN(Number(inv.id))
-    );
-  }, [payModalSupplier, currentStore, warehouseIntakes]);
+  // Ochiq nakladnoylar serverdan ta’minotchi bo‘yicha olinadi: 50 tadan keyingisi ham chiqadi.
+  const {
+    data: unpaidData,
+    error: unpaidError,
+    isLoading: unpaidLoading,
+    reload: reloadUnpaid,
+  } = useServerData(
+    payModalSupplier && currentStore ? `${currentStore.id}|${payModalSupplier.id}` : null,
+    (signal) => loadUnpaidInvoices(warehouseApi, currentStore!.id, Number(payModalSupplier!.id), signal),
+    { errorText: 'Qarzdor nakladnoylarni yuklab bo‘lmadi' }
+  );
+  const unpaidInvoicesForModalSupplier = unpaidData ?? [];
+
+  useEffect(() => {
+    if (!unpaidData) return;
+    const first = unpaidData[0];
+    setPayInvoiceId(first ? String(first.id) : '');
+    setPayAmount(first ? String(first.remaining_debt) : '');
+  }, [unpaidData]);
 
   const scrollToForm = () => {
     formSectionRef.current?.scrollIntoView({ behavior: 'smooth', block: 'center' });
@@ -227,23 +237,17 @@ export const SuppliersScreen: React.FC = () => {
 
   const handleOpenPayModal = (sup: Supplier) => {
     if (!currentStore) return;
-    const unpaid = warehouseIntakes.filter(
-      (inv) =>
-        inv.storeId === currentStore.id &&
-        inv.supplierId === sup.id &&
-        inv.debtAmount > 0 &&
-        !Number.isNaN(Number(inv.id))
-    );
     setPayModalSupplier(sup);
-    setPayInvoiceId(unpaid[0]?.id || '');
-    setPayAmount(String(unpaid[0]?.debtAmount ?? sup.debtAmount));
+    setPayInvoiceId('');
+    setPayAmount('');
+    reloadUnpaid();
     setPayMethod('cash');
     setPayNote('');
   };
 
   const handlePaySubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!payModalSupplier) return;
+    if (!payModalSupplier || !payInvoiceId) return;
     const numeric = Number(payAmount);
     if (!Number.isFinite(numeric) || numeric <= 0) return;
 
@@ -254,7 +258,7 @@ export const SuppliersScreen: React.FC = () => {
         numeric,
         payMethod,
         payNote.trim() || undefined,
-        payInvoiceId ? Number(payInvoiceId) : undefined
+        Number(payInvoiceId)
       );
       if (ok) {
         setPayModalSupplier(null);
@@ -761,18 +765,23 @@ export const SuppliersScreen: React.FC = () => {
                   onChange={(e) => {
                     const nextId = e.target.value;
                     setPayInvoiceId(nextId);
-                    const inv = unpaidInvoicesForModalSupplier.find((x) => x.id === nextId);
-                    if (inv) setPayAmount(String(inv.debtAmount));
+                    const inv = unpaidInvoicesForModalSupplier.find((x) => String(x.id) === nextId);
+                    if (inv) setPayAmount(String(inv.remaining_debt));
                   }}
                   className="w-full h-11 px-3 rounded-xl bg-surface-container-low dark:bg-slate-800 border border-outline-variant/60 dark:border-slate-700 text-xs sm:text-sm font-semibold focus:outline-none focus:border-primary"
                 >
                   {unpaidInvoicesForModalSupplier.map((inv) => (
                     <option key={inv.id} value={inv.id}>
-                      {inv.invoiceNumber} — Qarz: {formatSum(inv.debtAmount)} so‘m ({inv.dateLabel})
+                      {inv.invoice_number} — Qarz: {formatSum(inv.remaining_debt)} so‘m (
+                      {formatDateShort(inv.received_at)})
                     </option>
                   ))}
                 </select>
               </div>
+            ) : unpaidLoading ? (
+              <div className="p-3 text-xs text-outline">Qarzdor nakladnoylar yuklanmoqda...</div>
+            ) : unpaidError ? (
+              <ErrorRetryBanner message={unpaidError} onRetry={reloadUnpaid} />
             ) : (
               <div className="p-3 rounded-xl bg-amber-50 dark:bg-amber-950/35 border border-amber-200 dark:border-amber-900 text-xs text-amber-900 dark:text-amber-200">
                 Ushbu ta’minotchining ochiq qarzdor nakladnoyi ro‘yxatda topilmadi. To‘lov faqat
@@ -831,7 +840,7 @@ export const SuppliersScreen: React.FC = () => {
               </button>
               <button
                 type="submit"
-                disabled={paying || unpaidInvoicesForModalSupplier.length === 0}
+                disabled={paying || !payInvoiceId}
                 className="h-11 rounded-xl bg-primary text-on-primary text-xs font-bold disabled:opacity-50 cursor-pointer"
               >
                 {paying ? 'Yuborilmoqda...' : 'To‘lovni tasdiqlash'}

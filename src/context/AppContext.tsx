@@ -5,6 +5,7 @@ import {
   ApiClientError,
   apiConfig,
   connectSellerNotificationsSse,
+  generateIdempotencyKey,
   getReadableErrorMessage,
   resolveMediaUrl,
 } from '../services/apiClient';
@@ -23,17 +24,23 @@ import { financeAnalyticsApi } from '../services/financeAnalyticsApi';
 import { CommerceOrderDetailDto, OrderListStatus, ordersApi, SellerOrderListItemDto } from '../services/ordersApi';
 import {
   loadPosCatalogCache,
-  loadPosOutbox,
   posApi,
-  PosOutboxEntry,
   PosRefundResponseDto,
   PosSaleRequestDto,
   PosSalesHistoryItemDto,
   PosSalesHistoryResponseDto,
   PosShiftDto,
   PosSyncProductDto,
-  savePosOutbox,
 } from '../services/posApi';
+import {
+  addToPosOutbox,
+  flushPosOutbox as sendPosOutbox,
+  isUnconfirmedSaleError,
+  loadPosOutbox,
+  PosOutboxEntry,
+  queuedQuantity,
+  removeFromPosOutbox,
+} from '../services/posOutbox';
 import { ProductAnalyticsResponseDto, productsApi, SellerProductDto } from '../services/productsApi';
 import {
   DashboardSummaryDto,
@@ -45,6 +52,7 @@ import {
 import { PayrollDashboardDto, staffApi } from '../services/staffApi';
 import { StoreListItemDto, StoreUpdateFields, storesApi } from '../services/storesApi';
 import { SupplierDto, warehouseApi, WarehouseInvoiceDto, WarehouseProductDto } from '../services/warehouseApi';
+import { loadAllSuppliers } from '../services/supplierInvoices';
 import { ApiSyncState, nasiyaPosReducer } from '../store/nasiyaPosStore';
 import { debtReminder } from '../utils/debtReminder';
 import {
@@ -65,6 +73,14 @@ import {
   isValidHexColor,
   TONE_STYLES,
 } from '../utils/expenseMeta';
+import {
+  cartTotals,
+  nextQuantity,
+  previousQuantity,
+  quantityError,
+  SellableProduct,
+  setCartQuantity,
+} from '../utils/posCart';
 import { customerPayment } from '../utils/orderPayment';
 import type { SettlementPeriod } from '../utils/settlementPeriod';
 import {
@@ -74,6 +90,8 @@ import {
   buildCreateDebtPayload,
   buildDebtPaymentPayload,
   buildPosCheckoutPayload,
+  debtorBalance,
+  mapPosPaymentMethodLabelUz,
 } from '../utils/posDebtsHelpers';
 import { computeNextSseBackoff } from '../utils/requestDedupe';
 import {
@@ -94,7 +112,7 @@ import {
 } from '../utils/staffHelpers';
 import {
   mapLegacyWarehouseItemDto,
-  resolveWarehouseLinkedProductId,
+  singleLinkedProductId,
 } from '../utils/warehouseHelpers';
 import {
   CustomRole,
@@ -546,13 +564,7 @@ function mapNotificationDto(dto: SellerNotificationItemDto): NotificationItem {
 }
 
 function mapDebtorDto(dto: DebtorDto, storeId: string): NasiyaRecord {
-  const remaining = Math.max(0, Number(dto.total_debt ?? 0) - Number(dto.total_paid ?? 0));
-  const status: NasiyaRecord['status'] =
-    dto.status === 'paid' || remaining <= 0
-      ? 'closed'
-      : dto.status === 'overdue' || dto.overdue_amount > 0
-      ? 'overdue'
-      : 'active';
+  const { remaining, status } = debtorBalance(dto);
 
   return {
     id: String(dto.id),
@@ -560,7 +572,7 @@ function mapDebtorDto(dto: DebtorDto, storeId: string): NasiyaRecord {
     customerName: dto.full_name,
     customerPhone: dto.phone || '—',
     creditLimit: dto.credit_limit ?? null,
-    totalDebt: Number(dto.total_debt ?? 0),
+    totalDebt: remaining,
     paidAmount: Number(dto.total_paid ?? 0),
     overdueAmount: Number(dto.overdue_amount ?? 0),
     lastTransactionAt: dto.last_transaction_at ?? null,
@@ -581,18 +593,6 @@ function mapDebtorDto(dto: DebtorDto, storeId: string): NasiyaRecord {
 }
 
 function mapPosSaleDto(dto: PosSalesHistoryItemDto, storeId: string): PosTransaction {
-  const pmLower = (dto.payment_method || '').toLowerCase();
-  const paymentMethod: PosTransaction['paymentMethod'] =
-    pmLower === 'cash'
-      ? 'Naqd'
-      : pmLower === 'card'
-      ? 'Uzcard / Humo'
-      : pmLower === 'debt'
-      ? 'Nasiya'
-      : pmLower === 'mix' || pmLower === 'mixed'
-      ? 'Aralash'
-      : 'Click / Payme';
-
   const status: PosTransaction['status'] =
     dto.status === 'refunded'
       ? 'refunded'
@@ -609,7 +609,9 @@ function mapPosSaleDto(dto: PosSalesHistoryItemDto, storeId: string): PosTransac
     customerPhone: dto.customer?.phone || undefined,
     debtorId: dto.customer?.id ?? null,
     linkedNasiyaId: dto.customer?.id ? String(dto.customer.id) : undefined,
-    paymentMethod,
+    paymentMethod: mapPosPaymentMethodLabelUz(dto.payment_method, dto.card_channel),
+    nasiyaDueDateLabel: dto.debt_due_date ? formatDateShort(dto.debt_due_date) : undefined,
+    debtNote: dto.debt_note ?? undefined,
     rawPaymentMethod: dto.payment_method,
     subtotalAmount: dto.subtotal_amount ?? undefined,
     totalAmount: Number(dto.final_amount ?? dto.total_amount ?? 0),
@@ -969,6 +971,8 @@ interface AppContextValue {
   refreshPosState: (storeId?: string) => Promise<void>;
   syncPosCatalog: (storeId?: string, forceFull?: boolean) => Promise<PosSyncProductDto[]>;
   flushPosOutbox: (storeId?: string) => Promise<void>;
+  /** Removes a sale the server refused; the cashier confirms it on the screen. */
+  discardPosOutboxEntry: (offlineId: string) => void;
   refreshDebtors: (storeId?: string) => Promise<void>;
   refreshWarehouse: (storeId?: string) => Promise<void>;
   refreshExpenses: (storeId?: string) => Promise<void>;
@@ -1048,9 +1052,10 @@ interface AppContextValue {
     sendSms?: boolean;
   }) => Promise<DebtRepaymentReceipt | null>;
   openPosShift: (storeId: string, openingCash: number) => Promise<PosShiftDto | null>;
-  togglePosShift: (storeId: string, openingCash?: number) => Promise<void>;
-  addPosCartItem: (productId: string, qty?: number, productOverride?: { name: string; price: number; sku?: string; stock?: number }) => boolean;
-  updatePosCartQty: (productId: string, delta: number) => void;
+  /** Adds the smallest sellable amount or one more step. `seen` is a fresher answer than the catalog. */
+  addPosCartItem: (productId: string, seen?: Partial<Omit<SellableProduct, 'id'>>) => boolean;
+  updatePosCartQty: (productId: string, direction: 1 | -1) => void;
+  setPosCartQty: (productId: string, qty: number) => boolean;
   removePosCartItem: (productId: string) => void;
   clearPosCart: () => void;
   setPosDiscount: (amount: number) => void;
@@ -1060,8 +1065,8 @@ interface AppContextValue {
     cashReceived?: number;
     cashAmount?: number;
     cardAmount?: number;
-    terminalCardMask?: string;
-    terminalRrn?: string;
+    /** Name shown on the first receipt; the debt itself goes by the id in the draft. */
+    debtorName?: string;
   }) => Promise<PosTransaction | null>;
   closePosShiftWithZReport: (payload: {
     storeId: string;
@@ -1239,9 +1244,11 @@ const emptyCheckoutDraft = (): PosCheckoutDraft => ({
   mixCardAmount: 0,
   initialPaid: 0,
   initialPayMethod: 'Naqd',
+  cardChannel: 'terminal',
   dueDateLabel: '7 kun ichida',
   dueIsoDate: getTashkentTodayIso(new Date(Date.now() + 7 * 86400000)),
   debtorId: null,
+  debtorStoreId: null,
   newDebtor: null,
   debtNote: '',
   sendSms: true,
@@ -2011,39 +2018,32 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   const flushPosOutbox = useCallback(
     async (storeIdOverride?: string) => {
       const sid = storeIdOverride ?? selectedStoreId;
-      if (!sid) return;
-      const queued = loadPosOutbox(sid);
-      setPosOutbox(queued);
-      if (queued.length === 0) return;
-
-      try {
-        const res = await posApi.batchSyncSales(
-          sid,
-          queued.map((q) => q.payload)
-        );
-        const succeeded = new Set<string>();
-        const errors = new Map<string, string>();
-        res.results.forEach((r) => {
-          if (r.success) succeeded.add(r.offline_id);
-          else if (r.error?.message) errors.set(r.offline_id, r.error.message);
-        });
-        const remaining = queued
-          .filter((entry) => !succeeded.has(entry.offline_id))
-          .map((entry) => ({
-            ...entry,
-            last_error: errors.get(entry.offline_id) ?? entry.last_error,
-          }));
-        savePosOutbox(sid, remaining);
-        if (sid === selectedStoreIdRef.current) setPosOutbox(remaining);
-        if (succeeded.size > 0) {
-          showToast(`${succeeded.size} ta navbatdagi chek sinxronlandi`, 'cloud_done');
+      if (!sid || !apiConfig.getAccessToken()) return;
+      const show = () => {
+        if (sid === selectedStoreIdRef.current) setPosOutbox(loadPosOutbox(sid));
+      };
+      show();
+      if (loadPosOutbox(sid).length === 0) return;
+      const result = await sendPosOutbox(sid, (sales) => posApi.batchSyncSales(sid, sales));
+      show();
+      if (result.sent > 0) {
+        showToast(`${result.sent} ta navbatdagi chek sinxronlandi`, 'cloud_done');
+        if (sid === selectedStoreIdRef.current) {
+          void refreshPosState(sid);
+          void syncPosCatalog(sid);
         }
-      } catch {
-        // leave in outbox for retry
+      }
+      if (result.rejected > 0) {
+        showToast(`${result.rejected} ta chekni server qabul qilmadi. Navbatni tekshiring`, 'warning');
       }
     },
     [selectedStoreId, showToast]
   );
+
+  const discardPosOutboxEntry: AppContextValue['discardPosOutboxEntry'] = (offlineId) => {
+    removeFromPosOutbox(selectedStoreId, offlineId);
+    setPosOutbox(loadPosOutbox(selectedStoreId));
+  };
 
   const refreshPosState = useCallback(
     async (storeIdOverride?: string) => {
@@ -2121,7 +2121,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       try {
         const [overviewRes, supRes, warehouseItemsRes] = await Promise.all([
           warehouseApi.getOverview(sid, { page: 1, limit: 50 }),
-          warehouseApi.getSuppliers(sid, { page: 1, limit: 100 }),
+          loadAllSuppliers(warehouseApi, sid),
           warehouseApi.getLegacyWarehouseItems(sid, { is_active: true }),
         ]);
         if (!request.isCurrent()) return;
@@ -2140,7 +2140,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         setWarehouseIntakes(
           (overviewRes.invoices || []).map((inv) => mapWarehouseInvoiceDto(inv, sid))
         );
-        setSuppliers((supRes.items || []).map((s) => mapSupplierDto(s, sid)));
+        setSuppliers(supRes.map((s) => mapSupplierDto(s, sid)));
         const mappedWarehouseItems = (warehouseItemsRes || []).map((item) =>
           mapLegacyWarehouseItemDto(item, sid, resolveMediaUrl)
         );
@@ -2866,85 +2866,109 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     }
   };
 
-  const togglePosShift = async (storeId: string, openingCash = 0) => {
-    try {
-      const current = posCurrentShift;
-      if (current?.is_open) {
-        const closed = await posApi.closeShift(
-          storeId,
-          current.id,
-          buildCloseShiftPayload({
-            actualCash: current.expected_cash,
-            note: 'Kassa yopildi',
-          })
-        );
-        setLastClosedShift(closed);
-        showToast('Kassa smenasi yopildi', 'lock');
-        await refreshPosState(storeId);
-      } else {
-        await openPosShift(storeId, openingCash);
-      }
-    } catch (err) {
-      showToast(getReadableErrorMessage(err, 'Smena amalida xatolik'), 'error');
-    }
+  // Always the newest cart and draft: two quick scans, or a choice made right before confirming,
+  // must not work with the values of the previous render.
+  const posCartRef = useRef(posCart);
+  posCartRef.current = posCart;
+  const commitCart = (next: PosReceiptItem[]) => {
+    posCartRef.current = next;
+    setPosCart(next);
   };
 
-  const addPosCartItem: AppContextValue['addPosCartItem'] = (
-    productId,
-    qty = 1,
-    productOverride
-  ) => {
-    const catProd = posCatalog.find((p) => String(p.id) === String(productId));
-    const storeProd = products.find((p) => p.id === String(productId));
-    const name = productOverride?.name || catProd?.name || storeProd?.name.uz;
+  const sellable = (
+    productId: string,
+    seen?: Partial<Omit<SellableProduct, 'id'>>
+  ): SellableProduct | null => {
+    const inCatalog = posCatalog.find((p) => String(p.id) === productId);
+    const inStore = products.find((p) => p.id === productId);
+    const inCart = posCartRef.current.find((item) => item.productId === productId);
+    const name = seen?.name || inCatalog?.name || inStore?.name.uz || inCart?.name;
     const price =
-      productOverride?.price ??
-      (catProd
-        ? Number(catProd.price)
-        : storeProd
-        ? Math.round(storeProd.price * (1 - storeProd.discountPercent / 100))
-        : 0);
-    const sku = productOverride?.sku || catProd?.sku || storeProd?.sku || undefined;
-    const availStock =
-      productOverride?.stock ?? catProd?.stock_qty ?? storeProd?.stock ?? null;
+      seen?.price ??
+      inCatalog?.price ??
+      (inStore ? inStore.price * (1 - inStore.discountPercent / 100) : inCart?.unitPrice);
+    if (!name || price === undefined) return null;
+    // null means "not tracked" and is an answer of its own, not a missing one.
+    const known =
+      seen?.stock !== undefined
+        ? seen.stock
+        : inCatalog
+        ? inCatalog.stock_qty
+        : inStore
+        ? inStore.isStockTracked === false
+          ? null
+          : inStore.stock
+        : inCart?.stock ?? null;
+    return {
+      id: productId,
+      name,
+      price: Math.round(Number(price) * 100) / 100,
+      sku: seen?.sku || inCatalog?.sku || inStore?.sku || inCart?.sku || undefined,
+      unit: seen?.unit || inCatalog?.unit || inStore?.unit || inCart?.unit || 'dona',
+      step: Number(seen?.step ?? inCatalog?.quantity_step ?? inCart?.step ?? 1),
+      min: Number(seen?.min ?? inCatalog?.min_quantity ?? inCart?.min ?? 1),
+      stock: known === null ? null : Math.max(0, known - queuedQuantity(posOutbox, productId)),
+      inStock: seen?.inStock ?? inCatalog?.in_stock ?? true,
+    };
+  };
 
-    if (!name) return false;
-    if (availStock !== null && availStock <= 0) {
-      showToast('Ushbu mahsulot omborda tugagan', 'warning');
+  const putInCart = (product: SellableProduct, qty: number): boolean => {
+    const { cart, error } = setCartQuantity(posCartRef.current, product, qty);
+    if (error) {
+      showToast(error, 'inventory_2');
       return false;
     }
-
-    const existing = posCart.find((item) => item.productId === String(productId));
-    const nextQty = (existing?.qty ?? 0) + qty;
-    if (availStock !== null && nextQty > availStock) {
-      showToast(`Omborda faqat ${availStock} dona mavjud`, 'inventory_2');
-      return false;
-    }
-
-    setPosCart((prev) => {
-      const found = prev.find((item) => item.productId === String(productId));
-      if (found) {
-        return prev.map((item) =>
-          item.productId === String(productId) ? { ...item, qty: item.qty + qty } : item
-        );
-      }
-      return [...prev, { productId: String(productId), name, qty, unitPrice: price, sku }];
-    });
+    commitCart(cart);
     return true;
   };
 
-  const updatePosCartQty: AppContextValue['updatePosCartQty'] = (productId, delta) => {
-    setPosCart((prev) =>
-      prev
-        .map((item) =>
-          item.productId === productId ? { ...item, qty: item.qty + delta } : item
+  const addPosCartItem: AppContextValue['addPosCartItem'] = (productId, seen) => {
+    const id = String(productId);
+    const product = sellable(id, seen);
+    if (!product) return false;
+    if (seen) {
+      // The server has just answered about this product: later "+" presses use the same numbers.
+      setPosCatalog((prev) =>
+        prev.map((p) =>
+          String(p.id) === id
+            ? {
+                ...p,
+                price: seen.price ?? p.price,
+                stock_qty: seen.stock !== undefined ? seen.stock : p.stock_qty,
+                in_stock: seen.inStock ?? p.in_stock,
+              }
+            : p
         )
-        .filter((item) => item.qty > 0)
+      );
+    }
+    const current = posCartRef.current.find((item) => item.productId === id)?.qty;
+    return putInCart(product, nextQuantity(current, product));
+  };
+
+  const setPosCartQty: AppContextValue['setPosCartQty'] = (productId, qty) => {
+    const product = sellable(productId);
+    return product ? putInCart(product, qty) : false;
+  };
+
+  const updatePosCartQty: AppContextValue['updatePosCartQty'] = (productId, direction) => {
+    if (direction > 0) {
+      addPosCartItem(productId);
+      return;
+    }
+    const item = posCartRef.current.find((line) => line.productId === productId);
+    const product = sellable(productId);
+    if (!item || !product) return;
+    const qty = previousQuantity(item.qty, product);
+    // Taking away is always allowed, also when the stock has shrunk below the cart meanwhile.
+    commitCart(
+      qty > 0
+        ? posCartRef.current.map((line) => (line.productId === productId ? { ...line, qty } : line))
+        : posCartRef.current.filter((line) => line.productId !== productId)
     );
   };
 
   const removePosCartItem: AppContextValue['removePosCartItem'] = (productId) => {
-    setPosCart((prev) => prev.filter((item) => item.productId !== productId));
+    commitCart(posCartRef.current.filter((item) => item.productId !== productId));
   };
 
   const clearPosCart: AppContextValue['clearPosCart'] = () => {
@@ -2953,99 +2977,111 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     setPosOrderNote('');
   };
 
+  const posCheckoutDraftRef = useRef(posCheckoutDraft);
+  posCheckoutDraftRef.current = posCheckoutDraft;
   const updatePosCheckoutDraft: AppContextValue['updatePosCheckoutDraft'] = (updates) => {
-    setPosCheckoutDraft((prev) => ({ ...prev, ...updates }));
+    posCheckoutDraftRef.current = { ...posCheckoutDraftRef.current, ...updates };
+    setPosCheckoutDraft(posCheckoutDraftRef.current);
   };
 
+  const finishPosCheckout = () => {
+    saleAttemptRef.current = null;
+    commitCart([]);
+    setPosDiscount(0);
+    setPosOrderNote('');
+    // The next sale starts without a customer: a forgotten debtor must not receive it.
+    posCheckoutDraftRef.current = emptyCheckoutDraft();
+    setPosCheckoutDraft(posCheckoutDraftRef.current);
+  };
+
+  // A repeated attempt of the same sale keeps its offline_id, so the server never writes it twice.
+  const saleAttemptRef = useRef<{ content: string; payload: PosSaleRequestDto } | null>(null);
+  const saleInFlightRef = useRef(false);
+
   const completePosCheckoutSale: AppContextValue['completePosCheckoutSale'] = async (params) => {
-    if (posCart.length === 0 || !selectedStoreId) return null;
+    if (saleInFlightRef.current) return null;
+    saleInFlightRef.current = true;
+    try {
+      return await submitPosSale(params);
+    } finally {
+      saleInFlightRef.current = false;
+    }
+  };
+
+  const submitPosSale: AppContextValue['completePosCheckoutSale'] = async (params) => {
+    const cart = posCartRef.current;
+    const storeId = selectedStoreId;
+    if (cart.length === 0 || !storeId) return null;
     if (!posCurrentShift?.is_open) {
       showToast('Avval kassa smenasini oching', 'warning');
       return null;
     }
+    for (const item of cart) {
+      const product = sellable(item.productId);
+      const problem = product ? quantityError(product, item.qty) : `${item.name}: mahsulot topilmadi`;
+      if (problem) {
+        showToast(problem, 'inventory_2');
+        return null;
+      }
+    }
 
-    const subtotal = posCart.reduce((acc, item) => acc + item.qty * item.unitPrice, 0);
-    const effectiveDiscount = Math.min(subtotal, Math.max(0, posDiscount));
-    const finalTotal = Math.max(0, subtotal - effectiveDiscount);
+    const draft = posCheckoutDraftRef.current;
+    const { subtotal, discount: effectiveDiscount, total: finalTotal } = cartTotals(cart, posDiscount);
 
     let mode: 'cash' | 'card' | 'mix' | 'debt' = 'cash';
     let cashReceived = params?.cashReceived;
     let cashAmount = params?.cashAmount;
     let cardAmount = params?.cardAmount;
-    let debtorIdNum: number | null = null;
 
-    if (posCheckoutDraft.paymentChannel === 'cash') {
-      mode = 'cash';
+    if (draft.paymentChannel === 'cash') {
       cashReceived = params?.cashReceived ?? finalTotal;
-    } else if (
-      posCheckoutDraft.paymentChannel === 'card' ||
-      posCheckoutDraft.paymentChannel === 'online'
-    ) {
+    } else if (draft.paymentChannel === 'card' || draft.paymentChannel === 'online') {
       mode = 'card';
-    } else if (posCheckoutDraft.paymentChannel === 'mix') {
+    } else if (draft.paymentChannel === 'mix') {
       mode = 'mix';
-      cashAmount = params?.cashAmount ?? posCheckoutDraft.mixCashAmount;
-      cardAmount = params?.cardAmount ?? posCheckoutDraft.mixCardAmount;
-      if ((cashAmount || 0) + (cardAmount || 0) < finalTotal) {
-        if (posCheckoutDraft.newDebtor) {
-          try {
-            const createdDebtor = await debtsApi.createDebtor(
-              selectedStoreId,
-              buildCreateDebtorPayload(posCheckoutDraft.newDebtor)
-            );
-            debtorIdNum = createdDebtor.id;
-          } catch (err) {
-            showToast(getReadableErrorMessage(err, 'Qarzdor yaratishda xatolik'), 'error');
-            return null;
-          }
-        } else if (posCheckoutDraft.debtorId) {
-          debtorIdNum = Number(posCheckoutDraft.debtorId);
-        }
-      }
-    } else if (posCheckoutDraft.paymentChannel === 'nasiya') {
-      if (posCheckoutDraft.newDebtor) {
+      cashAmount = params?.cashAmount ?? draft.mixCashAmount;
+      cardAmount = params?.cardAmount ?? draft.mixCardAmount;
+    } else {
+      const initialPaid = Math.min(finalTotal, Math.max(0, draft.initialPaid));
+      mode = initialPaid > 0 ? 'mix' : 'debt';
+      cashAmount = draft.initialPayMethod === 'Karta' ? 0 : initialPaid;
+      cardAmount = draft.initialPayMethod === 'Karta' ? initialPaid : 0;
+    }
+
+    const needsDebtor =
+      mode === 'debt' || (mode === 'mix' && (cashAmount || 0) + (cardAmount || 0) < finalTotal);
+    let debtorIdNum: number | null = null;
+    const customerName = draft.newDebtor?.fullName ?? params?.debtorName;
+    if (needsDebtor) {
+      if (draft.newDebtor) {
         try {
-          const createdDebtor = await debtsApi.createDebtor(
-            selectedStoreId,
-            buildCreateDebtorPayload(posCheckoutDraft.newDebtor)
-          );
-          debtorIdNum = createdDebtor.id;
+          const created = await debtsApi.createDebtor(storeId, buildCreateDebtorPayload(draft.newDebtor));
+          debtorIdNum = created.id;
+          // From now on this is an existing customer: a second attempt must not create another one.
+          updatePosCheckoutDraft({
+            newDebtor: null,
+            debtorId: String(created.id),
+            debtorStoreId: storeId,
+          });
         } catch (err) {
           showToast(getReadableErrorMessage(err, 'Qarzdor yaratishda xatolik'), 'error');
           return null;
         }
-      } else if (posCheckoutDraft.debtorId) {
-        debtorIdNum = Number(posCheckoutDraft.debtorId);
+      } else if (draft.debtorId && draft.debtorStoreId === storeId) {
+        debtorIdNum = Number(draft.debtorId);
       }
-
       if (!debtorIdNum) {
         showToast('Nasiya uchun qarzdor tanlang', 'warning');
         return null;
       }
-
-      const initialPaid = Math.min(finalTotal, Math.max(0, posCheckoutDraft.initialPaid));
-      if (initialPaid > 0) {
-        mode = 'mix';
-        if (posCheckoutDraft.initialPayMethod === 'Karta') {
-          cashAmount = 0;
-          cardAmount = initialPaid;
-        } else {
-          cashAmount = initialPaid;
-          cardAmount = 0;
-        }
-      } else {
-        mode = 'debt';
-      }
     }
 
-    const offlineId = `pos-${selectedStoreId}-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
-    const soldAt = new Date().toISOString();
     let salePayload: PosSaleRequestDto;
     try {
-      salePayload = buildPosCheckoutPayload({
-        offlineId,
+      const built = buildPosCheckoutPayload({
+        offlineId: `pos-${storeId}-${Date.now()}-${generateIdempotencyKey().slice(0, 12)}`,
         shiftId: posCurrentShift.id,
-        items: posCart.map((i) => ({
+        items: cart.map((i) => ({
           productId: i.productId,
           quantity: i.qty,
           unitPrice: i.unitPrice,
@@ -3057,41 +3093,34 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         cashAmount,
         cardAmount,
         debtorId: debtorIdNum,
-        soldAt,
+        soldAt: new Date().toISOString(),
+        dueDate: draft.dueIsoDate || null,
+        debtNote: draft.debtNote,
+        sendSms: draft.sendSms,
+        cardChannel: draft.paymentChannel === 'card' ? 'terminal' : draft.cardChannel,
       });
+      const content = JSON.stringify({ ...built, offline_id: '', sold_at: '' });
+      if (saleAttemptRef.current?.content !== content) {
+        saleAttemptRef.current = { content, payload: built };
+      }
+      salePayload = saleAttemptRef.current.payload;
     } catch (err) {
       showToast(err instanceof Error ? err.message : 'To‘lov ma’lumotlari noto‘g‘ri', 'warning');
       return null;
     }
 
     try {
-      const created = await posApi.createSale(selectedStoreId, salePayload);
-      const pmLabel: PosTransaction['paymentMethod'] =
-        posCheckoutDraft.paymentChannel === 'nasiya'
-          ? 'Nasiya'
-          : posCheckoutDraft.paymentChannel === 'mix'
-          ? 'Aralash'
-          : posCheckoutDraft.paymentChannel === 'card'
-          ? 'Uzcard / Humo'
-          : posCheckoutDraft.paymentChannel === 'online'
-          ? 'Click / Payme'
-          : 'Naqd';
-
-      const debtPortion = Math.max(0, finalTotal - salePayload.paid_amount);
+      const created = await posApi.createSale(storeId, salePayload);
+      const debtPortion = Math.max(0, Math.round((finalTotal - salePayload.paid_amount) * 100) / 100);
       const tx: PosTransaction = {
         id: String(created.id),
         receiptNumber: created.receipt_number,
-        storeId: selectedStoreId,
+        storeId,
         cashierName: posCurrentShift.cashier_name || ownerProfile.shortName || 'Kassir',
-        customerName:
-          debtorIdNum || posCheckoutDraft.newDebtor
-            ? posCheckoutDraft.newDebtor?.fullName ||
-              nasiyaRecords.find((r) => r.id === String(debtorIdNum))?.customerName ||
-              'Mijoz'
-            : 'Zal mijozi',
+        customerName: debtorIdNum ? customerName || 'Mijoz' : 'Zal mijozi',
         debtorId: debtorIdNum,
         linkedNasiyaId: debtorIdNum ? String(debtorIdNum) : undefined,
-        paymentMethod: pmLabel,
+        paymentMethod: mapPosPaymentMethodLabelUz(salePayload.payment_method, salePayload.card_channel),
         rawPaymentMethod: salePayload.payment_method,
         subtotalAmount: subtotal,
         discountAmount: effectiveDiscount,
@@ -3100,21 +3129,19 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         changeGiven: created.change_amount,
         cashAmount: salePayload.cash_amount ?? 0,
         cardAmount: salePayload.card_amount ?? 0,
-        debtAmount: debtPortion,
+        debtAmount: debtorIdNum ? debtPortion : 0,
         shiftId: posCurrentShift.id,
-        offlineId,
-        terminalCardMask: params?.terminalCardMask,
-        terminalRrn: params?.terminalRrn,
-        initialPaidAmount:
-          posCheckoutDraft.paymentChannel === 'nasiya' ? salePayload.paid_amount : undefined,
-        nasiyaRemainingAmount:
-          posCheckoutDraft.paymentChannel === 'nasiya' ? debtPortion : undefined,
-        nasiyaDueDateLabel:
-          posCheckoutDraft.paymentChannel === 'nasiya' ? posCheckoutDraft.dueDateLabel : undefined,
+        offlineId: salePayload.offline_id,
+        initialPaidAmount: draft.paymentChannel === 'nasiya' ? salePayload.paid_amount : undefined,
+        nasiyaRemainingAmount: draft.paymentChannel === 'nasiya' ? debtPortion : undefined,
+        nasiyaDueDateLabel: salePayload.debt_due_date
+          ? formatDateShort(salePayload.debt_due_date)
+          : undefined,
+        debtNote: salePayload.debt_note,
         timeLabel: formatDateTime(created.sold_at),
         status: 'completed',
-        itemsCount: posCart.length,
-        items: [...posCart],
+        itemsCount: cart.length,
+        items: [...cart],
       };
 
       dispatchNasiyaPos({
@@ -3122,43 +3149,37 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         payload: [tx, ...posTransactions],
       });
       setSelectedPosTransactionId(tx.id);
-      setPosCart([]);
-      setPosDiscount(0);
-      setPosOrderNote('');
-      setPosCheckoutDraft((prev) => ({
-        ...prev,
-        mixCashAmount: 0,
-        mixCardAmount: 0,
-        initialPaid: 0,
-        newDebtor: null,
-        debtNote: '',
-      }));
-      void refreshPosState(selectedStoreId);
+      finishPosCheckout();
+      void refreshPosState(storeId);
+      void syncPosCatalog(storeId);
       if (debtorIdNum) {
-        void refreshDebtors(selectedStoreId);
+        void refreshDebtors(storeId);
       }
       showToast(`Chek ${tx.receiptNumber} yakunlandi`, 'receipt_long');
       return tx;
     } catch (err: unknown) {
-      const status = (err as { status?: number })?.status;
-      if (status === 0) {
-        const entry: PosOutboxEntry = {
-          offline_id: offlineId,
-          store_id: Number(selectedStoreId),
-          payload: salePayload,
-          created_at: soldAt,
-          last_error: getReadableErrorMessage(err),
-        };
-        const nextOutbox = [...loadPosOutbox(selectedStoreId), entry];
-        savePosOutbox(selectedStoreId, nextOutbox);
-        setPosOutbox(nextOutbox);
-        setPosCart([]);
-        setPosDiscount(0);
-        setPosOrderNote('');
-        showToast('Internet uzildi. Savdo sinxronlash navbatiga saqlandi.', 'cloud_queue');
+      if (!isUnconfirmedSaleError(err)) {
+        showToast(getReadableErrorMessage(err, 'Sotuvni saqlab bo‘lmadi'), 'error');
         return null;
       }
-      showToast(getReadableErrorMessage(err, 'Sotuvni saqlab bo‘lmadi'), 'error');
+      const saved = addToPosOutbox(storeId, {
+        offline_id: salePayload.offline_id,
+        store_id: Number(storeId),
+        payload: salePayload,
+        created_at: salePayload.sold_at,
+        last_error: null,
+      });
+      if (!saved) {
+        showToast(
+          'Savdo SAQLANMADI: internet yo‘q va brauzer xotirasiga yozib bo‘lmadi. Savatcha joyida qoldi.',
+          'error'
+        );
+        return null;
+      }
+      setPosOutbox(loadPosOutbox(storeId));
+      finishPosCheckout();
+      showToast('Serverdan javob kelmadi. Savdo shu qurilmada navbatga saqlandi.', 'cloud_queue');
+      navigate('pos');
       return null;
     }
   };
@@ -3166,6 +3187,15 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   const closePosShiftWithZReport: AppContextValue['closePosShiftWithZReport'] = async (payload) => {
     if (!posCurrentShift?.is_open) return null;
     try {
+      // A sale still waiting on this device belongs to this shift and could not be sent after closing.
+      await flushPosOutbox(payload.storeId);
+      const waiting = loadPosOutbox(payload.storeId).filter(
+        (entry) => entry.payload.shift_id === posCurrentShift.id
+      ).length;
+      if (waiting > 0) {
+        showToast(`Avval navbatdagi ${waiting} ta chekni yuboring, keyin smenani yoping`, 'warning');
+        return null;
+      }
       const body = buildCloseShiftPayload({
         actualCash: payload.actualCash,
         note: payload.note,
@@ -3184,8 +3214,8 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         discrepancy: closed.difference ?? payload.actualCash - closed.expected_cash,
         totalRevenue: (closed.cash_revenue ?? 0) + (closed.card_revenue ?? 0),
         cashRevenue: closed.cash_revenue ?? 0,
-        cardRevenue: closed.card_revenue ?? 0,
-        onlineRevenue: 0,
+        cardRevenue: (closed.card_revenue ?? 0) - (closed.card_qr_amount ?? 0),
+        onlineRevenue: closed.card_qr_amount ?? 0,
         nasiyaRevenue: 0,
         refundTotal: (closed.cash_refunds ?? 0) + (closed.card_refunds ?? 0),
         receiptCount: closed.sales_count ?? 0,
@@ -3617,17 +3647,12 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     itemId: string
   ): Promise<number | null> => {
     const existing =
-      warehouseItems.find((w) => w.id === itemId && w.storeId === storeId) ||
-      warehouseItems.find((w) => w.id === itemId);
-    if (!existing) {
-      const n = Number(itemId);
-      return Number.isFinite(n) && n > 0 ? n : null;
-    }
+      warehouseItems.find((w) => w.id === itemId && w.storeId === storeId);
+    // Ombor elementi ID si mahsulot ID si emas: topilmasa boshqa mahsulotga yozilmaydi.
+    if (!existing) return null;
 
     const storeCatalogProducts = products.filter((p) => p.storeId === storeId);
-    const localResolved = resolveWarehouseLinkedProductId(existing, storeCatalogProducts, {
-      requireSingleDirectLink: true,
-    });
+    const localResolved = singleLinkedProductId(existing, storeCatalogProducts);
     if (localResolved) return localResolved;
 
     try {
@@ -4099,19 +4124,12 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     invoiceId
   ) => {
     if (amount <= 0 || !selectedStoreId) return false;
-    const targetInvoice = invoiceId
-      ? warehouseIntakes.find((inv) => Number(inv.id) === invoiceId)
-      : warehouseIntakes.find(
-          (inv) => inv.supplierId === supplierId && inv.debtAmount > 0 && !Number.isNaN(Number(inv.id))
-        );
-
-    const targetId = invoiceId || (targetInvoice ? Number(targetInvoice.id) : 0);
-    if (!targetId) {
-      showToast('Qarzdor nakladnoy topilmadi. Avval nakladnoylar ro‘yxatini yangilang.', 'error');
+    if (!invoiceId) {
+      showToast('Qaysi nakladnoy uchun to‘lanayotganini tanlang.', 'error');
       return false;
     }
     try {
-      await paySupplierInvoice(targetId, amount, method, note);
+      await paySupplierInvoice(invoiceId, amount, method, note);
       return true;
     } catch {
       return false;
@@ -4309,7 +4327,16 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     }
     void refreshPosState(selectedStoreId);
     void syncPosCatalog(selectedStoreId);
-  }, [isPosScreen, selectedStoreId, isAuthenticated, refreshPosState, syncPosCatalog]);
+    void flushPosOutbox(selectedStoreId);
+  }, [isPosScreen, selectedStoreId, isAuthenticated, refreshPosState, syncPosCatalog, flushPosOutbox]);
+
+  // Sales made without a connection go out by themselves as soon as it is back.
+  useEffect(() => {
+    if (!isAuthenticated || !selectedStoreId) return;
+    const send = () => void flushPosOutbox(selectedStoreId);
+    window.addEventListener('online', send);
+    return () => window.removeEventListener('online', send);
+  }, [isAuthenticated, selectedStoreId, flushPosOutbox]);
 
   // Hydrate Debtors portfolio when entering Nasiya / Debtors / POS Nasiya screens
   useEffect(() => {
@@ -4434,6 +4461,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         refreshPosState,
         syncPosCatalog,
         flushPosOutbox,
+        discardPosOutboxEntry,
         refreshDebtors,
         refreshWarehouse,
         refreshExpenses,
@@ -4468,9 +4496,9 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         createManualDebt,
         recordFifoRepayment,
         openPosShift,
-        togglePosShift,
         addPosCartItem,
         updatePosCartQty,
+        setPosCartQty,
         removePosCartItem,
         clearPosCart,
         setPosDiscount,

@@ -53,7 +53,7 @@ export const AddDebtScreen: React.FC = () => {
           id: initialDebtor.id,
           name: initialDebtor.customerName,
           phone: initialDebtor.customerPhone,
-          remaining: Math.max(0, initialDebtor.totalDebt - initialDebtor.paidAmount),
+          remaining: initialDebtor.totalDebt,
           creditLimit: initialDebtor.creditLimit ?? null,
         }
       : null
@@ -97,7 +97,7 @@ export const AddDebtScreen: React.FC = () => {
             phone: d.customerPhone,
             note: d.itemsNote || null,
             credit_limit: d.creditLimit ?? null,
-            total_debt: Math.max(0, d.totalDebt - d.paidAmount),
+            total_debt: d.totalDebt,
             total_paid: d.paidAmount,
             overdue_amount: d.overdueAmount ?? 0,
             nearest_due_date: d.dueIsoDate ?? null,

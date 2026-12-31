@@ -1,13 +1,15 @@
 import React, { useState } from 'react';
 import { AppShell } from '../components/AppShell';
+import { PosDebtorProblem } from '../components/PosDebtorProblem';
 import { PosStepBar } from '../components/PosStepBar';
 import { useApp } from '../context/AppContext';
-import { formatSum } from '../data/seedData';
+import { useSelectedDebtor } from '../hooks/useSelectedDebtor';
+import { formatDateShort, formatSum } from '../data/seedData';
+import { cartTotals } from '../utils/posCart';
 
 export const PosNasiyaConfirmScreen: React.FC = () => {
   const {
     selectedStoreId,
-    nasiyaRecords,
     staffMembers,
     ownerProfile,
     posCart,
@@ -21,26 +23,15 @@ export const PosNasiyaConfirmScreen: React.FC = () => {
 
   const [submitting, setSubmitting] = useState(false);
 
-  const subtotal = posCart.reduce((acc, item) => acc + item.qty * item.unitPrice, 0);
-  const effectiveDiscount = Math.min(subtotal, Math.max(0, posDiscount));
-  const finalTotal = Math.max(0, subtotal - effectiveDiscount);
+  const { total: finalTotal } = cartTotals(posCart, posDiscount);
 
   const initialPaid = Math.min(finalTotal, Math.max(0, posCheckoutDraft.initialPaid));
   const newDebtAmount = Math.max(0, finalTotal - initialPaid);
 
-  const existingDebtor = !posCheckoutDraft.newDebtor
-    ? nasiyaRecords.find((r) => r.id === posCheckoutDraft.debtorId) ||
-      nasiyaRecords.find((r) => r.storeId === selectedStoreId) ||
-      nasiyaRecords[0]
-    : undefined;
-
-  const customerName =
-    posCheckoutDraft.newDebtor?.fullName || existingDebtor?.customerName || 'Nasiya mijozi';
-  const customerPhone =
-    posCheckoutDraft.newDebtor?.phone || existingDebtor?.customerPhone || '+998 90 000 00 00';
-  const previousDebt = existingDebtor
-    ? Math.max(0, existingDebtor.totalDebt - existingDebtor.paidAmount)
-    : 0;
+  const { debtor, loading: debtorLoading, error: debtorError, reload } = useSelectedDebtor();
+  const customerName = posCheckoutDraft.newDebtor?.fullName ?? debtor?.full_name;
+  const customerPhone = posCheckoutDraft.newDebtor?.phone ?? debtor?.phone;
+  const previousDebt = Number(debtor?.total_debt ?? 0);
   const projectedTotalDebt = previousDebt + newDebtAmount;
 
   const activeCashier =
@@ -49,9 +40,10 @@ export const PosNasiyaConfirmScreen: React.FC = () => {
     ownerProfile.shortName;
 
   const handleConfirm = async () => {
+    if (!customerName) return;
     updatePosCheckoutDraft({ paymentChannel: 'nasiya' });
     setSubmitting(true);
-    const receipt = await completePosCheckoutSale();
+    const receipt = await completePosCheckoutSale({ debtorName: customerName });
     setSubmitting(false);
     if (receipt) {
       navigate('pos-receipt', { posTransactionId: receipt.id });
@@ -77,7 +69,19 @@ export const PosNasiyaConfirmScreen: React.FC = () => {
         </div>
 
         {/* Customer Summary */}
-        <div className="bg-surface-container-lowest dark:bg-slate-900 rounded-2xl p-4 border border-surface-container/70 dark:border-slate-800 flex items-center justify-between gap-3">
+        {!customerName &&
+          (debtorLoading || debtorError ? (
+            <PosDebtorProblem loading={debtorLoading} error={debtorError} reload={reload} />
+          ) : (
+            <button
+              type="button"
+              onClick={() => navigate('pos-debtor-search')}
+              className="p-4 rounded-2xl border border-dashed border-error text-error text-xs font-bold cursor-pointer"
+            >
+              Mijoz tanlanmagan. Tanlash uchun bosing
+            </button>
+          ))}
+        {customerName && <div className="bg-surface-container-lowest dark:bg-slate-900 rounded-2xl p-4 border border-surface-container/70 dark:border-slate-800 flex items-center justify-between gap-3">
           <div className="flex items-center gap-3 min-w-0">
             <div className="w-11 h-11 rounded-full bg-secondary-container text-primary flex items-center justify-center font-extrabold text-sm shrink-0">
               {customerName.slice(0, 2).toUpperCase()}
@@ -86,13 +90,13 @@ export const PosNasiyaConfirmScreen: React.FC = () => {
               <div className="text-sm font-bold text-on-surface dark:text-white truncate">
                 {customerName}
               </div>
-              <div className="text-xs text-outline">{customerPhone}</div>
+              <div className="text-xs text-outline">{customerPhone || '—'}</div>
             </div>
           </div>
           <span className="px-2.5 py-1 rounded-full bg-secondary-container text-on-secondary-container text-[11px] font-bold shrink-0">
             {posCheckoutDraft.newDebtor ? 'Yangi mijoz' : 'Mavjud mijoz'}
           </span>
-        </div>
+        </div>}
 
         {/* Complete Financial Math */}
         <div className="bg-surface-container-lowest dark:bg-slate-900 rounded-2xl p-5 border border-surface-container/70 dark:border-slate-800 space-y-2.5 text-xs">
@@ -128,8 +132,16 @@ export const PosNasiyaConfirmScreen: React.FC = () => {
         <div className="bg-surface-container-lowest dark:bg-slate-900 rounded-2xl p-4 border border-surface-container/70 dark:border-slate-800 space-y-3 text-xs">
           <div className="flex justify-between">
             <span className="text-outline">To‘lov muddati</span>
-            <span className="font-bold">{posCheckoutDraft.dueDateLabel}</span>
+            <span className="font-bold">
+              {posCheckoutDraft.dueIsoDate ? formatDateShort(posCheckoutDraft.dueIsoDate) : 'Belgilanmagan'}
+            </span>
           </div>
+          {posCheckoutDraft.debtNote.trim() && (
+            <div className="flex justify-between gap-3">
+              <span className="text-outline">Izoh</span>
+              <span className="font-bold text-right">{posCheckoutDraft.debtNote.trim()}</span>
+            </div>
+          )}
           <div className="flex justify-between">
             <span className="text-outline">Mas’ul kassir</span>
             <span className="font-bold">{activeCashier}</span>
@@ -170,7 +182,7 @@ export const PosNasiyaConfirmScreen: React.FC = () => {
         <div className="max-w-xl mx-auto">
           <button
             type="button"
-            disabled={posCart.length === 0 || submitting}
+            disabled={posCart.length === 0 || submitting || !customerName}
             onClick={() => void handleConfirm()}
             className="w-full h-12 rounded-xl bg-primary hover:bg-primary-container disabled:opacity-40 text-on-primary text-sm font-bold flex items-center justify-center gap-2 shadow-sm cursor-pointer"
           >

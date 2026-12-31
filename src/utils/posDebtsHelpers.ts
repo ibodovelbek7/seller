@@ -1,4 +1,5 @@
-import type { PosSaleRequestDto } from '../services/posApi';
+import type { PosCardChannel, PosSaleRequestDto } from '../services/posApi';
+import { lineAmount } from './posCart';
 
 export interface PosCheckoutLineInput {
   productId: number | string;
@@ -20,6 +21,11 @@ export interface BuildPosCheckoutInput {
   cardAmount?: number;
   debtorId?: number | null;
   soldAt?: string;
+  /** The four below are sent only when the sale really has a debt or a card part. */
+  dueDate?: string | null;
+  debtNote?: string | null;
+  sendSms?: boolean;
+  cardChannel?: PosCardChannel | null;
 }
 
 /**
@@ -57,7 +63,7 @@ export function buildPosCheckoutPayload(input: BuildPosCheckoutInput): PosSaleRe
   });
 
   const subtotal = Math.round(
-    lines.reduce((acc, l) => acc + l.unit_price * l.quantity, 0) * 100
+    lines.reduce((acc, l) => acc + lineAmount(l.unit_price, l.quantity), 0) * 100
   ) / 100;
   const rawDiscount = Math.max(0, Number(input.discountTotal ?? 0));
   const discountTotal = Math.min(subtotal, Math.round(rawDiscount * 100) / 100);
@@ -118,6 +124,8 @@ export function buildPosCheckoutPayload(input: BuildPosCheckoutInput): PosSaleRe
     }
   }
 
+  const debt = Math.round((totalAmount - paidAmount) * 100) / 100;
+  const hasDebt = debtorId !== null && debt > 0;
   return {
     offline_id: input.offlineId.trim().slice(0, 128),
     shift_id: input.shiftId,
@@ -132,6 +140,10 @@ export function buildPosCheckoutPayload(input: BuildPosCheckoutInput): PosSaleRe
     card_amount: cardAmount,
     debtor_id: debtorId,
     sold_at: input.soldAt || new Date().toISOString(),
+    ...(hasDebt && input.dueDate ? { debt_due_date: input.dueDate } : {}),
+    ...(hasDebt && input.debtNote?.trim() ? { debt_note: input.debtNote.trim().slice(0, 2000) } : {}),
+    ...(hasDebt && input.sendSms !== undefined ? { send_sms: input.sendSms } : {}),
+    ...(cardAmount > 0 && input.cardChannel ? { card_channel: input.cardChannel } : {}),
   };
 }
 
@@ -378,12 +390,32 @@ export function buildCloseShiftPayload(input: {
   };
 }
 
-export function mapPosPaymentMethodLabelUz(method: string | null | undefined): string {
+export function mapPosCardChannelLabelUz(channel: string | null | undefined): string {
+  switch (channel) {
+    case 'terminal':
+      return 'Karta (terminal)';
+    case 'click':
+      return 'Click QR';
+    case 'payme':
+      return 'Payme QR';
+    case 'uzum':
+      return 'Uzum QR';
+    case 'other':
+      return 'Boshqa QR';
+    default:
+      return 'Karta';
+  }
+}
+
+export function mapPosPaymentMethodLabelUz(
+  method: string | null | undefined,
+  cardChannel?: string | null
+): string {
   switch ((method || '').toLowerCase()) {
     case 'cash':
       return 'Naqd';
     case 'card':
-      return 'Karta';
+      return mapPosCardChannelLabelUz(cardChannel);
     case 'mix':
     case 'mixed':
       return 'Aralash';
@@ -458,4 +490,23 @@ export function mapDisputeStatusLabelUz(status: string | null | undefined): stri
     default:
       return status || '—';
   }
+}
+
+/** `total_debt` serverda joriy qoldiq: to‘lovlar undan allaqachon ayirilgan, qayta ayirilmaydi. */
+export function debtorBalance(dto: {
+  total_debt?: number | null;
+  overdue_amount?: number | null;
+  status?: string | null;
+}): { remaining: number; status: 'closed' | 'overdue' | 'active' } {
+  const remaining = Math.max(0, Number(dto.total_debt ?? 0));
+  if (dto.status === 'paid' || remaining <= 0) return { remaining, status: 'closed' };
+  return {
+    remaining,
+    status: dto.status === 'overdue' || Number(dto.overdue_amount ?? 0) > 0 ? 'overdue' : 'active',
+  };
+}
+
+/** Faqat aynan tanlangan mijoz. Boshqa ID kelsa mijoz topilmagan hisoblanadi. */
+export function confirmedDebtor<T extends { id: number }>(selectedId: string, answer: T | null | undefined): T | null {
+  return answer && String(answer.id) === selectedId ? answer : null;
 }

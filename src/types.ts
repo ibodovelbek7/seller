@@ -337,6 +337,10 @@ export interface PosReceiptItem {
   totalPrice?: number;
   finalPrice?: number;
   sku?: string;
+  unit?: string;
+  step?: number;
+  min?: number;
+  stock?: number | null;
 }
 
 export interface PosTransaction {
@@ -348,7 +352,7 @@ export interface PosTransaction {
   customerName: string;
   customerPhone?: string;
   debtorId?: number | null;
-  paymentMethod: 'Naqd' | 'Uzcard / Humo' | 'Click / Payme' | 'Aralash' | 'Nasiya';
+  paymentMethod: string;
   rawPaymentMethod?: string;
   subtotalAmount?: number;
   totalAmount: number;
@@ -371,12 +375,11 @@ export interface PosTransaction {
   initialPaidAmount?: number;
   nasiyaRemainingAmount?: number;
   nasiyaDueDateLabel?: string;
+  debtNote?: string;
   refundedAmount?: number;
   refundReason?: string;
   refundedAtLabel?: string;
   refundedProductIds?: string[];
-  terminalRrn?: string;
-  terminalCardMask?: string;
   fiscalSign?: string;
   fiscalModule?: string;
   linkedNasiyaId?: string;
@@ -401,9 +404,13 @@ export interface PosCheckoutDraft {
   mixCardAmount: number;
   initialPaid: number;
   initialPayMethod: 'Naqd' | 'Karta';
+  /** The card part of the payment: bank terminal or the payment app whose QR was shown. */
+  cardChannel: 'terminal' | 'click' | 'payme' | 'uzum' | 'other';
   dueDateLabel: string;
   dueIsoDate: string;
   debtorId: string | null;
+  /** The store the debtor was chosen in: a debtor never crosses over to another store. */
+  debtorStoreId: string | null;
   newDebtor: PosNewDebtorDraft | null;
   debtNote: string;
   sendSms: boolean;

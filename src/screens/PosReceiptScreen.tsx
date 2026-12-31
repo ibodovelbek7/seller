@@ -4,9 +4,10 @@ import { PosStepBar } from '../components/PosStepBar';
 import { ReceiptActions } from '../components/ReceiptActions';
 import { ListRowSkeleton } from '../components/Skeleton';
 import { useApp } from '../context/AppContext';
-import { formatDateTime, formatSum } from '../data/seedData';
+import { formatDateShort, formatDateTime, formatSum } from '../data/seedData';
+import { lineAmount } from '../utils/posCart';
 import { posApi, PosSaleDetailDto } from '../services/posApi';
-import { mapPosPaymentMethodLabelUz } from '../utils/posDebtsHelpers';
+import { mapPosCardChannelLabelUz, mapPosPaymentMethodLabelUz } from '../utils/posDebtsHelpers';
 import { buildSaleReceipt } from '../utils/receiptDocument';
 
 export const PosReceiptScreen: React.FC = () => {
@@ -88,7 +89,7 @@ export const PosReceiptScreen: React.FC = () => {
     detail?.customer?.name || fallbackReceipt?.customerName || 'Zal mijozi';
   const customerPhone = detail?.customer?.phone || fallbackReceipt?.customerPhone;
   const paymentLabel = detail
-    ? mapPosPaymentMethodLabelUz(detail.payment_method)
+    ? mapPosPaymentMethodLabelUz(detail.payment_method, detail.card_channel)
     : fallbackReceipt?.paymentMethod || 'Naqd';
 
   const items = detail?.items
@@ -103,7 +104,7 @@ export const PosReceiptScreen: React.FC = () => {
         name: it.name,
         qty: it.qty,
         unitPrice: it.unitPrice,
-        lineTotal: it.qty * it.unitPrice,
+        lineTotal: lineAmount(it.unitPrice, it.qty),
         discount: it.discountAmount ?? 0,
       }));
 
@@ -111,7 +112,7 @@ export const PosReceiptScreen: React.FC = () => {
   const subtotal = Number(
     detail?.subtotal_amount ??
       fallbackReceipt?.subtotalAmount ??
-      items.reduce((acc, it) => acc + it.qty * it.unitPrice, 0)
+      items.reduce((acc, it) => acc + lineAmount(it.unitPrice, it.qty), 0)
   );
   const discount = Number(
     detail?.discount_amount ?? fallbackReceipt?.discountAmount ?? Math.max(0, subtotal - finalTotal)
@@ -121,6 +122,11 @@ export const PosReceiptScreen: React.FC = () => {
   const debtAmount = Number(detail?.debt_amount ?? fallbackReceipt?.debtAmount ?? 0);
   const paidAmount = detail?.paid_amount ?? fallbackReceipt?.cashReceived;
   const changeAmount = detail?.change_amount ?? fallbackReceipt?.changeGiven ?? 0;
+  const dueDateLabel = detail
+    ? detail.debt_due_date && formatDateShort(detail.debt_due_date)
+    : fallbackReceipt?.nasiyaDueDateLabel;
+  const debtNote = detail ? detail.debt_note : fallbackReceipt?.debtNote;
+  const cardLabel = mapPosCardChannelLabelUz(detail?.card_channel);
   const shiftId = detail?.shift_id ?? fallbackReceipt?.shiftId;
   const offlineId = detail?.offline_id ?? fallbackReceipt?.offlineId;
 
@@ -234,7 +240,7 @@ export const PosReceiptScreen: React.FC = () => {
                 )}
                 {cardAmount > 0 && (
                   <div className="flex justify-between">
-                    <span>Karta qism</span>
+                    <span>{cardLabel}</span>
                     <span className="tabular-nums font-semibold">{formatSum(cardAmount)} so‘m</span>
                   </div>
                 )}
@@ -242,6 +248,18 @@ export const PosReceiptScreen: React.FC = () => {
                   <div className="flex justify-between text-amber-700 dark:text-amber-300 font-bold">
                     <span>Nasiyaga yozilgan</span>
                     <span className="tabular-nums">{formatSum(debtAmount)} so‘m</span>
+                  </div>
+                )}
+                {debtAmount > 0 && (
+                  <div className="flex justify-between">
+                    <span>To‘lash muddati</span>
+                    <span className="font-semibold">{dueDateLabel || 'Belgilanmagan'}</span>
+                  </div>
+                )}
+                {debtAmount > 0 && debtNote && (
+                  <div className="flex justify-between gap-3">
+                    <span>Qarz izohi</span>
+                    <span className="font-semibold text-right">{debtNote}</span>
                   </div>
                 )}
               </div>

@@ -10,6 +10,9 @@ export interface PosSyncProductDto {
   cost_price: number | null;
   stock_qty: number | null;
   unit: string;
+  /** Absent in answers of an older server. */
+  quantity_step?: number;
+  min_quantity?: number;
   is_active: boolean;
   in_stock: boolean;
   image_url: string | null;
@@ -59,11 +62,17 @@ export interface PosShiftDto {
   cash_refunds: number;
   card_refunds: number;
   expected_cash: number;
+  card_terminal_amount?: number;
+  card_qr_amount?: number;
+  card_unspecified_amount?: number;
   actual_cash?: number | null;
   difference?: number | null;
   note?: string | null;
   closed_at?: string | null;
 }
+
+/** How the card money came in, as recorded by the server. */
+export type PosCardChannel = 'terminal' | PaymentQrProvider;
 
 export interface PosSaleRequestDto {
   offline_id: string;
@@ -84,6 +93,10 @@ export interface PosSaleRequestDto {
   card_amount?: number;
   debtor_id?: number | null;
   sold_at: string;
+  debt_due_date?: string;
+  debt_note?: string;
+  send_sms?: boolean;
+  card_channel?: PosCardChannel;
 }
 
 export interface PosSaleCreatedDto {
@@ -121,6 +134,11 @@ export interface PosSalesHistoryItemDto {
   net_amount: number;
   unallocated_amount: number;
   payment_data_complete: boolean;
+  debt_id?: number | null;
+  debt_due_date?: string | null;
+  debt_note?: string | null;
+  card_channel?: PosCardChannel | null;
+  card_confirmation?: 'manual' | null;
   refunded_quantities: Record<string, number>;
 }
 
@@ -150,6 +168,9 @@ export interface PosSalesHistoryResponseDto {
     net_amount: number;
     unallocated_amount: number;
     payment_data_complete: boolean;
+    card_terminal_amount?: number;
+    card_qr_amount?: number;
+    card_unspecified_amount?: number;
     currency: string;
     /** Butun foizlar, yig‘indisi 100 (savdo bo‘lmasa hammasi 0). */
     payment_shares?: Record<'cash_amount' | 'card_amount' | 'debt_amount' | 'unallocated_amount', number>;
@@ -208,16 +229,7 @@ export interface PosCatalogCache {
   items: PosSyncProductDto[];
 }
 
-export interface PosOutboxEntry {
-  offline_id: string;
-  store_id: number;
-  payload: PosSaleRequestDto;
-  created_at: string;
-  last_error?: string | null;
-}
-
 const POS_CATALOG_KEY = (storeId: number | string) => `olibkel_pos_catalog_${storeId}`;
-const POS_OUTBOX_KEY = (storeId: number | string) => `olibkel_pos_outbox_${storeId}`;
 
 export function loadPosCatalogCache(storeId: number | string): PosCatalogCache {
   try {
@@ -232,24 +244,6 @@ export function loadPosCatalogCache(storeId: number | string): PosCatalogCache {
 export function savePosCatalogCache(storeId: number | string, cache: PosCatalogCache): void {
   try {
     window.localStorage.setItem(POS_CATALOG_KEY(storeId), JSON.stringify(cache));
-  } catch {
-    // ignore
-  }
-}
-
-export function loadPosOutbox(storeId: number | string): PosOutboxEntry[] {
-  try {
-    const raw = window.localStorage.getItem(POS_OUTBOX_KEY(storeId));
-    if (!raw) return [];
-    return JSON.parse(raw) as PosOutboxEntry[];
-  } catch {
-    return [];
-  }
-}
-
-export function savePosOutbox(storeId: number | string, entries: PosOutboxEntry[]): void {
-  try {
-    window.localStorage.setItem(POS_OUTBOX_KEY(storeId), JSON.stringify(entries));
   } catch {
     // ignore
   }

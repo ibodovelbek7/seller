@@ -10,8 +10,9 @@ import {
   IntakeLineDraft,
   mapWarehouseUnitFromApi,
   PAYMENT_METHOD_OPTIONS,
-  resolveWarehouseLinkedProductId,
+  linkedCatalogProductIds,
   WarehousePaymentMethod,
+  withLineProduct,
 } from '../utils/warehouseHelpers';
 
 interface IntakeProductOption {
@@ -24,6 +25,14 @@ interface IntakeProductOption {
   barcode?: string;
 }
 
+const emptyLine = (key: string): IntakeLineDraft => ({
+  key,
+  productId: '',
+  quantity: 1,
+  costPrice: 0,
+  sellingPrice: '',
+});
+
 export const WarehouseIntakeScreen: React.FC = () => {
   const {
     stores,
@@ -32,7 +41,6 @@ export const WarehouseIntakeScreen: React.FC = () => {
     products,
     suppliers,
     warehouseItems,
-    warehouseIntakes,
     addSupplier,
     createWarehouseIntake,
     navigate,
@@ -56,22 +64,21 @@ export const WarehouseIntakeScreen: React.FC = () => {
       currentStore && selectedWarehouseItemId
         ? warehouseItems.find(
             (w) => w.storeId === currentStore.id && w.id === selectedWarehouseItemId
-          ) ||
-          warehouseItems.find((w) => w.id === selectedWarehouseItemId) ||
-          null
+          ) || null
         : null,
     [warehouseItems, currentStore, selectedWarehouseItemId]
   );
 
   const [posSyncItems, setPosSyncItems] = useState<PosSyncProductDto[]>([]);
   const [resolvedTargetProductId, setResolvedTargetProductId] = useState<string>('');
-  const [unlinkedWarning, setUnlinkedWarning] = useState(false);
+  const [linkProblem, setLinkProblem] = useState<'none' | 'missing' | 'ambiguous'>('none');
 
   useEffect(() => {
     if (!currentStore) return;
     let cancelled = false;
+    setPosSyncItems([]);
     void posApi
-      .syncProductsPage(currentStore.id, { page: 1, limit: 200 })
+      .syncAllProducts(currentStore.id)
       .then((res) => {
         if (!cancelled) {
           setPosSyncItems(Array.isArray(res?.items) ? res.items : []);
@@ -120,16 +127,17 @@ export const WarehouseIntakeScreen: React.FC = () => {
   useEffect(() => {
     if (!currentStore || !selectedWarehouseItem) {
       setResolvedTargetProductId('');
-      setUnlinkedWarning(false);
+      setLinkProblem('none');
       return;
     }
 
-    const localPid = resolveWarehouseLinkedProductId(selectedWarehouseItem, storeProducts, {
-      allowHeuristicFallback: true,
-    });
-    if (localPid) {
-      setResolvedTargetProductId(String(localPid));
-      setUnlinkedWarning(false);
+    const applyLinks = (ids: number[]) => {
+      setResolvedTargetProductId(ids.length === 1 ? String(ids[0]) : '');
+      setLinkProblem(ids.length === 1 ? 'none' : ids.length > 1 ? 'ambiguous' : 'missing');
+    };
+    const known = linkedCatalogProductIds(selectedWarehouseItem, storeProducts);
+    if (known.length > 0) {
+      applyLinks(known);
       return;
     }
 
@@ -143,42 +151,23 @@ export const WarehouseIntakeScreen: React.FC = () => {
           : Array.isArray((raw as { products?: unknown[] }).products)
           ? ((raw as { products: unknown[] }).products)
           : [];
-        const firstId = rawLinked
+        const ids = rawLinked
           .map((lp) => {
             if (!lp || typeof lp !== 'object') return NaN;
             const rec = lp as Record<string, unknown>;
             return Number(rec.product_id ?? rec.id);
           })
-          .find((n) => Number.isFinite(n) && n > 0);
-        if (firstId) {
-          setResolvedTargetProductId(String(firstId));
-          setUnlinkedWarning(false);
-        } else {
-          setResolvedTargetProductId('');
-          setUnlinkedWarning(true);
-        }
+          .filter((n) => Number.isFinite(n) && n > 0);
+        applyLinks([...new Set(ids)]);
       })
       .catch(() => {
-        if (!cancelled) {
-          setResolvedTargetProductId('');
-          setUnlinkedWarning(true);
-        }
+        if (!cancelled) applyLinks([]);
       });
 
     return () => {
       cancelled = true;
     };
   }, [currentStore, selectedWarehouseItem, storeProducts]);
-
-  const initialItemId = useMemo(() => {
-    if (
-      resolvedTargetProductId &&
-      intakeProductOptions.some((o) => o.id === resolvedTargetProductId)
-    ) {
-      return resolvedTargetProductId;
-    }
-    return intakeProductOptions[0]?.id || '';
-  }, [resolvedTargetProductId, intakeProductOptions]);
 
   const [supplierId, setSupplierId] = useState('');
   const [receivedAtLocal, setReceivedAtLocal] = useState(() => toTashkentInput(new Date()));
@@ -191,69 +180,26 @@ export const WarehouseIntakeScreen: React.FC = () => {
   const [note, setNote] = useState('');
   const [submitting, setSubmitting] = useState(false);
 
-  const [lines, setLines] = useState<IntakeLineDraft[]>(() => {
-    const found = intakeProductOptions.find((w) => w.id === initialItemId);
-    return [
-      {
-        key: 'line-1',
-        productId: initialItemId,
-        quantity: 1,
-        costPrice: found?.costPrice ?? selectedWarehouseItem?.lastUnitPrice ?? 0,
-        sellingPrice: found?.sellingPrice ? String(found.sellingPrice) : '',
-      },
-    ];
-  });
+  const [lines, setLines] = useState<IntakeLineDraft[]>(() => [emptyLine('line-1')]);
 
-  // Sync defaults if suppliers/items finish loading after initial mount
-  useEffect(() => {
-    if (!supplierId && storeSuppliers.length > 0) {
-      setSupplierId(storeSuppliers[0].id);
-    }
-  }, [supplierId, storeSuppliers]);
-
+  // Ombor elementi bitta mahsulotga aniq bog‘langan bo‘lsagina bo‘sh birinchi qator to‘ldiriladi.
   const appliedTargetProductRef = React.useRef<string>('');
-
   useEffect(() => {
-    if (intakeProductOptions.length === 0) return;
+    if (!resolvedTargetProductId || appliedTargetProductRef.current === resolvedTargetProductId) return;
+    const found = intakeProductOptions.find((w) => w.id === resolvedTargetProductId);
+    if (!found) return;
+    appliedTargetProductRef.current = resolvedTargetProductId;
     setLines((prev) =>
-      prev.map((line, idx) => {
-        if (idx !== 0) return line;
-        if (
-          resolvedTargetProductId &&
-          appliedTargetProductRef.current !== resolvedTargetProductId &&
-          intakeProductOptions.some((w) => w.id === resolvedTargetProductId)
-        ) {
-          const found = intakeProductOptions.find((w) => w.id === resolvedTargetProductId);
-          if (found) {
-            appliedTargetProductRef.current = resolvedTargetProductId;
-            return {
-              ...line,
-              productId: resolvedTargetProductId,
-              costPrice:
-                selectedWarehouseItem?.lastUnitPrice ??
-                found.costPrice ??
-                line.costPrice,
-              sellingPrice: found.sellingPrice ? String(found.sellingPrice) : line.sellingPrice,
-            };
-          }
-        }
-        if (!line.productId && initialItemId) {
-          const found = intakeProductOptions.find((w) => w.id === initialItemId);
-          if (!found) return line;
-          return {
-            ...line,
-            productId: initialItemId,
-            costPrice:
-              selectedWarehouseItem?.lastUnitPrice ??
-              found.costPrice ??
-              line.costPrice,
-            sellingPrice: found.sellingPrice ? String(found.sellingPrice) : line.sellingPrice,
-          };
-        }
-        return line;
-      })
+      prev.map((line, idx) =>
+        idx === 0 && !line.productId
+          ? withLineProduct(line, {
+              ...found,
+              costPrice: found.costPrice ?? selectedWarehouseItem?.lastUnitPrice,
+            })
+          : line
+      )
     );
-  }, [intakeProductOptions, initialItemId, resolvedTargetProductId, selectedWarehouseItem]);
+  }, [intakeProductOptions, resolvedTargetProductId, selectedWarehouseItem]);
 
   const [scannerOpen, setScannerOpen] = useState(false);
   const [quickSupplierOpen, setQuickSupplierOpen] = useState(false);
@@ -274,27 +220,11 @@ export const WarehouseIntakeScreen: React.FC = () => {
 
   const handleSelectLineProduct = (key: string, nextProductId: string) => {
     const found = intakeProductOptions.find((i) => i.id === nextProductId);
-    updateLine(key, {
-      productId: nextProductId,
-      ...(found?.costPrice !== undefined ? { costPrice: found.costPrice } : {}),
-      ...(found?.sellingPrice ? { sellingPrice: String(found.sellingPrice) } : {}),
-    });
+    setLines((prev) => prev.map((l) => (l.key === key ? withLineProduct(l, found) : l)));
   };
 
   const handleAddLine = () => {
-    const unused =
-      intakeProductOptions.find((it) => !lines.some((l) => l.productId === it.id)) ||
-      intakeProductOptions[0];
-    setLines((prev) => [
-      ...prev,
-      {
-        key: `line-${Date.now()}-${prev.length + 1}`,
-        productId: unused?.id || '',
-        quantity: 1,
-        costPrice: unused?.costPrice ?? 0,
-        sellingPrice: unused?.sellingPrice ? String(unused.sellingPrice) : '',
-      },
-    ]);
+    setLines((prev) => [...prev, emptyLine(`line-${Date.now()}-${prev.length + 1}`)]);
   };
 
   const handleRemoveLine = (key: string) => {
@@ -307,16 +237,7 @@ export const WarehouseIntakeScreen: React.FC = () => {
     setLines((prev) => {
       const emptyIdx = prev.findIndex((l) => !l.productId);
       if (emptyIdx >= 0) {
-        return prev.map((l, idx) =>
-          idx === emptyIdx
-            ? {
-                ...l,
-                productId: found.id,
-                costPrice: found.costPrice ?? l.costPrice,
-                sellingPrice: found.sellingPrice ? String(found.sellingPrice) : l.sellingPrice,
-              }
-            : l
-        );
+        return prev.map((l, idx) => (idx === emptyIdx ? withLineProduct(l, found) : l));
       }
       const existingIdx = prev.findIndex((l) => l.productId === found.id);
       if (existingIdx >= 0) {
@@ -324,16 +245,7 @@ export const WarehouseIntakeScreen: React.FC = () => {
           idx === existingIdx ? { ...l, quantity: l.quantity + 1 } : l
         );
       }
-      return [
-        ...prev,
-        {
-          key: `line-${Date.now()}`,
-          productId: found.id,
-          quantity: 1,
-          costPrice: found.costPrice ?? 0,
-          sellingPrice: found.sellingPrice ? String(found.sellingPrice) : '',
-        },
-      ];
+      return [...prev, withLineProduct(emptyLine(`line-${Date.now()}`), found)];
     });
     setScannerOpen(false);
     showToast(`Qo‘shildi: ${found.name}`, 'qr_code_scanner');
@@ -376,8 +288,13 @@ export const WarehouseIntakeScreen: React.FC = () => {
       return;
     }
 
+    const incomplete = lines.findIndex((l) => !l.productId || !(Number(l.quantity) > 0));
+    if (incomplete >= 0) {
+      showToast(`${incomplete + 1}-qatorda mahsulot va miqdorni ko‘rsating`, 'error');
+      return;
+    }
+
     const validItems = lines
-      .filter((l) => l.productId && Number(l.quantity) > 0 && Number(l.costPrice) >= 0)
       .map((l) => {
         const parsedSell = Number(l.sellingPrice);
         return {
@@ -458,9 +375,9 @@ export const WarehouseIntakeScreen: React.FC = () => {
                 onChange={(e) => setSupplierId(e.target.value)}
                 className="w-full h-11 px-3.5 rounded-xl border border-outline-variant/60 dark:border-slate-700 bg-surface-container-low/60 dark:bg-slate-800 text-sm text-on-surface dark:text-white focus:outline-none focus:border-primary"
               >
-                {storeSuppliers.length === 0 && (
-                  <option value="">Ta&apos;minotchi topilmadi...</option>
-                )}
+                <option value="">
+                  {storeSuppliers.length === 0 ? "Ta'minotchi topilmadi..." : "Ta'minotchini tanlang"}
+                </option>
                 {storeSuppliers.map((sup) => (
                   <option key={sup.id} value={sup.id}>
                     {sup.name} ({sup.phone})
@@ -525,14 +442,15 @@ export const WarehouseIntakeScreen: React.FC = () => {
 
         {/* 2. Multi-line Product Items */}
         <section className="bg-surface-container-lowest dark:bg-slate-900 rounded-xl p-4 sm:p-5 border border-outline-variant/40 dark:border-slate-800 space-y-3.5">
-          {unlinkedWarning && selectedWarehouseItem && (
+          {linkProblem !== 'none' && selectedWarehouseItem && (
             <div className="p-3 rounded-xl bg-amber-50 dark:bg-amber-950/35 border border-amber-200 dark:border-amber-900 flex items-start gap-2 text-xs text-amber-900 dark:text-amber-200">
               <span className="material-symbols-outlined text-[18px] text-amber-600 dark:text-amber-400 shrink-0">
                 info
               </span>
               <span>
-                «{selectedWarehouseItem.name}» ombor elementiga bog‘langan katalog mahsuloti
-                topilmadi — nakladnoy uchun ushbu elementga bog‘langan mahsulotni tanlang.
+                {linkProblem === 'ambiguous'
+                  ? `«${selectedWarehouseItem.name}» bir nechta katalog mahsulotiga bog‘langan. Qaysi biriga kirim qilinayotganini o‘zingiz tanlang.`
+                  : `«${selectedWarehouseItem.name}» katalog mahsulotiga bog‘lanmagan. Kirim qilinadigan mahsulotni o‘zingiz tanlang: kirim faqat tanlangan mahsulotga yoziladi.`}
               </span>
             </div>
           )}
@@ -595,9 +513,9 @@ export const WarehouseIntakeScreen: React.FC = () => {
                         onChange={(e) => handleSelectLineProduct(line.key, e.target.value)}
                         className="w-full h-11 px-3 rounded-xl border border-outline-variant/60 dark:border-slate-700 bg-surface-container-low/60 dark:bg-slate-800 text-xs sm:text-sm font-medium text-on-surface dark:text-white focus:outline-none focus:border-primary"
                       >
-                        {intakeProductOptions.length === 0 && (
-                          <option value="">Mahsulot mavjud emas</option>
-                        )}
+                        <option value="">
+                          {intakeProductOptions.length === 0 ? 'Mahsulot mavjud emas' : 'Mahsulotni tanlang'}
+                        </option>
                         {intakeProductOptions.map((item) => (
                           <option key={item.id} value={item.id}>
                             {item.name} ({item.quantity} {item.unit.toLowerCase()})

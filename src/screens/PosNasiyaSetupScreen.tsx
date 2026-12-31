@@ -1,14 +1,16 @@
 import { getTashkentTodayIso } from '../utils/expenseMeta';
 import React from 'react';
 import { AppShell } from '../components/AppShell';
+import { PosCardChannelPicker } from '../components/PosCardChannelPicker';
+import { PosDebtorProblem } from '../components/PosDebtorProblem';
 import { PosStepBar } from '../components/PosStepBar';
 import { useApp } from '../context/AppContext';
+import { useSelectedDebtor } from '../hooks/useSelectedDebtor';
 import { formatSum } from '../data/seedData';
+import { cartTotals } from '../utils/posCart';
 
 export const PosNasiyaSetupScreen: React.FC = () => {
   const {
-    selectedStoreId,
-    nasiyaRecords,
     posCart,
     posDiscount,
     posCurrentShift,
@@ -18,26 +20,17 @@ export const PosNasiyaSetupScreen: React.FC = () => {
     showToast,
   } = useApp();
 
-  const subtotal = posCart.reduce((acc, item) => acc + item.qty * item.unitPrice, 0);
-  const effectiveDiscount = Math.min(subtotal, Math.max(0, posDiscount));
-  const finalTotal = Math.max(0, subtotal - effectiveDiscount);
+  const { total: finalTotal } = cartTotals(posCart, posDiscount);
 
   const initialPaid = Math.min(finalTotal, Math.max(0, posCheckoutDraft.initialPaid));
   const remainingDebt = Math.max(0, finalTotal - initialPaid);
 
-  const storeDebtors = nasiyaRecords.filter((r) => r.storeId === selectedStoreId);
-  const selectedDebtor =
-    nasiyaRecords.find((r) => r.id === posCheckoutDraft.debtorId) ||
-    storeDebtors[0] ||
-    nasiyaRecords[0];
-
-  const previousDebt = selectedDebtor
-    ? Math.max(0, selectedDebtor.totalDebt - selectedDebtor.paidAmount)
-    : 0;
+  const { debtor: selectedDebtor, loading: debtorLoading, error: debtorError, reload } = useSelectedDebtor();
+  const previousDebt = Number(selectedDebtor?.total_debt ?? 0);
   const projectedTotalDebt = previousDebt + remainingDebt;
   const creditLimit = posCheckoutDraft.newDebtor
     ? posCheckoutDraft.newDebtor.creditLimit ?? null
-    : selectedDebtor?.creditLimit ?? null;
+    : selectedDebtor?.credit_limit ?? null;
   const exceedsLimit = Boolean(creditLimit && creditLimit > 0 && projectedTotalDebt > creditLimit);
 
   const duePresets = [
@@ -56,10 +49,11 @@ export const PosNasiyaSetupScreen: React.FC = () => {
       showToast('Iltimos, mijozni tanlang yoki yangi qarzdor qo‘shing', 'person_search');
       return;
     }
-    updatePosCheckoutDraft({
-      paymentChannel: 'nasiya',
-      debtorId: posCheckoutDraft.newDebtor ? null : selectedDebtor?.id ?? null,
-    });
+    if (exceedsLimit) {
+      showToast('Mijozning nasiya limiti yetmaydi', 'warning');
+      return;
+    }
+    updatePosCheckoutDraft({ paymentChannel: 'nasiya' });
     navigate('pos-nasiya-confirm');
   };
 
@@ -143,6 +137,8 @@ export const PosNasiyaSetupScreen: React.FC = () => {
             </div>
           </div>
 
+          {initialPaid > 0 && posCheckoutDraft.initialPayMethod === 'Karta' && <PosCardChannelPicker />}
+
           <div className="p-3 rounded-xl bg-amber-50 dark:bg-amber-950/40 border border-amber-200 dark:border-amber-800 flex items-center justify-between">
             <span className="text-xs font-bold text-amber-900 dark:text-amber-200">
               Nasiyaga yoziladigan qarz
@@ -189,13 +185,13 @@ export const PosNasiyaSetupScreen: React.FC = () => {
             <div className="p-3.5 rounded-xl bg-surface-container-low dark:bg-slate-800 flex items-center justify-between gap-3">
               <div className="min-w-0">
                 <div className="text-sm font-bold text-on-surface dark:text-white truncate">
-                  {selectedDebtor.customerName}
+                  {selectedDebtor.full_name}
                 </div>
-                <div className="text-xs text-outline">{selectedDebtor.customerPhone}</div>
+                <div className="text-xs text-outline">{selectedDebtor.phone || '—'}</div>
                 <div className="text-[11px] font-semibold text-amber-700 dark:text-amber-400 tabular-nums mt-0.5">
                   Avvalgi qarz: {formatSum(previousDebt)} so‘m
-                  {selectedDebtor.creditLimit
-                    ? ` · Limit: ${formatSum(selectedDebtor.creditLimit)} so‘m`
+                  {selectedDebtor.credit_limit
+                    ? ` · Limit: ${formatSum(selectedDebtor.credit_limit)} so‘m`
                     : ''}
                 </div>
               </div>
@@ -203,6 +199,8 @@ export const PosNasiyaSetupScreen: React.FC = () => {
                 Tanlangan
               </span>
             </div>
+          ) : debtorLoading || debtorError ? (
+            <PosDebtorProblem loading={debtorLoading} error={debtorError} reload={reload} />
           ) : (
             <div className="p-4 rounded-xl border border-dashed border-surface-container-highest text-xs text-outline text-center">
               Mijoz tanlanmagan
@@ -254,11 +252,13 @@ export const PosNasiyaSetupScreen: React.FC = () => {
           </div>
           <input
             type="date"
+            aria-label="Qaytarish sanasi"
+            min={getTashkentTodayIso()}
             value={posCheckoutDraft.dueIsoDate}
             onChange={(e) =>
               updatePosCheckoutDraft({
                 dueIsoDate: e.target.value,
-                dueDateLabel: e.target.value,
+                dueDateLabel: '',
               })
             }
             className="w-full h-10 px-3 rounded-xl bg-surface-container-low dark:bg-slate-800 text-xs font-semibold focus:outline-none focus:ring-2 focus:ring-primary"
@@ -279,7 +279,7 @@ export const PosNasiyaSetupScreen: React.FC = () => {
         <div className="max-w-2xl mx-auto">
           <button
             type="button"
-            disabled={posCart.length === 0}
+            disabled={posCart.length === 0 || debtorLoading || Boolean(debtorError)}
             onClick={handleNext}
             className="w-full h-12 rounded-xl bg-primary hover:bg-primary-container disabled:opacity-40 text-on-primary text-sm font-bold flex items-center justify-center gap-2 shadow-sm cursor-pointer"
           >

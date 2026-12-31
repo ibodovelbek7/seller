@@ -3,14 +3,13 @@ import { AppShell } from '../components/AppShell';
 import { PosStepBar } from '../components/PosStepBar';
 import { useApp } from '../context/AppContext';
 import { formatSum } from '../data/seedData';
+import { cartTotals } from '../utils/posCart';
 
 export const PosCashPaymentScreen: React.FC = () => {
   const { posCart, posDiscount, posCurrentShift, completePosCheckoutSale, navigate, showToast } =
     useApp();
 
-  const subtotal = posCart.reduce((acc, item) => acc + item.qty * item.unitPrice, 0);
-  const effectiveDiscount = Math.min(subtotal, Math.max(0, posDiscount));
-  const finalTotal = Math.max(0, subtotal - effectiveDiscount);
+  const { total: finalTotal } = cartTotals(posCart, posDiscount);
 
   const [receivedStr, setReceivedStr] = useState<string>(
     finalTotal > 0 ? String(finalTotal) : '0'

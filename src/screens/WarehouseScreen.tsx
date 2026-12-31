@@ -8,12 +8,15 @@ import { InvoiceDetailModal } from '../components/warehouse/InvoiceDetailModal';
 import { UnlinkedProductsPanel } from '../components/warehouse/UnlinkedProductsPanel';
 import { useApp } from '../context/AppContext';
 import { formatDateShort, formatSum } from '../data/seedData';
-import { getReadableErrorMessage } from '../services/apiClient';
-import { warehouseApi, WarehouseInvoiceDto, WarehouseOverviewDto } from '../services/warehouseApi';
+import { useDebouncedValue } from '../hooks/useDebouncedValue';
+import { useServerData } from '../hooks/useServerData';
+import { warehouseApi, WarehouseInvoiceDto } from '../services/warehouseApi';
 import { WarehouseIntake, WarehouseItem } from '../types';
 import { formatPaymentMethodLabel, getInvoiceStatusMeta } from '../utils/warehouseHelpers';
 
 type WarehouseTab = 'invoices' | 'all' | 'low' | 'no-product' | 'unlinked';
+const INVOICE_PAGE_SIZE = 20;
+
 type InvoiceStatusFilter = 'all' | 'paid' | 'partially_paid' | 'unpaid';
 
 function mapOverviewInvoiceToIntake(dto: WarehouseInvoiceDto, storeId: string): WarehouseIntake {
@@ -55,7 +58,6 @@ export const WarehouseScreen: React.FC = () => {
     selectStore,
     suppliers,
     warehouseItems,
-    warehouseIntakes,
     warehouseSummary,
     warehouseLoading,
     warehouseError,
@@ -72,11 +74,6 @@ export const WarehouseScreen: React.FC = () => {
   const [supplierFilter, setSupplierFilter] = useState<string>('all');
   const [fromDate, setFromDate] = useState('');
   const [toDate, setToDate] = useState('');
-  const [invoicePage, setInvoicePage] = useState(1);
-
-  const [filteredOverview, setFilteredOverview] = useState<WarehouseOverviewDto | null>(null);
-  const [invoicesLoading, setInvoicesLoading] = useState(false);
-  const [invoicesError, setInvoicesError] = useState<string | null>(null);
 
   const [selectedInvoiceId, setSelectedInvoiceId] = useState<number | null>(null);
   const [scannerOpen, setScannerOpen] = useState(false);
@@ -128,64 +125,46 @@ export const WarehouseScreen: React.FC = () => {
     [storeItems]
   );
 
-  const hasCustomInvoiceFilters =
-    activeTab === 'invoices' &&
-    (search.trim() !== '' ||
-      statusFilter !== 'all' ||
-      supplierFilter !== 'all' ||
-      fromDate !== '' ||
-      toDate !== '' ||
-      invoicePage > 1);
+  // Ro‘yxat, sahifa va jami son har doim serverdan olinadi. Filtr yoki do‘kon almashsa 1-sahifa ochiladi.
+  const showInvoices = activeTab === 'invoices';
+  const invoiceSearch = useDebouncedValue(search.trim(), 250);
+  const invoiceFilter = {
+    search: (showInvoices && invoiceSearch) || undefined,
+    supplier_id: supplierFilter === 'all' ? ('all' as const) : Number(supplierFilter),
+    payment_status: statusFilter,
+    from: fromDate || undefined,
+    to: toDate || undefined,
+  };
+  const hasInvoiceFilters =
+    showInvoices &&
+    Boolean(search.trim() || statusFilter !== 'all' || supplierFilter !== 'all' || fromDate || toDate);
+  const invoiceScope = `${currentStore?.id}|${JSON.stringify(invoiceFilter)}`;
+  const [invoicePageState, setInvoicePageState] = useState({ scope: invoiceScope, page: 1 });
+  const invoicePage = invoicePageState.scope === invoiceScope ? invoicePageState.page : 1;
+  const setInvoicePage = (page: number) => setInvoicePageState({ scope: invoiceScope, page });
+  const {
+    data: overview,
+    error: invoicesError,
+    isLoading: invoicesLoading,
+    reload: reloadInvoices,
+  } = useServerData(
+    currentStore ? `${invoiceScope}|${invoicePage}` : null,
+    (signal) =>
+      warehouseApi.getOverview(
+        currentStore!.id,
+        { ...invoiceFilter, page: invoicePage, limit: INVOICE_PAGE_SIZE },
+        signal
+      ),
+    { errorText: 'Nakladnoylar ro‘yxatini yuklab bo‘lmadi', scope: invoiceScope }
+  );
 
-  const invoiceRequests = useLatestRequest();
-  const loadFilteredInvoices = useCallback(async () => {
-    if (!currentStore || !hasCustomInvoiceFilters) {
-      setFilteredOverview(null);
-      setInvoicesError(null);
-      invoiceRequests.cancel();
-      return;
-    }
-    const { isLatest } = invoiceRequests.start();
-    setInvoicesLoading(true);
-    setInvoicesError(null);
-    try {
-      const res = await warehouseApi.getOverview(currentStore.id, {
-        search: search.trim() || undefined,
-        supplier_id: supplierFilter === 'all' ? 'all' : Number(supplierFilter),
-        payment_status: statusFilter,
-        from: fromDate || undefined,
-        to: toDate || undefined,
-        page: invoicePage,
-        limit: 20,
-      });
-      if (!isLatest()) return;
-      setFilteredOverview(res);
-    } catch (err) {
-      if (!isLatest()) return;
-      setInvoicesError(getReadableErrorMessage(err, 'Nakladnoylar ro‘yxatini yuklab bo‘lmadi'));
-    } finally {
-      if (isLatest()) setInvoicesLoading(false);
-    }
-  }, [currentStore, hasCustomInvoiceFilters, search, supplierFilter, statusFilter, fromDate, toDate, invoicePage]);
-
-  useEffect(() => {
-    const timer = window.setTimeout(() => {
-      void loadFilteredInvoices();
-    }, search ? 250 : 0);
-    return () => window.clearTimeout(timer);
-  }, [loadFilteredInvoices, search]);
-
-  const storeIntakes = useMemo(() => {
-    if (!currentStore) return [];
-    if (hasCustomInvoiceFilters && filteredOverview) {
-      return (filteredOverview.invoices || []).map((inv) =>
-        mapOverviewInvoiceToIntake(inv, currentStore.id)
-      );
-    }
-    return warehouseIntakes
-      .filter((int) => int.storeId === currentStore.id)
-      .sort((a, b) => b.createdAt - a.createdAt);
-  }, [currentStore, hasCustomInvoiceFilters, filteredOverview, warehouseIntakes]);
+  const storeIntakes = useMemo(
+    () =>
+      currentStore
+        ? (overview?.invoices ?? []).map((inv) => mapOverviewInvoiceToIntake(inv, currentStore.id))
+        : [],
+    [currentStore, overview]
+  );
 
   const filteredItems = useMemo(() => {
     const q = search.trim().toLowerCase();
@@ -223,19 +202,21 @@ export const WarehouseScreen: React.FC = () => {
     );
   }
 
-  const activeSummary = hasCustomInvoiceFilters && filteredOverview?.summary
+  const activeSummary = overview?.summary
     ? {
-        totalStockValue: Number(filteredOverview.summary.total_stock_value ?? 0),
-        totalInvoicesAmount: Number(filteredOverview.summary.total_invoices_amount ?? 0),
-        totalPaidToSuppliers: filteredOverview.summary.total_paid_to_suppliers ?? null,
-        totalSupplierDebt: Number(filteredOverview.summary.total_supplier_debt ?? 0),
-        lowStockItemsCount: Number(filteredOverview.summary.low_stock_items_count ?? 0),
-        reconciliationRequired: Boolean(filteredOverview.summary.reconciliation_required),
-        currency: filteredOverview.summary.currency || 'UZS',
+        totalStockValue: Number(overview.summary.total_stock_value ?? 0),
+        totalInvoicesAmount: Number(overview.summary.total_invoices_amount ?? 0),
+        totalPaidToSuppliers: overview.summary.total_paid_to_suppliers ?? null,
+        totalSupplierDebt: Number(overview.summary.total_supplier_debt ?? 0),
+        lowStockItemsCount: Number(overview.summary.low_stock_items_count ?? 0),
+        reconciliationRequired: Boolean(overview.summary.reconciliation_required),
+        currency: overview.summary.currency || 'UZS',
       }
+    : hasInvoiceFilters
+    ? null
     : warehouseSummary;
 
-  const pagination = filteredOverview?.pagination;
+  const pagination = overview?.pagination;
 
   return (
     <AppShell
@@ -264,7 +245,6 @@ export const WarehouseScreen: React.FC = () => {
               aria-label="Filialni tanlang"
               value={currentStore.id}
               onChange={(e) => {
-                setInvoicePage(1);
                 selectStore(e.target.value);
               }}
               className="bg-transparent text-sm font-bold text-on-surface dark:text-white focus:outline-none cursor-pointer truncate pr-2"
@@ -306,7 +286,7 @@ export const WarehouseScreen: React.FC = () => {
             message={invoicesError || warehouseError || 'Xatolik yuz berdi'}
             onRetry={() => {
               void refreshWarehouse(currentStore.id);
-              if (hasCustomInvoiceFilters) void loadFilteredInvoices();
+              reloadInvoices();
             }}
           />
         )}
@@ -324,7 +304,7 @@ export const WarehouseScreen: React.FC = () => {
         )}
 
         {/* 4-Card KPI Summary Strip */}
-        {warehouseLoading && !activeSummary ? (
+        {(warehouseLoading || invoicesLoading) && !activeSummary ? (
           <KpiRowSkeleton count={4} />
         ) : (
           <section className="grid grid-cols-2 lg:grid-cols-4 gap-3">
@@ -350,12 +330,9 @@ export const WarehouseScreen: React.FC = () => {
               </div>
               <div className="mt-1 text-xs text-emerald-700 dark:text-emerald-400 tabular-nums">
                 To‘langan:{' '}
-                {activeSummary?.totalPaidToSuppliers !== null &&
-                activeSummary?.totalPaidToSuppliers !== undefined
+                {activeSummary?.totalPaidToSuppliers != null
                   ? formatSum(activeSummary.totalPaidToSuppliers)
-                  : formatSum(
-                      storeIntakes.reduce((sum, i) => sum + i.paidAmount, 0)
-                    )}
+                  : 'hisoblanmagan'}
               </div>
             </div>
 
@@ -363,8 +340,11 @@ export const WarehouseScreen: React.FC = () => {
               type="button"
               onClick={() => {
                 setActiveTab('invoices');
+                setSearch('');
+                setSupplierFilter('all');
+                setFromDate('');
+                setToDate('');
                 setStatusFilter('unpaid');
-                setInvoicePage(1);
               }}
               className="text-left bg-surface-container-lowest dark:bg-slate-900 rounded-xl p-4 border border-outline-variant/40 dark:border-slate-800 hover:border-error/40 transition-colors cursor-pointer"
             >
@@ -474,7 +454,6 @@ export const WarehouseScreen: React.FC = () => {
               value={search}
               onChange={(e) => {
                 setSearch(e.target.value);
-                setInvoicePage(1);
               }}
               placeholder={
                 activeTab === 'invoices'
@@ -509,7 +488,6 @@ export const WarehouseScreen: React.FC = () => {
                 value={statusFilter}
                 onChange={(e) => {
                   setStatusFilter(e.target.value as InvoiceStatusFilter);
-                  setInvoicePage(1);
                 }}
                 className="w-full h-10 px-3 rounded-lg bg-surface-container-low dark:bg-slate-800 text-xs font-semibold text-on-surface dark:text-white border border-outline-variant/40 dark:border-slate-700 focus:outline-none focus:border-primary"
               >
@@ -528,7 +506,6 @@ export const WarehouseScreen: React.FC = () => {
                 value={supplierFilter}
                 onChange={(e) => {
                   setSupplierFilter(e.target.value);
-                  setInvoicePage(1);
                 }}
                 className="w-full h-10 px-3 rounded-lg bg-surface-container-low dark:bg-slate-800 text-xs font-semibold text-on-surface dark:text-white border border-outline-variant/40 dark:border-slate-700 focus:outline-none focus:border-primary"
               >
@@ -550,7 +527,6 @@ export const WarehouseScreen: React.FC = () => {
                 value={fromDate}
                 onChange={(e) => {
                   setFromDate(e.target.value);
-                  setInvoicePage(1);
                 }}
                 className="w-full h-10 px-3 rounded-lg bg-surface-container-low dark:bg-slate-800 text-xs font-semibold text-on-surface dark:text-white border border-outline-variant/40 dark:border-slate-700 focus:outline-none focus:border-primary"
               />
@@ -566,11 +542,10 @@ export const WarehouseScreen: React.FC = () => {
                   value={toDate}
                   onChange={(e) => {
                     setToDate(e.target.value);
-                    setInvoicePage(1);
                   }}
                   className="flex-1 h-10 px-3 rounded-lg bg-surface-container-low dark:bg-slate-800 text-xs font-semibold text-on-surface dark:text-white border border-outline-variant/40 dark:border-slate-700 focus:outline-none focus:border-primary"
                 />
-                {hasCustomInvoiceFilters && (
+                {hasInvoiceFilters && (
                   <button
                     type="button"
                     title="Filtrlarni tozalash"
@@ -580,7 +555,6 @@ export const WarehouseScreen: React.FC = () => {
                       setSupplierFilter('all');
                       setFromDate('');
                       setToDate('');
-                      setInvoicePage(1);
                     }}
                     className="h-10 px-2.5 rounded-lg bg-surface-container dark:bg-slate-800 text-xs font-semibold text-on-surface-variant hover:text-on-surface cursor-pointer shrink-0"
                   >
@@ -595,13 +569,17 @@ export const WarehouseScreen: React.FC = () => {
         {/* Content List */}
         {activeTab === 'invoices' ? (
           <section className="space-y-3">
-            {(warehouseLoading || invoicesLoading) && storeIntakes.length === 0 ? (
+            {invoicesLoading && storeIntakes.length === 0 ? (
               <ListRowSkeleton rows={4} />
-            ) : storeIntakes.length === 0 ? (
+            ) : invoicesError && storeIntakes.length === 0 ? null : storeIntakes.length === 0 ? (
               <EmptyStateCard
                 icon="receipt_long"
                 title="Nakladnoylar topilmadi"
-                description="Omborga mahsulot qabul qilish uchun birinchi nakladnoyni yarating."
+                description={
+                  hasInvoiceFilters
+                    ? 'Tanlangan filtr bo‘yicha nakladnoy yo‘q. Filtrlarni o‘zgartiring.'
+                    : 'Omborga mahsulot qabul qilish uchun birinchi nakladnoyni yarating.'
+                }
                 actionLabel="Yangi nakladnoy yaratish"
                 onAction={() =>
                   navigate('warehouse-intake', { storeId: currentStore.id, warehouseItemId: null })
@@ -727,7 +705,7 @@ export const WarehouseScreen: React.FC = () => {
                   })}
                 </div>
 
-                {pagination && pagination.total_pages > 1 && (
+                {pagination && (pagination.total_pages > 1 || pagination.current_page > 1) && (
                   <div className="flex items-center justify-between gap-2 pt-1 text-xs">
                     <span className="text-on-surface-variant dark:text-slate-400 tabular-nums">
                       Sahifa {pagination.current_page} / {pagination.total_pages} (Jami:{' '}
@@ -737,7 +715,7 @@ export const WarehouseScreen: React.FC = () => {
                       <button
                         type="button"
                         disabled={pagination.current_page <= 1}
-                        onClick={() => setInvoicePage((p) => Math.max(1, p - 1))}
+                        onClick={() => setInvoicePage(pagination.current_page - 1)}
                         className="h-9 px-3 rounded-lg border border-outline-variant/60 dark:border-slate-700 font-semibold disabled:opacity-40 cursor-pointer"
                       >
                         Oldingi
@@ -745,7 +723,7 @@ export const WarehouseScreen: React.FC = () => {
                       <button
                         type="button"
                         disabled={!pagination.has_next}
-                        onClick={() => setInvoicePage((p) => p + 1)}
+                        onClick={() => setInvoicePage(pagination.current_page + 1)}
                         className="h-9 px-3 rounded-lg border border-outline-variant/60 dark:border-slate-700 font-semibold disabled:opacity-40 cursor-pointer"
                       >
                         Keyingi
@@ -908,7 +886,7 @@ export const WarehouseScreen: React.FC = () => {
         onClose={() => setSelectedInvoiceId(null)}
         onPaymentSuccess={() => {
           void refreshWarehouse(currentStore.id);
-          if (hasCustomInvoiceFilters) void loadFilteredInvoices();
+          reloadInvoices();
         }}
       />
 

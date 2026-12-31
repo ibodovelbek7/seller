@@ -219,68 +219,45 @@ export function mapLegacyWarehouseItemDto(
   };
 }
 
-export function resolveWarehouseLinkedProductId(
-  warehouseItem: Pick<
-    WarehouseItem,
-    'id' | 'warehouseItemId' | 'linkedProductId' | 'linkedProductIds' | 'barcode' | 'name'
-  >,
-  catalogProducts: ReadonlyArray<Pick<Product, 'id' | 'barcode' | 'name' | 'ingredientWarehouseItemIds'>>,
-  options?: { allowHeuristicFallback?: boolean; requireSingleDirectLink?: boolean }
-): number | null {
-  if (
-    warehouseItem.linkedProductId &&
-    Number.isFinite(warehouseItem.linkedProductId) &&
-    warehouseItem.linkedProductId > 0
-  ) {
-    return warehouseItem.linkedProductId;
+type LinkedItem = Pick<
+  WarehouseItem,
+  'id' | 'warehouseItemId' | 'linkedProductId' | 'linkedProductIds'
+>;
+
+/** Faqat yozilgan bog‘lanishlar. Nomi yoki shtrix-kodi o‘xshagani bog‘lanish hisoblanmaydi. */
+export function linkedCatalogProductIds(
+  item: LinkedItem,
+  catalogProducts: ReadonlyArray<Pick<Product, 'id' | 'ingredientWarehouseItemIds'>>
+): number[] {
+  const ids = new Set<number>(item.linkedProductIds ?? []);
+  if (item.linkedProductId) ids.add(item.linkedProductId);
+  if (ids.size === 0) {
+    const itemId = Number(item.warehouseItemId ?? item.id);
+    catalogProducts.forEach((p) => {
+      if (p.ingredientWarehouseItemIds?.includes(itemId)) ids.add(Number(p.id));
+    });
   }
-
-  if (warehouseItem.linkedProductIds && warehouseItem.linkedProductIds.length > 0) {
-    if (!options?.requireSingleDirectLink || warehouseItem.linkedProductIds.length === 1) {
-      return warehouseItem.linkedProductIds[0];
-    }
-    return null;
-  }
-
-  const whIdNum = Number(warehouseItem.warehouseItemId ?? warehouseItem.id);
-  if (Number.isFinite(whIdNum) && whIdNum > 0) {
-    const linkedByIngredient = catalogProducts.filter((p) =>
-      p.ingredientWarehouseItemIds?.includes(whIdNum)
-    );
-    if (linkedByIngredient.length > 0) {
-      if (!options?.requireSingleDirectLink || linkedByIngredient.length === 1) {
-        const pid = Number(linkedByIngredient[0].id);
-        return Number.isFinite(pid) && pid > 0 ? pid : null;
-      }
-      return null;
-    }
-  }
-
-  if (options?.allowHeuristicFallback) {
-    const normBarcode = (warehouseItem.barcode || '').trim();
-    if (normBarcode) {
-      const byBarcode = catalogProducts.find((p) => (p.barcode || '').trim() === normBarcode);
-      if (byBarcode) {
-        const pid = Number(byBarcode.id);
-        if (Number.isFinite(pid) && pid > 0) return pid;
-      }
-    }
-
-    const normName = warehouseItem.name.trim().toLowerCase();
-    if (normName) {
-      const byName = catalogProducts.find(
-        (p) =>
-          (p.name.uz || '').trim().toLowerCase() === normName ||
-          (p.name.ru || '').trim().toLowerCase() === normName ||
-          (p.name.en || '').trim().toLowerCase() === normName
-      );
-      if (byName) {
-        const pid = Number(byName.id);
-        if (Number.isFinite(pid) && pid > 0) return pid;
-      }
-    }
-  }
-
-  return null;
+  return [...ids].filter((id) => Number.isFinite(id) && id > 0);
 }
 
+/** Yagona bog‘langan mahsulot; bog‘lanish yo‘q yoki bir nechta bo‘lsa null, foydalanuvchi tanlaydi. */
+export function singleLinkedProductId(
+  item: LinkedItem,
+  catalogProducts: ReadonlyArray<Pick<Product, 'id' | 'ingredientWarehouseItemIds'>>
+): number | null {
+  const ids = linkedCatalogProductIds(item, catalogProducts);
+  return ids.length === 1 ? ids[0] : null;
+}
+
+/** Mahsulot almashsa eski mahsulotning tannarxi va sotuv narxi qatorda qolmaydi. */
+export function withLineProduct(
+  line: IntakeLineDraft,
+  product: { id: string; costPrice?: number; sellingPrice?: number } | undefined
+): IntakeLineDraft {
+  return {
+    ...line,
+    productId: product?.id ?? '',
+    costPrice: product?.costPrice ?? 0,
+    sellingPrice: product?.sellingPrice ? String(product.sellingPrice) : '',
+  };
+}

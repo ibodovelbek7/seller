@@ -4,7 +4,7 @@ import { AppShell } from '../components/AppShell';
 import { ReceiptActions } from '../components/ReceiptActions';
 import { ListRowSkeleton } from '../components/Skeleton';
 import { useApp } from '../context/AppContext';
-import { formatDateTime, formatSum } from '../data/seedData';
+import { formatDateShort, formatDateTime, formatSum } from '../data/seedData';
 import {
   posApi,
   PosRefundResponseDto,
@@ -12,8 +12,10 @@ import {
 } from '../services/posApi';
 import {
   buildRefundPayload,
+  mapPosCardChannelLabelUz,
   mapPosPaymentMethodLabelUz,
 } from '../utils/posDebtsHelpers';
+import { roundQty } from '../utils/posCart';
 import { buildSaleReceipt } from '../utils/receiptDocument';
 
 const REFUND_REASONS = [
@@ -95,7 +97,7 @@ export const PosTransactionDetailScreen: React.FC = () => {
   const receiptNumber = detail?.receipt_number || fallbackTx?.receiptNumber || '#POS';
   const status = detail?.status || (fallbackTx?.status === 'partial_refund' ? 'partially_refunded' : fallbackTx?.status) || 'completed';
   const paymentLabel = detail
-    ? mapPosPaymentMethodLabelUz(detail.payment_method)
+    ? mapPosPaymentMethodLabelUz(detail.payment_method, detail.card_channel)
     : fallbackTx?.paymentMethod || 'Naqd';
   const soldAtLabel = detail
     ? formatDateTime(detail.sold_at || detail.created_at)
@@ -115,7 +117,7 @@ export const PosTransactionDetailScreen: React.FC = () => {
 
   const refundableLines = items.map((it) => {
     const key = it.sale_item_id || it.id;
-    const maxRefundableQty = Math.max(0, Number(it.quantity) - Number(it.refunded_qty || 0));
+    const maxRefundableQty = Math.max(0, roundQty(Number(it.quantity) - Number(it.refunded_qty || 0)));
     const requestedQty = Math.min(maxRefundableQty, Math.max(0, refundQuantities[key] || 0));
     const unitEffective =
       it.quantity > 0 ? Number(it.final_price ?? it.total_price ?? it.unit_price * it.quantity) / it.quantity : Number(it.unit_price);
@@ -137,7 +139,7 @@ export const PosTransactionDetailScreen: React.FC = () => {
     reasonPreset === 'Boshqa sabab' ? customReason.trim() : reasonPreset;
 
   const setItemRefundQty = (key: number, qty: number, maxQty: number) => {
-    const clamped = Math.max(0, Math.min(maxQty, qty));
+    const clamped = Math.max(0, Math.min(maxQty, roundQty(qty || 0)));
     setRefundQuantities((prev) => ({ ...prev, [key]: clamped }));
   };
 
@@ -287,7 +289,9 @@ export const PosTransactionDetailScreen: React.FC = () => {
                   <strong className="tabular-nums">{formatSum(cashAmount)} so‘m</strong>
                 </div>
                 <div>
-                  <span className="text-emerald-200 block">Karta</span>
+                  <span className="text-emerald-200 block">
+                    {detail?.card_channel ? mapPosCardChannelLabelUz(detail.card_channel) : 'Karta'}
+                  </span>
                   <strong className="tabular-nums">{formatSum(cardAmount)} so‘m</strong>
                 </div>
                 <div>
@@ -338,6 +342,22 @@ export const PosTransactionDetailScreen: React.FC = () => {
                     `Subtotal: ${formatSum(subtotalAmount)} · Chegirma: ${formatSum(discountAmount)}`}
                 </span>
               </div>
+              {debtAmount > 0 && (
+                <div className="col-span-2 px-3.5 py-2.5 rounded-xl bg-amber-50 dark:bg-amber-950/30 text-xs text-amber-900 dark:text-amber-200 space-y-1">
+                  <div className="flex items-center justify-between gap-2">
+                    <span>Nasiya to‘lov muddati</span>
+                    <strong className="tabular-nums">
+                      {detail?.debt_due_date ? formatDateShort(detail.debt_due_date) : 'Belgilanmagan'}
+                    </strong>
+                  </div>
+                  {detail?.debt_note && <div>Izoh: {detail.debt_note}</div>}
+                </div>
+              )}
+              {detail?.card_amount && detail.card_confirmation === 'manual' ? (
+                <div className="col-span-2 px-3.5 py-2 rounded-xl bg-surface-container-low dark:bg-slate-800 text-[11px] text-outline">
+                  Karta yoki QR to‘lovini kassir qo‘lda tasdiqlagan, terminal bilan aloqa yo‘q.
+                </div>
+              ) : null}
               {detail?.offline_id && (
                 <div className="col-span-2 px-3.5 py-2 rounded-xl bg-surface-container-low dark:bg-slate-800 text-[11px] text-outline flex items-center justify-between">
                   <span>Offline ID</span>
@@ -423,9 +443,17 @@ export const PosTransactionDetailScreen: React.FC = () => {
                             >
                               -
                             </button>
-                            <span className="w-7 text-center text-xs font-extrabold tabular-nums">
-                              {requestedQty}
-                            </span>
+                            <input
+                              type="number"
+                              min={0}
+                              max={maxRefundableQty}
+                              step="any"
+                              aria-label={`${item.name}: qaytariladigan miqdor`}
+                              value={requestedQty}
+                              onFocus={(e) => e.target.select()}
+                              onChange={(e) => setItemRefundQty(key, Number(e.target.value), maxRefundableQty)}
+                              className="w-12 text-center text-xs font-extrabold tabular-nums bg-transparent focus:outline-none"
+                            />
                             <button
                               type="button"
                               onClick={() => setItemRefundQty(key, requestedQty + 1, maxRefundableQty)}

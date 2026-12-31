@@ -10,7 +10,7 @@ interface Props {
 }
 
 export const PosPaymentQrPanel: React.FC<Props> = ({ onReadyChange }) => {
-  const { selectedStoreId, navigate } = useApp();
+  const { selectedStoreId, navigate, posCheckoutDraft, updatePosCheckoutDraft } = useApp();
   const [data, setData] = useState<PaymentQrListDto | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [picked, setPicked] = useState<PaymentQrProvider | null>(null);
@@ -33,6 +33,12 @@ export const PosPaymentQrPanel: React.FC<Props> = ({ onReadyChange }) => {
   const active = activePaymentQr(data?.items ?? [], picked);
   const url = active ? resolveMediaUrl(active.image_url) : null;
   const ready = Boolean(url && shownUrl === url && !error);
+
+  const provider = active?.provider;
+  useEffect(() => {
+    // The sale is reported under the app whose QR the customer has scanned.
+    if (provider && posCheckoutDraft.cardChannel !== provider) updatePosCheckoutDraft({ cardChannel: provider });
+  }, [provider, posCheckoutDraft.cardChannel]);
 
   useEffect(() => {
     onReadyChange(ready);

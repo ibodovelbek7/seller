@@ -1,10 +1,12 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { AppShell } from '../components/AppShell';
+import { PosQtyControl } from '../components/PosQtyControl';
 import { PosStepBar } from '../components/PosStepBar';
 import { SafeImage } from '../components/SafeImage';
 import { CardGridSkeleton } from '../components/Skeleton';
 import { useApp } from '../context/AppContext';
-import { formatSum } from '../data/seedData';
+import { formatDateTime, formatSum } from '../data/seedData';
+import { cartTotals, lineAmount, sellableFromDto, unitLabel } from '../utils/posCart';
 import { roundQuantity } from '../utils/orderItems';
 import { ApiClientError, getReadableErrorMessage, resolveMediaUrl } from '../services/apiClient';
 import { posApi, PosSyncProductDto } from '../services/posApi';
@@ -15,6 +17,8 @@ interface DisplayPosItem {
   price: number;
   stockQty: number | null;
   inStock: boolean;
+  step?: number;
+  min?: number;
   unit: string;
   sku: string;
   barcode: string;
@@ -43,8 +47,8 @@ export const PosScreen: React.FC = () => {
     closePosShiftWithZReport,
     syncPosCatalog,
     flushPosOutbox,
+    discardPosOutboxEntry,
     addPosCartItem,
-    updatePosCartQty,
     clearPosCart,
     navigate,
     showToast,
@@ -73,6 +77,8 @@ export const PosScreen: React.FC = () => {
             price: Number(c.price),
             stockQty: c.stock_qty,
             inStock: c.in_stock,
+            step: c.quantity_step,
+            min: c.min_quantity,
             unit: c.unit || matched?.unit || 'dona',
             sku: c.sku || matched?.sku || `#${c.id}`,
             barcode: c.barcode || matched?.barcode || '',
@@ -181,6 +187,8 @@ export const PosScreen: React.FC = () => {
             price: Number(c.price),
             stockQty: c.stock_qty,
             inStock: c.in_stock,
+            step: c.quantity_step,
+            min: c.min_quantity,
             unit: c.unit || matched?.unit || 'dona',
             sku: c.sku || matched?.sku || `#${c.id}`,
             barcode: c.barcode || matched?.barcode || '',
@@ -219,8 +227,7 @@ export const PosScreen: React.FC = () => {
     : posSalesSummary?.total_sales_count ?? storeReceipts.length;
 
   const cartItemCount = roundQuantity(posCart.reduce((acc, item) => acc + item.qty, 0));
-  const cartSubtotal = posCart.reduce((acc, item) => acc + item.qty * item.unitPrice, 0);
-  const cartTotal = Math.max(0, cartSubtotal - Math.min(cartSubtotal, posDiscount));
+  const { total: cartTotal } = cartTotals(posCart, posDiscount);
 
   const handleAdd = (item: DisplayPosItem) => {
     if (!isShiftOpen) {
@@ -228,11 +235,15 @@ export const PosScreen: React.FC = () => {
       setOpenShiftModal(true);
       return;
     }
-    const ok = addPosCartItem(item.id, 1, {
+    const ok = addPosCartItem(item.id, {
       name: item.name,
       price: item.price,
       sku: item.sku,
-      stock: item.stockQty ?? undefined,
+      unit: item.unit,
+      step: item.step,
+      min: item.min,
+      stock: item.stockQty,
+      inStock: item.inStock,
     });
     if (ok) {
       showToast(`${item.name} savatchaga qo‘shildi`, 'add_shopping_cart');
@@ -252,12 +263,7 @@ export const PosScreen: React.FC = () => {
     try {
       const res = await posApi.lookupBarcode(store.id, code);
       const prod = res.item;
-      const ok = addPosCartItem(String(prod.id), 1, {
-        name: prod.name,
-        price: Number(prod.price),
-        sku: prod.sku || undefined,
-        stock: prod.stock_qty ?? undefined,
-      });
+      const ok = addPosCartItem(String(prod.id), sellableFromDto(prod));
       if (ok) {
         showToast(`${prod.name} shtrix-kod bo‘yicha qo‘shildi`, 'barcode_scanner');
         setInlineQuery('');
@@ -444,6 +450,37 @@ export const PosScreen: React.FC = () => {
                   {formatSum(posCurrentShift.expected_cash)} so‘m
                 </strong>
               </div>
+            </div>
+          )}
+
+          {posOutbox.some((entry) => entry.last_error) && (
+            <div role="alert" className="p-3 rounded-xl bg-error-container/50 space-y-2 text-xs">
+              <div className="font-bold text-error">Server qabul qilmagan cheklar</div>
+              {posOutbox
+                .filter((entry) => entry.last_error)
+                .map((entry) => (
+                  <div key={entry.offline_id} className="flex items-center justify-between gap-2">
+                    <span className="min-w-0">
+                      <b className="tabular-nums">{formatSum(entry.payload.total_amount)} so‘m</b> ·{' '}
+                      {formatDateTime(entry.created_at)} · {entry.last_error}
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        if (
+                          window.confirm(
+                            'Bu savdo hisobga olinmagan. Navbatdan olib tashlansa, uni qo‘lda qayta kiritish kerak bo‘ladi. Olib tashlansinmi?'
+                          )
+                        ) {
+                          discardPosOutboxEntry(entry.offline_id);
+                        }
+                      }}
+                      className="h-8 px-2.5 rounded-lg bg-surface-container-lowest dark:bg-slate-900 text-error font-bold shrink-0 cursor-pointer"
+                    >
+                      Olib tashlash
+                    </button>
+                  </div>
+                ))}
             </div>
           )}
 
@@ -667,7 +704,7 @@ export const PosScreen: React.FC = () => {
                             {isOut
                               ? 'Tugagan'
                               : prod.stockQty !== null
-                              ? `${prod.stockQty} ${prod.unit}`
+                              ? `${prod.stockQty} ${unitLabel(prod.unit)}`
                               : 'Mavjud'}
                           </span>
                         </div>
@@ -682,24 +719,7 @@ export const PosScreen: React.FC = () => {
                           {formatSum(prod.price)} so‘m
                         </span>
                         {inCart ? (
-                          <div className="flex items-center gap-1">
-                            <button
-                              type="button"
-                              aria-label="Kamaytirish"
-                              onClick={() => updatePosCartQty(prod.id, -1)}
-                              className="w-6 h-6 rounded-lg bg-surface-container dark:bg-slate-800 text-xs font-bold flex items-center justify-center cursor-pointer"
-                            >
-                              -
-                            </button>
-                            <button
-                              type="button"
-                              aria-label="Ko‘paytirish"
-                              onClick={() => handleAdd(prod)}
-                              className="w-6 h-6 rounded-lg bg-primary text-on-primary text-xs font-bold flex items-center justify-center cursor-pointer"
-                            >
-                              +
-                            </button>
-                          </div>
+                          <PosQtyControl productId={prod.id} name={prod.name} compact />
                         ) : (
                           <button
                             type="button"
@@ -759,29 +779,11 @@ export const PosScreen: React.FC = () => {
                       <div className="text-[11px] text-outline tabular-nums">
                         {formatSum(item.unitPrice)} × {item.qty} ={' '}
                         <span className="font-semibold text-on-surface dark:text-slate-200">
-                          {formatSum(item.qty * item.unitPrice)} so‘m
+                          {formatSum(lineAmount(item.unitPrice, item.qty))} so‘m
                         </span>
                       </div>
                     </div>
-                    <div className="flex items-center gap-1 shrink-0">
-                      <button
-                        type="button"
-                        onClick={() => updatePosCartQty(item.productId, -1)}
-                        className="w-7 h-7 rounded-lg bg-surface-container dark:bg-slate-800 flex items-center justify-center font-bold text-xs cursor-pointer"
-                      >
-                        -
-                      </button>
-                      <span className="w-6 text-center text-xs font-bold tabular-nums">
-                        {item.qty}
-                      </span>
-                      <button
-                        type="button"
-                        onClick={() => updatePosCartQty(item.productId, 1)}
-                        className="w-7 h-7 rounded-lg bg-surface-container dark:bg-slate-800 flex items-center justify-center font-bold text-xs cursor-pointer"
-                      >
-                        +
-                      </button>
-                    </div>
+                    <PosQtyControl productId={item.productId} name={item.name} compact />
                   </div>
                 ))}
               </div>

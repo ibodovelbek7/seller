@@ -16,9 +16,9 @@ type AnalyticsPeriod = 'today' | 'week' | 'month' | 'year';
 
 const PERIOD_OPTIONS: Array<{ id: AnalyticsPeriod; label: string }> = [
   { id: 'today', label: 'Bugun' },
-  { id: 'week', label: 'Hafta' },
-  { id: 'month', label: 'Oy' },
-  { id: 'year', label: 'Yil' },
+  { id: 'week', label: 'Shu hafta' },
+  { id: 'month', label: 'Shu oy' },
+  { id: 'year', label: 'Shu yil' },
 ];
 
 export const StoreAnalyticsScreen: React.FC = () => {

@@ -9,6 +9,8 @@ import {
   buildRefundPayload,
   buildUpdateDebtorPayload,
   buildUpdateDebtPayload,
+  confirmedDebtor,
+  debtorBalance,
   mapDebtPaymentMethodLabelUz,
   mapPosPaymentMethodLabelUz,
 } from './posDebtsHelpers';
@@ -216,4 +218,54 @@ test('buildCloseShiftPayload uses actual_cash (never counted_cash) and maps labe
   });
   assert.equal(mapPosPaymentMethodLabelUz('mix'), 'Aralash');
   assert.equal(mapDebtPaymentMethodLabelUz('bank_transfer'), 'Bank o‘tkazma');
+});
+
+const nasiya = {
+  offlineId: 'off-nasiya',
+  shiftId: 1,
+  items: [{ productId: 10, quantity: 1, unitPrice: 50000 }],
+  mode: 'debt' as const,
+  debtorId: 101,
+  dueDate: '2027-01-15',
+  debtNote: ' oyligidan ',
+  sendSms: false,
+};
+
+test('a nasiya sale names the chosen customer and carries due date, note and SMS choice', () => {
+  const payload = buildPosCheckoutPayload(nasiya);
+  assert.equal(payload.debtor_id, 101);
+  assert.equal(payload.debt_due_date, '2027-01-15');
+  assert.equal(payload.debt_note, 'oyligidan');
+  assert.equal(payload.send_sms, false);
+});
+
+test('a cash sale carries no leftovers of an earlier nasiya or card choice', () => {
+  const payload = buildPosCheckoutPayload({
+    ...nasiya,
+    mode: 'cash',
+    debtorId: null,
+    cashReceived: 50000,
+    cardChannel: 'click',
+  });
+  for (const key of ['debt_due_date', 'debt_note', 'send_sms', 'card_channel']) assert.ok(!(key in payload), key);
+});
+
+test('a card sale says through which channel the money came', () => {
+  const payload = buildPosCheckoutPayload({ ...nasiya, mode: 'card', debtorId: null, cardChannel: 'payme' });
+  assert.equal(payload.card_channel, 'payme');
+  assert.equal(mapPosPaymentMethodLabelUz('card', 'payme'), 'Payme QR');
+  assert.equal(mapPosPaymentMethodLabelUz('card', 'terminal'), 'Karta (terminal)');
+});
+
+test('another customer is never taken instead of the chosen one', () => {
+  assert.deepEqual(confirmedDebtor('101', { id: 101 }), { id: 101 });
+  assert.equal(confirmedDebtor('101', { id: 1 }), null);
+  assert.equal(confirmedDebtor('101', null), null);
+});
+
+test('debt 100 000 with 30 000 paid is 70 000 and is not reduced twice', () => {
+  const dto = { total_debt: 70000, total_paid: 30000, overdue_amount: 0, status: 'active' };
+  assert.deepEqual(debtorBalance(dto), { remaining: 70000, status: 'active' });
+  assert.equal(debtorBalance({ total_debt: 70000, overdue_amount: 5 }).status, 'overdue');
+  assert.equal(debtorBalance({ total_debt: 0 }).status, 'closed');
 });

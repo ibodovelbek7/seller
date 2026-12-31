@@ -97,9 +97,9 @@ export const PosAnalyticsScreen: React.FC = () => {
           {(
             [
               { id: 'today', label: 'Bugun' },
-              { id: 'week', label: 'Hafta' },
-              { id: 'month', label: 'Oy' },
-              { id: 'year', label: 'Yil' },
+              { id: 'week', label: 'Shu hafta' },
+              { id: 'month', label: 'Shu oy' },
+              { id: 'year', label: 'Shu yil' },
             ] as { id: AnalyticsPeriod; label: string }[]
           ).map((t) => (
             <button

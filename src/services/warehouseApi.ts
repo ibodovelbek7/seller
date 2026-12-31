@@ -229,10 +229,12 @@ export const warehouseApi = {
       to?: string;
       page?: number;
       limit?: number;
-    }
+    },
+    signal?: AbortSignal
   ): Promise<WarehouseOverviewDto> {
     return apiEnvelope<WarehouseOverviewDto>(`/api/v1/stores/${storeId}/warehouse/overview`, {
       query: params,
+      signal,
     });
   },
 

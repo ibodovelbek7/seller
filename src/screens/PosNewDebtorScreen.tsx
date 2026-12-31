@@ -1,7 +1,8 @@
 import React, { useState } from 'react';
 import { AppShell } from '../components/AppShell';
 import { useApp } from '../context/AppContext';
-import { formatSum } from '../data/seedData';
+import { formatDateShort, formatSum } from '../data/seedData';
+import { cartTotals } from '../utils/posCart';
 
 export const PosNewDebtorScreen: React.FC = () => {
   const {
@@ -21,9 +22,7 @@ export const PosNewDebtorScreen: React.FC = () => {
   const [address, setAddress] = useState(posCheckoutDraft.newDebtor?.address || '');
   const [note, setNote] = useState(posCheckoutDraft.newDebtor?.note || '');
 
-  const subtotal = posCart.reduce((acc, item) => acc + item.qty * item.unitPrice, 0);
-  const effectiveDiscount = Math.min(subtotal, Math.max(0, posDiscount));
-  const finalTotal = Math.max(0, subtotal - effectiveDiscount);
+  const { total: finalTotal } = cartTotals(posCart, posDiscount);
 
   const isMixFlow = posCheckoutDraft.paymentChannel === 'mix';
   const paidAlready = isMixFlow
@@ -41,6 +40,7 @@ export const PosNewDebtorScreen: React.FC = () => {
     updatePosCheckoutDraft({
       paymentChannel: isMixFlow ? 'mix' : 'nasiya',
       debtorId: null,
+      debtorStoreId: null,
       newDebtor: {
         fullName: fullName.trim(),
         phone: phone.trim(),
@@ -66,7 +66,9 @@ export const PosNewDebtorScreen: React.FC = () => {
             </div>
           </div>
           <span className="px-2.5 py-1 rounded-full bg-white/80 dark:bg-slate-900/70 text-xs font-bold text-amber-900 dark:text-amber-200">
-            {posCheckoutDraft.dueDateLabel}
+            {posCheckoutDraft.dueIsoDate
+              ? `${formatDateShort(posCheckoutDraft.dueIsoDate)} gacha`
+              : 'Muddatsiz'}
           </span>
         </div>
 

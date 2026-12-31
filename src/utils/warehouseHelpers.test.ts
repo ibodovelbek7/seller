@@ -6,7 +6,9 @@ import {
   formatPaymentMethodLabel,
   getInvoiceStatusMeta,
   mapLegacyWarehouseItemDto,
-  resolveWarehouseLinkedProductId,
+  linkedCatalogProductIds,
+  singleLinkedProductId,
+  withLineProduct,
 } from './warehouseHelpers';
 
 describe('warehouseHelpers', () => {
@@ -110,56 +112,35 @@ describe('warehouseHelpers', () => {
     assert.equal(mapped.imageUrl, 'https://api.olibkel.app/media/cola.jpg');
   });
 
-  it('resolves catalog product_id for a warehouse item strictly vs heuristically', () => {
-    const catalog = [
-      {
-        id: '812',
-        barcode: '4780000000012',
-        name: { uz: 'Coca-Cola 1.5L', ru: '', en: '' },
-        ingredientWarehouseItemIds: [41],
-      },
-      {
-        id: '900',
-        barcode: '999999',
-        name: { uz: 'Unli mahsulot', ru: '', en: '' },
-        ingredientWarehouseItemIds: [77],
-      },
-      {
-        id: '901',
-        barcode: '',
-        name: { uz: 'Boshqa mahsulot', ru: '', en: '' },
-        ingredientWarehouseItemIds: [77],
-      },
-    ];
+  const catalog = [
+    { id: '900', barcode: '4780000000012', name: { uz: 'Cola', ru: '', en: '' }, ingredientWarehouseItemIds: [77] },
+    { id: '812', barcode: '', name: { uz: 'Coca-Cola 1.5L', ru: '', en: '' }, ingredientWarehouseItemIds: [41] },
+    { id: '901', barcode: '', name: { uz: 'Non', ru: '', en: '' }, ingredientWarehouseItemIds: [77] },
+  ];
 
-    assert.equal(
-      resolveWarehouseLinkedProductId(
-        { id: '41', warehouseItemId: 41, name: 'Coca-Cola 1.5L' },
-        catalog,
-        { requireSingleDirectLink: true }
-      ),
-      812
-    );
+  it('uses only a recorded single link between a warehouse item and a product', () => {
+    assert.equal(singleLinkedProductId({ id: '41', warehouseItemId: 41 }, catalog), 812);
+    assert.equal(singleLinkedProductId({ id: '5', linkedProductIds: [812] }, catalog), 812);
+  });
 
-    // Multi-product shared warehouse item returns null when requireSingleDirectLink=true
-    assert.equal(
-      resolveWarehouseLinkedProductId(
-        { id: '77', warehouseItemId: 77, name: 'Un' },
-        catalog,
-        { requireSingleDirectLink: true }
-      ),
-      null
-    );
+  it('never guesses for an unlinked or an ambiguous warehouse item', () => {
+    // 55 has the same name and barcode as product 900, which is also first in the catalogue.
+    const unlinked = { id: '55', warehouseItemId: 55, barcode: '4780000000012', name: 'Cola' };
+    assert.deepEqual(linkedCatalogProductIds(unlinked, catalog), []);
+    assert.equal(singleLinkedProductId(unlinked, catalog), null);
+    assert.deepEqual(linkedCatalogProductIds({ id: '77', warehouseItemId: 77 }, catalog), [900, 901]);
+    assert.equal(singleLinkedProductId({ id: '77', warehouseItemId: 77 }, catalog), null);
+    assert.equal(singleLinkedProductId({ id: '6', linkedProductIds: [812, 900] }, catalog), null);
+  });
 
-    // Heuristic barcode match works for preselecting in intake screen
-    assert.equal(
-      resolveWarehouseLinkedProductId(
-        { id: '55', warehouseItemId: 55, barcode: '4780000000012', name: 'Cola' },
-        catalog,
-        { allowHeuristicFallback: true }
-      ),
-      812
-    );
+  it('drops the prices of the previous product when the line gets another one', () => {
+    const line = { key: 'a', productId: '1', quantity: 3, costPrice: 9000, sellingPrice: '12000' };
+    assert.deepEqual(withLineProduct(line, { id: '2' }), {
+      key: 'a', productId: '2', quantity: 3, costPrice: 0, sellingPrice: '',
+    });
+    assert.deepEqual(withLineProduct(line, { id: '2', costPrice: 500, sellingPrice: 800 }), {
+      key: 'a', productId: '2', quantity: 3, costPrice: 500, sellingPrice: '800',
+    });
+    assert.equal(withLineProduct(line, undefined).productId, '');
   });
 });
-

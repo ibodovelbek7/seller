@@ -3,25 +3,35 @@ import { SellerPlatforms } from '../components/SellerPlatforms';
 import { PhoneVerifyModal } from '../components/PhoneVerifyModal';
 import { TelegramReminder } from '../components/TelegramReminder';
 import { getTashkentTodayIso } from '../utils/expenseMeta';
-import React, { useEffect, useState } from 'react';
+import React, { useState } from 'react';
+import { ErrorRetryBanner } from '../components/ApiStateNotice';
 import { AppShell } from '../components/AppShell';
 import { SafeImage } from '../components/SafeImage';
 import { useApp } from '../context/AppContext';
 import { formatSum } from '../data/seedData';
+import { useServerData } from '../hooks/useServerData';
+import { financeAnalyticsApi, StoreAnalyticsDto } from '../services/financeAnalyticsApi';
 import {
-  financeAnalyticsApi,
-  MultiStoreAnalyticsDto,
-  StoreAnalyticsDto,
-} from '../services/financeAnalyticsApi';
+  ANALYTICS_PERIOD_LABELS,
+  formatPeriodRange,
+  multiStorePeriodKpi,
+  PeriodKpi,
+  storePeriodKpi,
+} from '../utils/analyticsPeriod';
 import { getReadableErrorMessage, resolveMediaUrl } from '../services/apiClient';
 import { authApi } from '../services/authApi';
-import { productsApi, ProductAnalyticsResponseDto } from '../services/productsApi';
+import { productsApi } from '../services/productsApi';
 import {
   formatAnalyticsQty,
   normalizeProductAnalytics,
 } from '../utils/productAnalyticsHelpers';
 
 type PeriodKey = 'today' | 'week' | 'month';
+
+const PERIOD_TABS = (['today', 'week', 'month'] as const).map((key) => ({
+  key,
+  label: ANALYTICS_PERIOD_LABELS[key],
+}));
 
 const UZ_MONTHS = [
   'Yanvar',
@@ -50,7 +60,6 @@ export const DashboardScreen: React.FC = () => {
     bootstrapLoading,
     dashboardSummary,
     ordersSummaryBadges,
-    productAnalytics,
     products,
     orders,
     ownerProfile,
@@ -65,13 +74,8 @@ export const DashboardScreen: React.FC = () => {
   const [hideBalance, setHideBalance] = useState(false);
   const [storeMenuOpen, setStoreMenuOpen] = useState(false);
   const [filterAllStores, setFilterAllStores] = useState(true);
-  const [storeAnalytics, setStoreAnalytics] = useState<StoreAnalyticsDto | null>(null);
-  const [multiAnalytics, setMultiAnalytics] = useState<MultiStoreAnalyticsDto | null>(null);
-  const [scopedProductAnalytics, setScopedProductAnalytics] =
-    useState<ProductAnalyticsResponseDto | null>(null);
   const [stockPreviewTab, setStockPreviewTab] = useState<'products' | 'warehouse'>('products');
   const [showAllTopProducts, setShowAllTopProducts] = useState(false);
-  const [analyticsLoading, setAnalyticsLoading] = useState(false);
   const [winAppStatus, setWinAppStatus] = useState<'idle' | 'checking' | 'not_found' | 'started'>('idle');
   const [winAppMessage, setWinAppMessage] = useState<string | null>(null);
 
@@ -100,101 +104,42 @@ export const DashboardScreen: React.FC = () => {
 
   const activeStore = stores.find((s) => s.id === selectedStoreId) || stores[0];
 
-  useEffect(() => {
-    if (!activeStore && !filterAllStores) return;
-    if (stores.length === 0) return;
+  // Davr, do‘kon va raqamlar bitta javobdan olinadi: kalit almashsa eski raqamlar darhol yo‘qoladi.
+  const scopeKey = filterAllStores ? `all:${stores.map((s) => s.id).join(',')}` : activeStore?.id;
+  const {
+    data: periodData,
+    error: analyticsError,
+    isLoading: analyticsLoading,
+    reload: reloadAnalytics,
+  } = useServerData(
+    stores.length > 0 && scopeKey ? `${scopeKey}|${period}` : null,
+    async (signal) => {
+      if (filterAllStores) {
+        return {
+          kpi: multiStorePeriodKpi(await financeAnalyticsApi.getMultiStoreAnalytics({ period }, signal)),
+          topProducts: [],
+        };
+      }
+      const res = await financeAnalyticsApi.getStoreAnalytics(activeStore!.id, { period }, signal);
+      return { kpi: storePeriodKpi(res), topProducts: res.top_products ?? [] };
+    },
+    { errorText: 'Savdo ko‘rsatkichlarini yuklab bo‘lmadi' }
+  );
+  const kpi = periodData?.kpi ?? null;
+  const storeTopProducts: StoreAnalyticsDto['top_products'] = periodData?.topProducts ?? [];
+  /** Javob bo‘lmaguncha "0" emas, chiziqcha turadi. */
+  const kpiText = (text: (value: PeriodKpi) => string) =>
+    kpi ? text(kpi) : analyticsLoading ? '...' : '—';
 
-    let cancelled = false;
-    setAnalyticsLoading(true);
-
-    if (filterAllStores) {
-      financeAnalyticsApi
-        .getMultiStoreAnalytics({ period })
-        .then((res) => {
-          if (!cancelled) setMultiAnalytics(res);
-        })
-        .catch(() => {
-          if (!cancelled) setMultiAnalytics(null);
-        })
-        .finally(() => {
-          if (!cancelled) setAnalyticsLoading(false);
-        });
-    } else if (activeStore) {
-      financeAnalyticsApi
-        .getStoreAnalytics(activeStore.id, { period })
-        .then((res) => {
-          if (!cancelled) setStoreAnalytics(res);
-        })
-        .catch(() => {
-          if (!cancelled) setStoreAnalytics(null);
-        })
-        .finally(() => {
-          if (!cancelled) setAnalyticsLoading(false);
-        });
-    } else {
-      setAnalyticsLoading(false);
-    }
-
-    return () => {
-      cancelled = true;
-    };
-  }, [period, filterAllStores, activeStore?.id, stores.length]);
-
-  useEffect(() => {
-    if (stores.length === 0) return;
-    let cancelled = false;
-    const storeIdNum =
-      !filterAllStores && activeStore && !Number.isNaN(Number(activeStore.id))
-        ? Number(activeStore.id)
-        : undefined;
-
-    productsApi
-      .getProductAnalytics(storeIdNum)
-      .then((res) => {
-        if (!cancelled) setScopedProductAnalytics(res);
-      })
-      .catch(() => {
-        if (!cancelled) setScopedProductAnalytics(null);
-      });
-
-    return () => {
-      cancelled = true;
-    };
-  }, [filterAllStores, activeStore?.id, stores.length]);
-
-  const periodTitle: Record<PeriodKey, string> = {
-    today: 'Bugungi umumiy tushum',
-    week: 'Oxirgi 7 kunlik tushum',
-    month: 'Oxirgi 30 kunlik tushum',
-  };
-
-  const periodComparisonLabel: Record<PeriodKey, string> = {
-    today: 'kechagiga nisbatan',
-    week: 'o‘tgan haftaga nisbatan',
-    month: 'o‘tgan oyga nisbatan',
-  };
-
-  const todayAllRevenue = stores.reduce((acc, s) => acc + (s.todayRevenue || 0), 0);
-  const todaySingleRevenue =
-    dashboardSummary?.financial_metrics &&
-    activeStore &&
-    String(dashboardSummary.active_store?.id) === activeStore.id
-      ? dashboardSummary.financial_metrics.gross_revenue ?? 0
-      : activeStore?.todayRevenue || 0;
-
-  const displayedRevenue = filterAllStores
-    ? multiAnalytics?.overall_kpi?.total_revenue ?? (period === 'today' ? todayAllRevenue : 0)
-    : storeAnalytics?.kpi?.total_revenue ?? (period === 'today' ? todaySingleRevenue : 0);
-
-  const growthPct: number | null = filterAllStores
-    ? null
-    : storeAnalytics?.kpi?.revenue_growth_percent ??
-      (period === 'today' &&
-      dashboardSummary?.financial_metrics &&
-      activeStore &&
-      String(dashboardSummary.active_store?.id) === activeStore.id
-        ? dashboardSummary.financial_metrics.revenue_growth_pct ?? null
-        : null);
+  const {
+    data: scopedProductAnalytics,
+    error: productAnalyticsError,
+    reload: reloadProductAnalytics,
+  } = useServerData(
+    stores.length > 0 && scopeKey ? `products|${scopeKey}` : null,
+    () => productsApi.getProductAnalytics(filterAllStores ? undefined : Number(activeStore!.id)),
+    { errorText: 'Mahsulotlar tahlilini yuklab bo‘lmadi' }
+  );
 
   const scopedOrders = filterAllStores
     ? orders
@@ -210,45 +155,11 @@ export const DashboardScreen: React.FC = () => {
       ? dashboardSummary.active_orders_summary.new_orders_count ?? 0
       : ordersSummaryBadges?.new_count ?? scopedOrders.filter((o) => o.status === 'pending').length;
 
-  const totalOrdersCount = filterAllStores
-    ? multiAnalytics?.overall_kpi?.total_transactions ??
-      stores.reduce((acc, s) => acc + (s.todayOrdersCount || 0), 0)
-    : storeAnalytics?.kpi?.total_orders_and_sales_count ??
-      (dashboardSummary?.financial_metrics &&
-      activeStore &&
-      String(dashboardSummary.active_store?.id) === activeStore.id
-        ? dashboardSummary.financial_metrics.orders_count ?? 0
-        : activeStore?.todayOrdersCount || 0);
-
-  const avgReceipt = filterAllStores
-    ? totalOrdersCount > 0
-      ? Math.round(displayedRevenue / totalOrdersCount)
-      : 0
-    : storeAnalytics?.kpi?.average_check ??
-      (dashboardSummary?.financial_metrics &&
-      activeStore &&
-      String(dashboardSummary.active_store?.id) === activeStore.id
-        ? dashboardSummary.financial_metrics.average_ticket ?? 0
-        : totalOrdersCount > 0
-        ? Math.round(displayedRevenue / totalOrdersCount)
-        : 0);
-
-  const scopedProducts = filterAllStores
-    ? products
-    : activeStore
-    ? products.filter((p) => p.storeId === activeStore.id)
-    : [];
-
   const analytics = normalizeProductAnalytics(
-    scopedProductAnalytics ?? productAnalytics,
+    scopedProductAnalytics,
     filterAllStores ? null : activeStore?.id ?? null
   );
   const hasLowStock = analytics.totalLowStockCount > 0;
-
-  const topSellingFallback = [...scopedProducts]
-    .filter((p) => p.soldCount > 0)
-    .sort((a, b) => b.soldCount - a.soldCount)
-    .slice(0, 5);
 
   const shiftLabel = dashboardSummary?.pos_shift_status?.is_shift_open
     ? 'Faol smena'
@@ -369,6 +280,15 @@ export const DashboardScreen: React.FC = () => {
         ) : (
           <>
             {stores.length === 0 && <CreateStoreButton />}
+            {(analyticsError || productAnalyticsError) && (
+              <ErrorRetryBanner
+                message={analyticsError || productAnalyticsError || ''}
+                onRetry={() => {
+                  if (analyticsError) reloadAnalytics();
+                  if (productAnalyticsError) reloadProductAnalytics();
+                }}
+              />
+            )}
             {/* Top Desktop Grid: Hero Revenue Card + 2x2 Operational KPIs */}
             <div className="grid grid-cols-1 lg:grid-cols-12 gap-4 items-stretch">
               {/* Primary Revenue Card */}
@@ -385,7 +305,7 @@ export const DashboardScreen: React.FC = () => {
                 <div className="relative z-10 flex flex-col gap-3">
                   <div className="flex items-center justify-between gap-2 flex-wrap">
                     <div className="flex items-center gap-1.5 text-on-primary/85">
-                      <span className="text-xs font-semibold tracking-wide">{periodTitle[period]}</span>
+                      <span className="text-xs font-semibold tracking-wide">{ANALYTICS_PERIOD_LABELS[period]} · umumiy tushum</span>
                       <button
                         type="button"
                         aria-label="Hisobni yashirish"
@@ -400,11 +320,7 @@ export const DashboardScreen: React.FC = () => {
 
                     {/* Period Selection Tabs */}
                     <div className="flex items-center gap-1 bg-black/20 p-0.5 rounded-lg backdrop-blur-sm">
-                      {([
-                        { key: 'today', label: 'Bugun' },
-                        { key: 'week', label: '7 kun' },
-                        { key: 'month', label: '30 kun' },
-                      ] as { key: PeriodKey; label: string }[]).map((tab) => (
+                      {PERIOD_TABS.map((tab) => (
                         <button
                           key={tab.key}
                           type="button"
@@ -424,36 +340,37 @@ export const DashboardScreen: React.FC = () => {
                   <div className="flex flex-col gap-1.5 my-1">
                     <div className="flex items-baseline gap-2">
                       <span className="text-3xl lg:text-4xl font-bold tracking-tight text-on-primary tabular-nums">
-                        {hideBalance
-                          ? '••••••••'
-                          : analyticsLoading && displayedRevenue === 0
-                          ? '...'
-                          : formatSum(displayedRevenue)}
+                        {hideBalance ? '••••••••' : kpiText((k) => formatSum(k.revenue))}
                       </span>
                       <span className="text-base font-semibold text-on-primary/80">so‘m</span>
                     </div>
+                    {kpi?.period && (
+                      <span className="text-xs text-on-primary/80 tabular-nums">
+                        {formatPeriodRange(kpi.period.from, kpi.period.to)}
+                        {kpi.transactions === 0 ? ' · bu davrda savdo bo‘lmagan' : ''}
+                      </span>
+                    )}
                     <div className="flex items-center gap-2">
-                      {growthPct !== null ? (
-                        <>
-                          <div className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-secondary-fixed text-on-secondary-fixed text-[11px] font-semibold">
-                            <span className="material-symbols-outlined text-[14px]">
-                              {growthPct >= 0 ? 'trending_up' : 'trending_down'}
-                            </span>
-                            <span>
-                              {growthPct > 0 ? `+${growthPct.toFixed(1)}%` : `${growthPct.toFixed(1)}%`}
-                            </span>
-                          </div>
-                          <span className="text-xs text-on-primary/80">
-                            {periodComparisonLabel[period]}
+                      {kpi && kpi.growthPercent !== null && (
+                        <div className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-secondary-fixed text-on-secondary-fixed text-[11px] font-semibold">
+                          <span className="material-symbols-outlined text-[14px]">
+                            {kpi.growthPercent >= 0 ? 'trending_up' : 'trending_down'}
                           </span>
-                        </>
-                      ) : (
-                        <span className="text-xs text-on-primary/80">
-                          {filterAllStores
-                            ? `${stores.length} ta filial bo‘yicha jonli hisobot`
-                            : activeStore?.name || 'Jonli hisobot'}
-                        </span>
+                          <span>
+                            {kpi.growthPercent > 0 ? '+' : ''}
+                            {kpi.growthPercent.toFixed(1)}%
+                          </span>
+                        </div>
                       )}
+                      <span className="text-xs text-on-primary/80 tabular-nums">
+                        {kpi?.period
+                          ? `${formatPeriodRange(kpi.period.previous_from, kpi.period.previous_to)} bilan taqqoslash${
+                              kpi.growthPercent === null ? ': o‘sish foizi yo‘q' : ''
+                            }`
+                          : filterAllStores
+                          ? `${stores.length} ta filial`
+                          : activeStore?.name}
+                      </span>
                     </div>
                   </div>
 
@@ -494,14 +411,10 @@ export const DashboardScreen: React.FC = () => {
                   </div>
                   <div className="mt-3">
                     <span className="text-xl font-bold text-on-surface dark:text-white tabular-nums">
-                      {totalOrdersCount} ta
+                      {kpiText((k) => `${k.transactions} ta`)}
                     </span>
                     <p className="text-xs text-outline dark:text-slate-400 truncate mt-0.5">
-                      {period === 'today'
-                        ? 'Bugungi savdo va buyurtmalar'
-                        : period === 'week'
-                        ? '7 kunlik savdolar'
-                        : '30 kunlik savdolar'}
+                      {ANALYTICS_PERIOD_LABELS[period]} · savdo va buyurtmalar
                     </p>
                   </div>
                 </button>
@@ -537,11 +450,11 @@ export const DashboardScreen: React.FC = () => {
                   </div>
                   <div className="mt-3">
                     <span className="text-xl font-bold text-on-surface dark:text-white tabular-nums truncate block">
-                      {formatSum(Math.round(avgReceipt))}{' '}
+                      {kpiText((k) => (k.averageCheck === null ? '—' : formatSum(Math.round(k.averageCheck))))}{' '}
                       <span className="text-xs text-outline dark:text-slate-400 font-normal">so‘m</span>
                     </span>
                     <p className="text-xs text-outline dark:text-slate-400 truncate mt-0.5">
-                      O‘rtacha chek
+                      O‘rtacha chek · {ANALYTICS_PERIOD_LABELS[period].toLowerCase()}
                     </p>
                   </div>
                 </div>
@@ -783,7 +696,7 @@ export const DashboardScreen: React.FC = () => {
                               />
                             </div>
                             <span className="text-xs text-outline dark:text-slate-400 truncate">
-                              {store.todayOrdersCount} ta buyurtma •{' '}
+                              Bugun {store.todayOrdersCount} ta buyurtma •{' '}
                               {store.isPaused ? 'Yopiq / Pauzada' : 'Ochiq'}
                             </span>
                           </div>
@@ -1088,7 +1001,9 @@ export const DashboardScreen: React.FC = () => {
                     <span className="text-[11px] font-medium text-outline dark:text-slate-400">
                       {analytics.topProducts.length > 0
                         ? `Oxirgi 30 kun · ${analytics.topProducts.length} ta`
-                        : 'Real sotuvlar'}
+                        : storeTopProducts.length > 0
+                        ? ANALYTICS_PERIOD_LABELS[period]
+                        : ''}
                     </span>
                   </div>
                   <div className="flex flex-col gap-2">
@@ -1174,10 +1089,8 @@ export const DashboardScreen: React.FC = () => {
                           </button>
                         )}
                       </>
-                    ) : storeAnalytics &&
-                      storeAnalytics.top_products.length > 0 &&
-                      !filterAllStores ? (
-                      storeAnalytics.top_products.slice(0, 5).map((tp, idx) => (
+                    ) : storeTopProducts.length > 0 ? (
+                      storeTopProducts.slice(0, 5).map((tp, idx) => (
                         <button
                           key={tp.product_id}
                           type="button"
@@ -1212,60 +1125,6 @@ export const DashboardScreen: React.FC = () => {
                           </div>
                         </button>
                       ))
-                    ) : topSellingFallback.length > 0 ? (
-                      topSellingFallback.slice(0, 3).map((item, idx) => {
-                        const store = stores.find((s) => s.id === item.storeId);
-                        const totalRev = item.price * item.soldCount;
-                        return (
-                          <button
-                            key={item.id}
-                            type="button"
-                            onClick={() =>
-                              navigate('edit-product', { storeId: item.storeId, productId: item.id })
-                            }
-                            className="w-full text-left flex items-center justify-between p-3 rounded-xl bg-surface-container-lowest dark:bg-slate-900 shadow-sm hover:shadow-md transition-all cursor-pointer border border-surface-container/50 dark:border-slate-800"
-                          >
-                            <div className="flex items-center gap-3 min-w-0">
-                              <div className="relative w-12 h-12 rounded-lg overflow-hidden shrink-0 bg-surface-container-high dark:bg-slate-800">
-                                <SafeImage
-                                  src={item.images[0]}
-                                  alt={item.name.uz}
-                                  className="w-full h-full object-cover"
-                                  fallbackIcon="restaurant"
-                                />
-                                <span
-                                  className={`absolute top-0 left-0 text-[10px] font-bold px-1.5 py-0.5 rounded-br-md ${
-                                    idx === 0
-                                      ? 'bg-secondary-fixed text-on-secondary-fixed'
-                                      : 'bg-surface-container-highest text-on-surface'
-                                  }`}
-                                >
-                                  #{idx + 1}
-                                </span>
-                              </div>
-                              <div className="flex flex-col min-w-0">
-                                <span className="text-sm font-semibold text-on-surface dark:text-white truncate">
-                                  {item.name.uz}
-                                </span>
-                                <span className="text-xs text-outline dark:text-slate-400 truncate">
-                                  {store?.name.split(' ').slice(0, 2).join(' ')} •{' '}
-                                  <span className="text-primary font-semibold">
-                                    {item.soldCount} ta sotildi
-                                  </span>
-                                </span>
-                              </div>
-                            </div>
-                            <div className="flex flex-col items-end shrink-0 pl-2">
-                              <span className="text-sm text-on-surface dark:text-white font-semibold tabular-nums">
-                                {formatSum(totalRev)}
-                              </span>
-                              <span className="text-[11px] text-outline dark:text-slate-400">
-                                so‘m
-                              </span>
-                            </div>
-                          </button>
-                        );
-                      })
                     ) : (
                       <div className="p-4 rounded-xl bg-surface-container-lowest dark:bg-slate-900 border border-surface-container/50 dark:border-slate-800 text-xs text-outline text-center">
                         Sotuvlar ma’lumoti hali mavjud emas

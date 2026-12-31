@@ -1,7 +1,8 @@
 import type { DebtRepaymentReceipt, PosTransaction } from '../types';
 import type { PosSaleDetailDto } from '../services/posApi';
-import { formatReceiptTime } from './dateFormat';
-import { mapPosPaymentMethodLabelUz } from './posDebtsHelpers';
+import { formatDateShort, formatReceiptTime } from './dateFormat';
+import { lineAmount } from './posCart';
+import { mapPosCardChannelLabelUz, mapPosPaymentMethodLabelUz } from './posDebtsHelpers';
 
 /** One receipt, independent of where it goes: shared image, shared text or browser print. */
 export interface ReceiptDocument {
@@ -45,7 +46,7 @@ export function buildSaleReceipt(
   );
   const parts: Array<[string, number]> = [
     ['Naqd', Number((detail ? detail.cash_amount : local!.cashAmount) ?? 0)],
-    ['Karta', Number((detail ? detail.card_amount : local!.cardAmount) ?? 0)],
+    [mapPosCardChannelLabelUz(detail?.card_channel), Number((detail ? detail.card_amount : local!.cardAmount) ?? 0)],
     ['Nasiyaga', Number((detail ? detail.debt_amount : local!.debtAmount) ?? 0)],
   ];
   const paid = Number((detail ? detail.paid_amount : local!.cashReceived) ?? 0);
@@ -59,7 +60,15 @@ export function buildSaleReceipt(
   if (cashier) info.push(['Kassir', cashier]);
   const customer = detail ? detail.customer?.name : local!.debtorId ? local!.customerName : null;
   if (customer) info.push(['Mijoz', customer]);
-  info.push(['To‘lov', detail ? mapPosPaymentMethodLabelUz(detail.payment_method) : local!.paymentMethod]);
+  info.push(['To‘lov', detail ? mapPosPaymentMethodLabelUz(detail.payment_method, detail.card_channel) : local!.paymentMethod]);
+
+  const debt = Number((detail ? detail.debt_amount : local!.debtAmount) ?? 0);
+  if (debt > 0) {
+    const due = detail ? detail.debt_due_date && formatDateShort(detail.debt_due_date) : local!.nasiyaDueDateLabel;
+    if (due) info.push(['To‘lash muddati', due]);
+    const note = detail ? detail.debt_note : local!.debtNote;
+    if (note) info.push(['Qarz izohi', note]);
+  }
 
   const totals: ReceiptDocument['totals'] = [];
   if (discount > 0) {
@@ -83,7 +92,7 @@ export function buildSaleReceipt(
     items: items.map((it) => ({
       name: it.name,
       detail: `${it.qty} x ${money(it.price)}`,
-      total: money(it.qty * it.price),
+      total: money(lineAmount(it.price, it.qty)),
     })),
     totals,
     footer: FOOTER,

@@ -70,3 +70,20 @@ test('debt repayment receipt', () => {
   assert.match(text, /TO‘LANDI: 30 000 so‘m/);
   assert.match(text, /Qolgan qarz: 70 000 so‘m/);
 });
+
+test('receipt shows the due date and note of the debt and the QR channel', () => {
+  const debt = {
+    ...sale,
+    payment_method: 'mixed',
+    cash_amount: 0,
+    card_amount: 80000,
+    debt_amount: 100000,
+    card_channel: 'click',
+    debt_due_date: '2027-01-15',
+    debt_note: 'oyligidan',
+  };
+  const text = receiptToText(buildSaleReceipt(store, debt as PosSaleDetailDto)!);
+  assert.match(text, /To‘lash muddati: 15-yan 2027/);
+  assert.match(text, /Qarz izohi: oyligidan/);
+  assert.match(text, /Click QR: 80 000 so‘m/);
+});

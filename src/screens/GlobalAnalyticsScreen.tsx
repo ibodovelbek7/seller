@@ -6,14 +6,15 @@ import { useApp } from '../context/AppContext';
 import { formatSum } from '../data/seedData';
 import { useServerData } from '../hooks/useServerData';
 import { financeAnalyticsApi } from '../services/financeAnalyticsApi';
+import { formatPeriodRange, multiStorePeriodKpi } from '../utils/analyticsPeriod';
 
 type GlobalPeriod = 'today' | 'week' | 'month' | 'year';
 
 const PERIODS: Array<{ id: GlobalPeriod; label: string }> = [
   { id: 'today', label: 'Bugun' },
-  { id: 'week', label: '7 kun' },
-  { id: 'month', label: 'Oy' },
-  { id: 'year', label: 'Yil' },
+  { id: 'week', label: 'Shu hafta' },
+  { id: 'month', label: 'Shu oy' },
+  { id: 'year', label: 'Shu yil' },
 ];
 
 export const GlobalAnalyticsScreen: React.FC = () => {
@@ -31,6 +32,7 @@ export const GlobalAnalyticsScreen: React.FC = () => {
   );
 
   const rankedStores = [...(data?.stores_comparison ?? [])].sort((a, b) => b.revenue - a.revenue);
+  const bounds = data ? multiStorePeriodKpi(data).period : null;
   const maxRevenue = Math.max(1, ...rankedStores.map((s) => s.revenue));
 
   return (
@@ -69,6 +71,12 @@ export const GlobalAnalyticsScreen: React.FC = () => {
             <span>Yangilash</span>
           </button>
         </div>
+
+        {bounds && (
+          <p className="text-xs text-on-surface-variant dark:text-slate-400 tabular-nums">
+            {formatPeriodRange(bounds.from, bounds.to)}
+          </p>
+        )}
 
         {error && <ErrorRetryBanner message={error} onRetry={loadData} />}
 

@@ -1,9 +1,11 @@
 import React, { useState } from 'react';
 import { AppShell } from '../components/AppShell';
+import { PosQtyControl } from '../components/PosQtyControl';
 import { PosStepBar } from '../components/PosStepBar';
 import { SafeImage } from '../components/SafeImage';
 import { useApp } from '../context/AppContext';
 import { formatSum } from '../data/seedData';
+import { cartTotals, lineAmount, unitLabel } from '../utils/posCart';
 import { roundQuantity } from '../utils/orderItems';
 
 export const PosCartScreen: React.FC = () => {
@@ -13,7 +15,6 @@ export const PosCartScreen: React.FC = () => {
     posDiscount,
     posOrderNote,
     posCurrentShift,
-    updatePosCartQty,
     removePosCartItem,
     clearPosCart,
     setPosDiscount,
@@ -27,9 +28,7 @@ export const PosCartScreen: React.FC = () => {
     posDiscount > 0 ? String(posDiscount) : ''
   );
 
-  const subtotal = posCart.reduce((acc, item) => acc + item.qty * item.unitPrice, 0);
-  const effectiveDiscount = Math.min(subtotal, Math.max(0, posDiscount));
-  const finalTotal = Math.max(0, subtotal - effectiveDiscount);
+  const { subtotal, discount: effectiveDiscount, total: finalTotal } = cartTotals(posCart, posDiscount);
   const totalQty = roundQuantity(posCart.reduce((acc, item) => acc + item.qty, 0));
 
   const applyPresetDiscount = (amount: number) => {
@@ -149,37 +148,21 @@ export const PosCartScreen: React.FC = () => {
                         <div className="text-[11px] text-outline tabular-nums mt-0.5">
                           {formatSum(item.unitPrice)} so‘m · Jami:{' '}
                           <span className="font-bold text-primary dark:text-emerald-400">
-                            {formatSum(item.qty * item.unitPrice)} so‘m
+                            {formatSum(lineAmount(item.unitPrice, item.qty))} so‘m
                           </span>
                         </div>
-                        {prod && (
+                        {item.stock !== undefined && (
                           <div className="text-[10px] text-outline tabular-nums">
-                            Omborda qoldiq: {prod.stock} {prod.unit}
+                            {item.stock === null
+                              ? 'Qoldiq hisobi yuritilmaydi'
+                              : `Omborda qoldiq: ${item.stock} ${unitLabel(item.unit)}`}
                           </div>
                         )}
                       </div>
                     </div>
 
                     <div className="flex items-center gap-1.5 shrink-0">
-                      <button
-                        type="button"
-                        aria-label="Kamaytirish"
-                        onClick={() => updatePosCartQty(item.productId, -1)}
-                        className="w-8 h-8 rounded-xl bg-surface-container dark:bg-slate-800 font-bold text-sm flex items-center justify-center cursor-pointer"
-                      >
-                        -
-                      </button>
-                      <span className="w-6 text-center text-xs font-bold tabular-nums">
-                        {item.qty}
-                      </span>
-                      <button
-                        type="button"
-                        aria-label="Ko‘paytirish"
-                        onClick={() => updatePosCartQty(item.productId, 1)}
-                        className="w-8 h-8 rounded-xl bg-primary text-on-primary font-bold text-sm flex items-center justify-center cursor-pointer"
-                      >
-                        +
-                      </button>
+                      <PosQtyControl productId={item.productId} name={item.name} />
                       <button
                         type="button"
                         aria-label="O‘chirish"
@@ -276,7 +259,7 @@ export const PosCartScreen: React.FC = () => {
             {/* Totals Breakdown */}
             <div className="bg-surface-container-lowest dark:bg-slate-900 rounded-2xl p-4 border border-surface-container/70 dark:border-slate-800 space-y-2 text-xs">
               <div className="flex items-center justify-between text-outline">
-                <span>Mahsulotlar ({totalQty} dona)</span>
+                <span>Mahsulotlar ({posCart.length} xil)</span>
                 <span className="font-semibold text-on-surface dark:text-slate-200 tabular-nums">
                   {formatSum(subtotal)} so‘m
                 </span>

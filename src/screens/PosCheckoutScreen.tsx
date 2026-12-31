@@ -1,10 +1,15 @@
 import React, { useState } from 'react';
 import { AppShell } from '../components/AppShell';
+import { PosCardChannelPicker } from '../components/PosCardChannelPicker';
+import { PosDebtorProblem } from '../components/PosDebtorProblem';
 import { PosStepBar } from '../components/PosStepBar';
 import { useApp } from '../context/AppContext';
+import { useSelectedDebtor } from '../hooks/useSelectedDebtor';
 import { formatSum } from '../data/seedData';
+import { cartTotals, lineAmount } from '../utils/posCart';
 import { roundQuantity } from '../utils/orderItems';
 import { PosCheckoutDraft } from '../types';
+import { getTashkentTodayIso } from '../utils/expenseMeta';
 
 export const PosCheckoutScreen: React.FC = () => {
   const {
@@ -12,7 +17,6 @@ export const PosCheckoutScreen: React.FC = () => {
     posDiscount,
     posCheckoutDraft,
     posCurrentShift,
-    nasiyaRecords,
     updatePosCheckoutDraft,
     completePosCheckoutSale,
     navigate,
@@ -22,9 +26,7 @@ export const PosCheckoutScreen: React.FC = () => {
   const [showItems, setShowItems] = useState(false);
   const [submitting, setSubmitting] = useState(false);
 
-  const subtotal = posCart.reduce((acc, item) => acc + item.qty * item.unitPrice, 0);
-  const effectiveDiscount = Math.min(subtotal, Math.max(0, posDiscount));
-  const finalTotal = Math.max(0, subtotal - effectiveDiscount);
+  const { discount: effectiveDiscount, total: finalTotal } = cartTotals(posCart, posDiscount);
   const totalQty = roundQuantity(posCart.reduce((acc, item) => acc + item.qty, 0));
 
   const mixCash = Math.max(0, posCheckoutDraft.mixCashAmount || 0);
@@ -33,9 +35,7 @@ export const PosCheckoutScreen: React.FC = () => {
   const mixDebtDiff = Math.max(0, finalTotal - mixPaid);
   const mixChange = Math.max(0, mixPaid - finalTotal);
 
-  const selectedDebtor = !posCheckoutDraft.newDebtor
-    ? nasiyaRecords.find((r) => r.id === posCheckoutDraft.debtorId) || null
-    : null;
+  const { debtor: selectedDebtor, loading: debtorLoading, error: debtorError, reload } = useSelectedDebtor();
   const hasDebtorForPartialMix = Boolean(posCheckoutDraft.newDebtor || selectedDebtor);
 
   const options: {
@@ -122,6 +122,7 @@ export const PosCheckoutScreen: React.FC = () => {
       const receipt = await completePosCheckoutSale({
         cashAmount: mixCash,
         cardAmount: mixCard,
+        debtorName: selectedDebtor?.full_name,
       });
       setSubmitting(false);
       if (receipt) {
@@ -153,7 +154,7 @@ export const PosCheckoutScreen: React.FC = () => {
           </div>
           <div className="flex flex-wrap items-center gap-2 text-xs">
             <span className="px-2.5 py-1 rounded-lg bg-surface-container-low dark:bg-slate-800 font-semibold text-on-surface dark:text-slate-200 tabular-nums">
-              {totalQty} dona mahsulot
+              {posCart.length} xil mahsulot
             </span>
             {effectiveDiscount > 0 && (
               <span className="px-2.5 py-1 rounded-lg bg-emerald-50 dark:bg-emerald-950/50 text-emerald-700 dark:text-emerald-400 font-semibold tabular-nums">
@@ -260,6 +261,8 @@ export const PosCheckoutScreen: React.FC = () => {
               </div>
             </div>
 
+            {mixCard > 0 && <PosCardChannelPicker />}
+
             {mixDebtDiff > 0 ? (
               <div className="p-3 rounded-xl bg-amber-50 dark:bg-amber-950/40 border border-amber-200 dark:border-amber-800 space-y-2 text-xs">
                 <div className="flex items-center justify-between font-bold text-amber-900 dark:text-amber-200">
@@ -271,7 +274,7 @@ export const PosCheckoutScreen: React.FC = () => {
                     {posCheckoutDraft.newDebtor
                       ? `Yangi mijoz: ${posCheckoutDraft.newDebtor.fullName}`
                       : selectedDebtor
-                      ? `Mijoz: ${selectedDebtor.customerName}`
+                      ? `Mijoz: ${selectedDebtor.full_name}`
                       : 'Yetmagan qism uchun qarzdor tanlang'}
                   </span>
                   <button
@@ -282,6 +285,32 @@ export const PosCheckoutScreen: React.FC = () => {
                     {hasDebtorForPartialMix ? 'Almashtirish' : 'Mijoz tanlash'}
                   </button>
                 </div>
+                <PosDebtorProblem loading={debtorLoading} error={debtorError} reload={reload} />
+                <label className="flex items-center justify-between gap-2 text-amber-900 dark:text-amber-200 font-bold">
+                  <span>Qaytarish sanasi</span>
+                  <input
+                    type="date"
+                    min={getTashkentTodayIso()}
+                    value={posCheckoutDraft.dueIsoDate}
+                    onChange={(e) => updatePosCheckoutDraft({ dueIsoDate: e.target.value, dueDateLabel: '' })}
+                    className="h-9 px-2 rounded-lg bg-surface-container-lowest dark:bg-slate-900 text-xs"
+                  />
+                </label>
+                <input
+                  type="text"
+                  value={posCheckoutDraft.debtNote}
+                  onChange={(e) => updatePosCheckoutDraft({ debtNote: e.target.value })}
+                  placeholder="Qarz bo‘yicha izoh (ixtiyoriy)"
+                  className="w-full h-9 px-3 rounded-lg bg-surface-container-lowest dark:bg-slate-900 text-xs"
+                />
+                <label className="flex items-center gap-2 text-amber-900 dark:text-amber-200 cursor-pointer">
+                  <input
+                    type="checkbox"
+                    checked={posCheckoutDraft.sendSms}
+                    onChange={(e) => updatePosCheckoutDraft({ sendSms: e.target.checked })}
+                  />
+                  <span>Mijozga SMS yuborish</span>
+                </label>
               </div>
             ) : (
               <div className="p-3 rounded-xl bg-emerald-50 dark:bg-emerald-950/40 border border-emerald-200 dark:border-emerald-800 flex items-center justify-between text-xs font-bold text-emerald-800 dark:text-emerald-200">
@@ -316,7 +345,7 @@ export const PosCheckoutScreen: React.FC = () => {
                     {it.qty}× {it.name}
                   </span>
                   <span className="font-bold tabular-nums shrink-0">
-                    {formatSum(it.qty * it.unitPrice)} so‘m
+                    {formatSum(lineAmount(it.unitPrice, it.qty))} so‘m
                   </span>
                 </div>
               ))}
@@ -330,7 +359,7 @@ export const PosCheckoutScreen: React.FC = () => {
         <div className="max-w-2xl mx-auto">
           <button
             type="button"
-            disabled={posCart.length === 0 || submitting}
+            disabled={posCart.length === 0 || submitting || (isMix && mixDebtDiff > 0 && debtorLoading)}
             onClick={() => void handleContinue()}
             className="w-full h-12 rounded-xl bg-primary hover:bg-primary-container disabled:opacity-40 text-on-primary text-sm font-bold flex items-center justify-center gap-2 shadow-sm cursor-pointer"
           >

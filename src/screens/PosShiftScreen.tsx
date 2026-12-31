@@ -15,7 +15,6 @@ export const PosShiftScreen: React.FC = () => {
     closePosShiftWithZReport,
     refreshPosState,
     navigate,
-    showToast,
   } = useApp();
 
   const store = stores.find((s) => s.id === selectedStoreId) || stores[0];
@@ -292,10 +291,18 @@ export const PosShiftScreen: React.FC = () => {
                   </strong>
                 </div>
                 <div className="p-3 rounded-xl bg-surface-container-low dark:bg-slate-800">
-                  <span className="text-outline block">Karta savdo</span>
+                  <span className="text-outline block">Karta va QR savdo</span>
                   <strong className="text-sm tabular-nums mt-0.5 block">
                     {formatSum(cardRevenue)} so‘m
                   </strong>
+                  {cardRevenue > 0 && (
+                    <span className="text-[11px] text-outline tabular-nums block mt-0.5">
+                      Terminal {formatSum(posCurrentShift?.card_terminal_amount ?? 0)} · QR{' '}
+                      {formatSum(posCurrentShift?.card_qr_amount ?? 0)}
+                      {(posCurrentShift?.card_unspecified_amount ?? 0) > 0 &&
+                        ` · kanali yozilmagan ${formatSum(posCurrentShift?.card_unspecified_amount ?? 0)}`}
+                    </span>
+                  )}
                 </div>
                 <div className="p-3 rounded-xl bg-rose-50/70 dark:bg-rose-950/30">
                   <span className="text-error block font-semibold">Karta qaytarishlar</span>

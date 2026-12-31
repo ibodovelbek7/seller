@@ -1,10 +1,12 @@
 import { InlineBarcodeCamera } from '../components/BarcodeCamera';
 import React, { useEffect, useRef, useState } from 'react';
 import { AppShell } from '../components/AppShell';
+import { PosQtyControl } from '../components/PosQtyControl';
 import { PosStepBar } from '../components/PosStepBar';
 import { SafeImage } from '../components/SafeImage';
 import { useApp } from '../context/AppContext';
 import { formatSum } from '../data/seedData';
+import { cartTotals, lineAmount, sellableFromDto, unitLabel } from '../utils/posCart';
 import { roundQuantity } from '../utils/orderItems';
 import { ApiClientError, getReadableErrorMessage, resolveMediaUrl } from '../services/apiClient';
 import { posApi } from '../services/posApi';
@@ -44,7 +46,6 @@ export const PosScannerScreen: React.FC = () => {
     posCart,
     posDiscount,
     addPosCartItem,
-    updatePosCartQty,
     removePosCartItem,
     navigate,
     showToast,
@@ -62,8 +63,7 @@ export const PosScannerScreen: React.FC = () => {
   const [scanOrder, setScanOrder] = useState<string[]>([]);
 
   const cartItemCount = roundQuantity(posCart.reduce((acc, item) => acc + item.qty, 0));
-  const cartSubtotal = posCart.reduce((acc, item) => acc + item.qty * item.unitPrice, 0);
-  const cartTotal = Math.max(0, cartSubtotal - Math.min(cartSubtotal, posDiscount));
+  const { total: cartTotal } = cartTotals(posCart, posDiscount);
 
   const scanRank = (id: string) => {
     const index = scanOrder.indexOf(id);
@@ -91,12 +91,7 @@ export const PosScannerScreen: React.FC = () => {
       }
       const id = String(item.id);
       // The cart may have changed while the request was running.
-      const added = latest.current.addPosCartItem(id, 1, {
-        name: item.name,
-        price: Number(item.price),
-        sku: item.sku || undefined,
-        stock: item.stock_qty ?? undefined,
-      });
+      const added = latest.current.addPosCartItem(id, sellableFromDto(item));
       if (soundOn) beep(added);
       if (!added) return;
       setScannedDetails((prev) => ({
@@ -283,40 +278,17 @@ export const PosScannerScreen: React.FC = () => {
                     <div className="min-w-0 flex-1">
                       <div className="text-sm font-bold text-on-surface dark:text-white line-clamp-2">{item.name}</div>
                       <div className="text-xs font-extrabold text-primary dark:text-emerald-400 tabular-nums">
-                        {formatSum(item.qty * item.unitPrice)} so‘m
+                        {formatSum(lineAmount(item.unitPrice, item.qty))} so‘m
                       </div>
                       <div className="text-[11px] text-outline tabular-nums truncate">
                         {[
                           barcode,
-                          stockQty !== null && `Omborda: ${stockQty} ${details?.unit || catalogItem?.unit || 'dona'}`,
+                          stockQty !== null && `Omborda: ${stockQty} ${unitLabel(details?.unit || catalogItem?.unit)}`,
                         ].filter(Boolean).join(' · ')}
                       </div>
                     </div>
                     <div className="flex items-center gap-1 shrink-0">
-                      <button
-                        type="button"
-                        aria-label={`${item.name}: kamaytirish`}
-                        onClick={() => updatePosCartQty(item.productId, -1)}
-                        className="w-9 h-9 rounded-xl bg-surface-container dark:bg-slate-800 font-bold cursor-pointer"
-                      >
-                        -
-                      </button>
-                      <span className="w-6 text-center text-xs font-bold tabular-nums">{item.qty}</span>
-                      <button
-                        type="button"
-                        aria-label={`${item.name}: ko‘paytirish`}
-                        onClick={() =>
-                          addPosCartItem(item.productId, 1, {
-                            name: item.name,
-                            price: item.unitPrice,
-                            sku: item.sku,
-                            stock: stockQty ?? undefined,
-                          })
-                        }
-                        className="w-9 h-9 rounded-xl bg-primary text-on-primary font-bold cursor-pointer"
-                      >
-                        +
-                      </button>
+                      <PosQtyControl productId={item.productId} name={item.name} />
                       <button
                         type="button"
                         aria-label={`${item.name}: o‘chirish`}

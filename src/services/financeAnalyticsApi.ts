@@ -160,6 +160,7 @@ export interface StoreAnalyticsDto {
   kpi: {
     total_revenue: number;
     revenue_growth_percent: number | null;
+    previous_total_revenue?: number;
     gross_profit: number | null;
     cost_of_goods_sold: number | null;
     platform_fee: number;
@@ -208,12 +209,16 @@ export interface StoreAnalyticsDto {
 }
 
 export interface MultiStoreAnalyticsDto {
+  period?: { from: string; to: string; previous_from: string; previous_to: string };
   overall_kpi: {
     total_stores: number;
     total_revenue: number;
     total_net_profit: number | null;
     total_expenses: number;
     total_transactions: number;
+    average_check?: number | null;
+    previous_total_revenue?: number;
+    revenue_growth_percent?: number | null;
     currency: string;
     profit_data_complete: boolean;
   };

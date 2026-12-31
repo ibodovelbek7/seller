@@ -1,10 +1,12 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { AppShell } from '../components/AppShell';
+import { PosQtyControl } from '../components/PosQtyControl';
 import { PosStepBar } from '../components/PosStepBar';
 import { SafeImage } from '../components/SafeImage';
 import { ListRowSkeleton } from '../components/Skeleton';
 import { useApp } from '../context/AppContext';
 import { formatSum } from '../data/seedData';
+import { cartTotals, sellableFromDto, unitLabel } from '../utils/posCart';
 import { roundQuantity } from '../utils/orderItems';
 import { ApiClientError, getReadableErrorMessage, resolveMediaUrl } from '../services/apiClient';
 import { posApi, PosSyncProductDto } from '../services/posApi';
@@ -17,6 +19,8 @@ interface SearchResultItem {
   price: number;
   stockQty: number | null;
   inStock: boolean;
+  step?: number;
+  min?: number;
   unit: string;
   sku: string;
   barcode: string;
@@ -35,7 +39,6 @@ export const PosSearchScreen: React.FC = () => {
     posCart,
     posDiscount,
     addPosCartItem,
-    updatePosCartQty,
     navigate,
     showToast,
   } = useApp();
@@ -103,6 +106,8 @@ export const PosSearchScreen: React.FC = () => {
                 price: Number(c.price),
                 stockQty: c.stock_qty,
                 inStock: c.in_stock,
+                step: c.quantity_step,
+                min: c.min_quantity,
                 unit: c.unit || matched?.unit || 'dona',
                 sku: c.sku || matched?.sku || `#${c.id}`,
                 barcode: c.barcode || matched?.barcode || '',
@@ -122,6 +127,8 @@ export const PosSearchScreen: React.FC = () => {
                 price: Number(c.price),
                 stockQty: c.stock_qty,
                 inStock: c.in_stock,
+                step: c.quantity_step,
+                min: c.min_quantity,
                 unit: c.unit || matched?.unit || 'dona',
                 sku: c.sku || matched?.sku || `#${c.id}`,
                 barcode: c.barcode || matched?.barcode || '',
@@ -173,19 +180,22 @@ export const PosSearchScreen: React.FC = () => {
   }, [serverItems, posCatalog, products, productMetaMap, store.id, query, filter]);
 
   const cartItemCount = roundQuantity(posCart.reduce((acc, item) => acc + item.qty, 0));
-  const cartSubtotal = posCart.reduce((acc, item) => acc + item.qty * item.unitPrice, 0);
-  const cartTotal = Math.max(0, cartSubtotal - Math.min(cartSubtotal, posDiscount));
+  const { total: cartTotal } = cartTotals(posCart, posDiscount);
 
   const handleAdd = (prod: SearchResultItem) => {
     if (!isShiftOpen) {
       showToast('Avval kassa smenasini oching', 'lock');
       return;
     }
-    const ok = addPosCartItem(prod.id, 1, {
+    const ok = addPosCartItem(prod.id, {
       name: prod.name,
       price: prod.price,
       sku: prod.sku,
-      stock: prod.stockQty ?? undefined,
+      unit: prod.unit,
+      step: prod.step,
+      min: prod.min,
+      stock: prod.stockQty,
+      inStock: prod.inStock,
     });
     if (ok) {
       if (query.trim() && !recentQueries.includes(query.trim())) {
@@ -207,14 +217,9 @@ export const PosSearchScreen: React.FC = () => {
         showToast('Avval kassa smenasini oching', 'lock');
         return;
       }
-      const ok = addPosCartItem(String(item.id), 1, {
-        name: item.name,
-        price: Number(item.price),
-        sku: item.sku || undefined,
-        stock: item.stock_qty ?? undefined,
-      });
+      const ok = addPosCartItem(String(item.id), sellableFromDto(item));
       if (ok) {
-        showToast(`${item.name} (+1) savatchaga qo‘shildi`, 'barcode_scanner');
+        showToast(`${item.name} savatchaga qo‘shildi`, 'barcode_scanner');
       }
     } catch (err) {
       if (err instanceof ApiClientError && err.status === 409) {
@@ -378,7 +383,7 @@ export const PosSearchScreen: React.FC = () => {
                           {isOut
                             ? 'Omborda tugagan'
                             : prod.stockQty !== null
-                            ? `${prod.stockQty} ${prod.unit} bor`
+                            ? `${prod.stockQty} ${unitLabel(prod.unit)} bor`
                             : 'Mavjud'}
                         </span>
                       </div>
@@ -389,25 +394,7 @@ export const PosSearchScreen: React.FC = () => {
                   </div>
 
                   {inCart ? (
-                    <div className="flex items-center gap-1.5 shrink-0">
-                      <button
-                        type="button"
-                        onClick={() => updatePosCartQty(prod.id, -1)}
-                        className="w-8 h-8 rounded-xl bg-surface-container dark:bg-slate-800 font-bold text-sm flex items-center justify-center cursor-pointer"
-                      >
-                        -
-                      </button>
-                      <span className="w-6 text-center text-xs font-bold tabular-nums">
-                        {inCart.qty}
-                      </span>
-                      <button
-                        type="button"
-                        onClick={() => handleAdd(prod)}
-                        className="w-8 h-8 rounded-xl bg-primary text-on-primary font-bold text-sm flex items-center justify-center cursor-pointer"
-                      >
-                        +
-                      </button>
-                    </div>
+                    <PosQtyControl productId={prod.id} name={prod.name} />
                   ) : (
                     <button
                       type="button"
