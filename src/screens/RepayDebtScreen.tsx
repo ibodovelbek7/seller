@@ -1,3 +1,4 @@
+import { useLatestRequest } from '../hooks/useLatestRequest';
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { AppShell } from '../components/AppShell';
 import { ListRowSkeleton } from '../components/Skeleton';
@@ -48,11 +49,14 @@ export const RepayDebtScreen: React.FC = () => {
   const [sendSms, setSendSms] = useState(true);
   const [submitting, setSubmitting] = useState(false);
 
+  const requests = useLatestRequest();
   const loadDebtorDetail = useCallback(async () => {
     if (!store?.id || !Number.isFinite(debtorIdNum) || debtorIdNum <= 0) {
       setLoading(false);
+      requests.cancel();
       return;
     }
+    const { isLatest } = requests.start();
     setLoading(true);
     setError(null);
     try {
@@ -60,16 +64,16 @@ export const RepayDebtScreen: React.FC = () => {
         status: 'all',
         limit: 50,
       });
+      if (!isLatest()) return;
       setDebtor(res.debtor);
       const list = res.debts || [];
       setDocs(list);
 
       const unpaid = list.filter((d) => Number(d.remaining_amount) > 0);
       const targetDoc =
-        (selectedDebtDocId && unpaid.find((d) => String(d.id) === selectedDebtDocId)) ||
-        unpaid[0] ||
-        null;
-      if (selectedDebtDocId && targetDoc) {
+        unpaid.find((d) => String(d.id) === selectedDebtDocId) || unpaid[0] || null;
+      // Tanlangan qarz yopilgan bo‘lsa pul jimgina boshqa hujjatga yozilmaydi: navbat bilan (FIFO).
+      if (targetDoc && String(targetDoc.id) === selectedDebtDocId) {
         setAllocationMode('manual');
         setSelectedDocId(String(targetDoc.id));
         setAmountStr(String(targetDoc.remaining_amount));
@@ -83,9 +87,10 @@ export const RepayDebtScreen: React.FC = () => {
         setAmountStr(String(Math.max(0, initAmt)));
       }
     } catch (err) {
+      if (!isLatest()) return;
       setError(err instanceof Error ? err.message : 'Qarzdor ma’lumotlarini yuklab bo‘lmadi');
     } finally {
-      setLoading(false);
+      if (isLatest()) setLoading(false);
     }
   }, [store?.id, debtorIdNum, selectedDebtDocId]);
 
@@ -165,7 +170,6 @@ export const RepayDebtScreen: React.FC = () => {
         debtorId: String(debtor.id),
         debtorName: debtor.full_name,
         debtorPhone: debtor.phone || undefined,
-        previousDebt: totalRemaining,
         amount: effectiveAmount,
         method,
         mode: allocationMode,

@@ -1,5 +1,8 @@
 import { getTashkentTodayIso } from '../utils/expenseMeta';
-import React, { useCallback, useEffect, useState } from 'react';
+import { useLatestRequest } from '../hooks/useLatestRequest';
+import { useServerData } from '../hooks/useServerData';
+import { useDebouncedValue } from '../hooks/useDebouncedValue';
+import React, { useCallback, useState } from 'react';
 import { AppShell } from '../components/AppShell';
 import { ListRowSkeleton } from '../components/Skeleton';
 import { useApp } from '../context/AppContext';
@@ -7,7 +10,6 @@ import { formatDateShort, formatDateTime, formatSum } from '../data/seedData';
 import {
   DebtReportResponseDto,
   DebtorDto,
-  DebtorsListResponseDto,
   debtsApi,
 } from '../services/debtsApi';
 import { mapDebtorStatusLabelUz } from '../utils/posDebtsHelpers';
@@ -22,12 +24,27 @@ export const NasiyaScreen: React.FC = () => {
   const [statusTab, setStatusTab] = useState<StatusTab>('all');
   const [sortMode, setSortMode] = useState<SortMode>('highest_debt');
   const [search, setSearch] = useState('');
-  const [debouncedSearch, setDebouncedSearch] = useState('');
-  const [page, setPage] = useState(1);
-
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState<string | null>(null);
-  const [data, setData] = useState<DebtorsListResponseDto | null>(null);
+  const debouncedSearch = useDebouncedValue(search.trim(), 300);
+  // Do‘kon, qidiruv yoki filtr almashsa sahifa o‘zi 1 ga qaytadi.
+  const scope = JSON.stringify([store?.id, debouncedSearch, statusTab, sortMode]);
+  const [position, setPosition] = useState({ scope: '', page: 1 });
+  const page = position.scope === scope ? position.page : 1;
+  const setPage = (next: number) => setPosition({ scope, page: next });
+  const {
+    data,
+    error,
+    isLoading: loading,
+    reload: fetchDebtors,
+  } = useServerData(
+    store ? `${scope}:${page}` : null,
+    (signal) =>
+      debtsApi.getDebtors(
+        store!.id,
+        { search: debouncedSearch || undefined, status: statusTab, sort: sortMode, page, limit: 20 },
+        signal
+      ),
+    { errorText: 'Qarzdorlar ro‘yxatini yuklab bo‘lmadi', scope }
+  );
 
   const [reportModalOpen, setReportModalOpen] = useState(false);
   const [initialReportDate] = useState(getTashkentTodayIso);
@@ -37,40 +54,10 @@ export const NasiyaScreen: React.FC = () => {
   const [reportData, setReportData] = useState<DebtReportResponseDto | null>(null);
   const [exportingFormat, setExportingFormat] = useState<'pdf' | 'xlsx' | null>(null);
 
-  useEffect(() => {
-    const t = window.setTimeout(() => {
-      setDebouncedSearch(search.trim());
-      setPage(1);
-    }, 300);
-    return () => window.clearTimeout(t);
-  }, [search]);
-
-  const fetchDebtors = useCallback(async () => {
-    if (!store?.id) return;
-    setLoading(true);
-    setError(null);
-    try {
-      const res = await debtsApi.getDebtors(store.id, {
-        search: debouncedSearch || undefined,
-        status: statusTab,
-        sort: sortMode,
-        page,
-        limit: 20,
-      });
-      setData(res);
-    } catch (err) {
-      setError(err instanceof Error ? err.message : 'Qarzdorlar ro‘yxatini yuklab bo‘lmadi');
-    } finally {
-      setLoading(false);
-    }
-  }, [store?.id, debouncedSearch, statusTab, sortMode, page]);
-
-  useEffect(() => {
-    void fetchDebtors();
-  }, [fetchDebtors]);
-
+  const reportRequests = useLatestRequest();
   const loadReport = useCallback(async () => {
     if (!store?.id || !reportFrom || !reportTo) return;
+    const { isLatest } = reportRequests.start();
     setReportLoading(true);
     try {
       const res = await debtsApi.getReport(store.id, {
@@ -78,11 +65,13 @@ export const NasiyaScreen: React.FC = () => {
         to: reportTo,
         format: 'json',
       });
+      if (!isLatest()) return;
       setReportData(res);
     } catch (err) {
+      if (!isLatest()) return;
       showToast(err instanceof Error ? err.message : 'Hisobotni yuklab bo‘lmadi', 'error');
     } finally {
-      setReportLoading(false);
+      if (isLatest()) setReportLoading(false);
     }
   }, [store?.id, reportFrom, reportTo, showToast]);
 
@@ -116,7 +105,6 @@ export const NasiyaScreen: React.FC = () => {
     const order: SortMode[] = ['highest_debt', 'nearest_due_date', 'newest', 'name_asc'];
     const next = order[(order.indexOf(sortMode) + 1) % order.length];
     setSortMode(next);
-    setPage(1);
     const labelMap: Record<SortMode, string> = {
       highest_debt: 'Eng katta qarz bo‘yicha',
       nearest_due_date: 'Eng yaqin muddat bo‘yicha',
@@ -330,7 +318,6 @@ export const NasiyaScreen: React.FC = () => {
                 type="button"
                 onClick={() => {
                   setStatusTab(item.id);
-                  setPage(1);
                 }}
                 className={`px-3.5 py-2 rounded-xl text-xs font-semibold whitespace-nowrap shrink-0 cursor-pointer transition-colors ${
                   statusTab === item.id
@@ -352,7 +339,7 @@ export const NasiyaScreen: React.FC = () => {
             <p className="text-xs font-semibold text-error">{error}</p>
             <button
               type="button"
-              onClick={() => void fetchDebtors()}
+              onClick={() => fetchDebtors()}
               className="h-9 px-4 rounded-xl bg-error text-on-error text-xs font-bold cursor-pointer"
             >
               Qayta yuklash
@@ -380,7 +367,7 @@ export const NasiyaScreen: React.FC = () => {
               const remaining = Math.max(0, Number(d.total_debt || 0));
               const totalPaid = Math.max(0, Number(d.total_paid || 0));
               const denom = remaining + totalPaid;
-              const pct = denom > 0 ? Math.round((totalPaid / denom) * 100) : 100;
+              const pct = denom > 0 ? Math.floor((totalPaid / denom) * 100) : 0;
               const tone = getDebtorTone(d);
               const limitExceeded =
                 d.credit_limit !== null && d.credit_limit !== undefined && remaining > d.credit_limit;
@@ -497,14 +484,14 @@ export const NasiyaScreen: React.FC = () => {
                     <button
                       type="button"
                       onClick={() =>
-                        sendDebtReminder({
+                        void sendDebtReminder({
                           storeId: store.id,
                           debtorId: String(d.id),
                           channel: 'sms',
                         })
                       }
                       className="w-10 h-10 rounded-xl bg-surface-container dark:bg-slate-800 text-primary flex items-center justify-center shrink-0 hover:bg-surface-container-high transition-colors cursor-pointer"
-                      title="SMS eslatma yuborish"
+                      title="SMS eslatma yozish"
                     >
                       <span className="material-symbols-outlined text-[18px]">sms</span>
                     </button>
@@ -545,7 +532,7 @@ export const NasiyaScreen: React.FC = () => {
               <button
                 type="button"
                 disabled={pagination.current_page <= 1}
-                onClick={() => setPage((p) => Math.max(1, p - 1))}
+                onClick={() => setPage(Math.max(1, page - 1))}
                 className="h-9 px-3 rounded-xl bg-surface-container dark:bg-slate-800 text-xs font-bold disabled:opacity-40 cursor-pointer"
               >
                 Oldingi
@@ -553,7 +540,7 @@ export const NasiyaScreen: React.FC = () => {
               <button
                 type="button"
                 disabled={!pagination.has_next}
-                onClick={() => setPage((p) => p + 1)}
+                onClick={() => setPage(page + 1)}
                 className="h-9 px-3 rounded-xl bg-primary text-on-primary text-xs font-bold disabled:opacity-40 cursor-pointer"
               >
                 Keyingi

@@ -282,8 +282,6 @@ export interface DebtDocument {
   daysOverdue?: number;
   status: 'overdue' | 'due_today' | 'active' | 'closed';
   note?: string;
-  smsSent?: boolean;
-  smsSentAtLabel?: string;
   payments: NasiyaPayment[];
 }
 
@@ -298,12 +296,10 @@ export interface DebtRepaymentReceipt {
   method: NasiyaPayment['method'];
   cashierName: string;
   dateLabel: string;
-  overdueClosedAmount: number;
-  currentClosedAmount: number;
   previousDebt: number;
   remainingDebt: number;
   allocatedDocs: { docNumber: string; appliedAmount: number }[];
-  smsSent: boolean;
+  smsRequested: boolean;
   note?: string;
 }
 
@@ -326,7 +322,6 @@ export interface NasiyaRecord {
   status: 'active' | 'overdue' | 'closed';
   itemsNote: string;
   createdAtLabel: string;
-  lastReminderLabel?: string;
   payments: NasiyaPayment[];
   documents?: DebtDocument[];
 }

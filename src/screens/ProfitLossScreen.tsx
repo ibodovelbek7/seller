@@ -1,19 +1,17 @@
 import { getTashkentTodayIso } from '../utils/expenseMeta';
-import React, { useCallback, useEffect, useState } from 'react';
+import React, { useState } from 'react';
 import { EmptyStateCard, ErrorRetryBanner } from '../components/ApiStateNotice';
 import { AppShell } from '../components/AppShell';
 import { KpiRowSkeleton, ListRowSkeleton } from '../components/Skeleton';
 import { useApp } from '../context/AppContext';
-import { formatSum } from '../data/seedData';
-import { getReadableErrorMessage } from '../services/apiClient';
-import { financeAnalyticsApi } from '../services/financeAnalyticsApi';
-import {
-  buildProfitLossDateRange,
-  NormalizedProfitLossLines,
-  normalizeProfitLoss,
-  normalizeProfitLossLines,
-  ProfitLossSummary,
-} from '../utils/reportNormalizers';
+import { formatDateShort, formatSum } from '../data/seedData';
+import { ExportButtons } from '../components/ExportButtons';
+import { Pager } from '../components/Pager';
+import { useServerData } from '../hooks/useServerData';
+import { financeAnalyticsApi, ProfitLossDto, ProfitLossLineKind } from '../services/financeAnalyticsApi';
+import { ExpenseCategory } from '../types';
+import { CATEGORY_FALLBACK } from '../utils/expenseMeta';
+import { buildProfitLossDateRange } from '../utils/reportNormalizers';
 
 const UZ_MONTHS = [
   'Yanvar',
@@ -30,73 +28,66 @@ const UZ_MONTHS = [
   'Dekabr',
 ];
 
+const LINE_KINDS: Array<{ id: ProfitLossLineKind; label: string }> = [
+  { id: 'online', label: 'Onlayn buyurtmalar' },
+  { id: 'pos', label: 'Kassa cheklari' },
+  { id: 'expenses', label: 'Xarajatlar' },
+  { id: 'payroll', label: 'Ish haqi' },
+];
+
+const cardClass =
+  'bg-surface-container-lowest dark:bg-slate-900 rounded-2xl p-4 border border-surface-container/80 dark:border-slate-800';
+
+function statementRows(report: ProfitLossDto): Array<{ label: string; amount: number; strong?: boolean }> {
+  const { online, pos } = report.revenue;
+  return [
+    { label: `Onlayn buyurtmalar (${online.orders_count} ta)`, amount: online.gross },
+    { label: 'Onlayn chegirmalar', amount: -online.discounts },
+    { label: `Kassa savdosi (${pos.sales_count} ta chek)`, amount: pos.gross },
+    { label: 'Kassa chegirmalari', amount: -pos.discounts },
+    { label: `Kassa qaytarishlari (${pos.refunds_count} ta)`, amount: -pos.refunds },
+    { label: 'Jami daromad', amount: report.revenue.total, strong: true },
+    { label: 'Platforma komissiyasi', amount: -report.platform_commission },
+    { label: 'Tannarx (COGS)', amount: -report.cogs.total },
+    { label: 'Yalpi foyda', amount: report.gross_profit, strong: true },
+    { label: 'Operatsion xarajatlar', amount: -report.operating_expenses.total },
+    { label: `Ish haqi (${report.payroll.payments_count} ta to‘lov)`, amount: -report.payroll.total },
+    { label: 'Sof foyda', amount: report.net_profit, strong: true },
+  ];
+}
+
 export const ProfitLossScreen: React.FC = () => {
-  const { stores, selectedStoreId, navigate, showToast } = useApp();
-  const store = stores.find((s) => s.id === selectedStoreId) || stores[0];
+  const { stores, selectedStoreId, navigate } = useApp();
+  const store = stores.find((s) => s.id === selectedStoreId);
 
   const [currentYear, currentMonth] = getTashkentTodayIso().split('-').map(Number);
   const [year, setYear] = useState<number>(currentYear);
   const [month, setMonth] = useState<number | 'all'>(currentMonth);
-  const [page, setPage] = useState<number>(1);
-  const [summary, setSummary] = useState<ProfitLossSummary | null>(null);
-  const [lines, setLines] = useState<NormalizedProfitLossLines>({
-    items: [],
-    total: 0,
-    page: 1,
-    totalPages: 1,
-    hasNext: false,
-  });
-  const [loading, setLoading] = useState<boolean>(true);
-  const [linesLoading, setLinesLoading] = useState<boolean>(false);
-  const [error, setError] = useState<string | null>(null);
-
+  const [kind, setKind] = useState<ProfitLossLineKind>('online');
   const dateRange = buildProfitLossDateRange(year, month);
+  const reportKey = store ? `${store.id}:${dateRange.from}:${dateRange.to}` : null;
+  const linesKey = `${reportKey}:${kind}`;
+  // Sahifa davr va bo‘lim bilan birga saqlanadi: ular almashsa yana 1-sahifadan boshlanadi.
+  const [linesPage, setLinesPage] = useState({ scope: '', page: 1 });
+  const page = linesPage.scope === linesKey ? linesPage.page : 1;
 
-  const loadSummaryAndLines = useCallback(async () => {
-    if (!store) return;
-    setLoading(true);
-    setError(null);
-    const { from, to } = buildProfitLossDateRange(year, month);
-    try {
-      const [plRaw, linesRaw] = await Promise.all([
-        financeAnalyticsApi.getProfitLoss(store.id, { from, to }),
-        financeAnalyticsApi
-          .getProfitLossLines(store.id, { from, to, page: 1, limit: 30 })
-          .catch(() => ({ items: [] })),
-      ]);
-      setSummary(normalizeProfitLoss(plRaw));
-      setLines(normalizeProfitLossLines(linesRaw));
-      setPage(1);
-    } catch (err) {
-      setError(getReadableErrorMessage(err, 'Foyda va zarar (P&L) hisobotini yuklab bo‘lmadi'));
-    } finally {
-      setLoading(false);
-    }
-  }, [store, year, month]);
-
-  useEffect(() => {
-    void loadSummaryAndLines();
-  }, [loadSummaryAndLines]);
-
-  const handleLoadPage = async (nextPage: number) => {
-    if (!store || nextPage < 1) return;
-    setLinesLoading(true);
-    const { from, to } = buildProfitLossDateRange(year, month);
-    try {
-      const raw = await financeAnalyticsApi.getProfitLossLines(store.id, {
-        from,
-        to,
-        page: nextPage,
-        limit: 30,
-      });
-      setLines(normalizeProfitLossLines(raw));
-      setPage(nextPage);
-    } catch (err) {
-      showToast(getReadableErrorMessage(err, 'Qatorlarni yuklab bo‘lmadi'), 'error');
-    } finally {
-      setLinesLoading(false);
-    }
-  };
+  const {
+    data: summary,
+    error,
+    isLoading: loading,
+    reload,
+  } = useServerData(
+    reportKey,
+    (signal) => financeAnalyticsApi.getProfitLoss(store!.id, dateRange, signal),
+    { errorText: 'Foyda va zarar (P&L) hisobotini yuklab bo‘lmadi' }
+  );
+  const lines = useServerData(
+    reportKey && `${linesKey}:${page}`,
+    (signal) =>
+      financeAnalyticsApi.getProfitLossLines(store!.id, { ...dateRange, kind, page, limit: 30 }, signal),
+    { errorText: 'Qatorlarni yuklab bo‘lmadi', scope: linesKey }
+  );
+  const isSales = kind === 'online' || kind === 'pos';
 
   if (!store) {
     return (
@@ -143,53 +134,11 @@ export const ProfitLossScreen: React.FC = () => {
     }
   };
 
-  const handleExportCsv = () => {
-    if (!summary) return;
-    const rows: string[][] = [
-      ['Modda', 'Summa (so‘m)'],
-      ...summary.sections.map((s) => [s.label, s.amount !== null ? String(s.amount) : 'To‘liq emas']),
-    ];
-    if (lines.items.length > 0) {
-      rows.push([], ['Sana', 'Manba', 'Nomi', 'Miqdor', 'Tushum', 'Tannarx', 'Foyda']);
-      lines.items.forEach((l) => {
-        rows.push([
-          l.date,
-          l.source,
-          l.title,
-          l.quantity !== null ? String(l.quantity) : '',
-          String(l.revenue),
-          l.cost !== null ? String(l.cost) : 'Yo‘q',
-          l.profit !== null ? String(l.profit) : 'Yo‘q',
-        ]);
-      });
-    }
-    const csv = rows.map((r) => r.map((c) => `"${c.replace(/"/g, '""')}"`).join(',')).join('\n');
-    const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement('a');
-    a.href = url;
-    a.download = `pnl-${store.slug || store.id}-${year}-${month}.csv`;
-    a.click();
-    URL.revokeObjectURL(url);
-    showToast('P&L hisobot CSV yuklab olindi', 'success');
-  };
-
   return (
     <AppShell
       mode="stack"
       title="Foyda va Zarar (P&L)"
       subtitle={`${store.name} • ${periodLabel}`}
-      rightAction={
-        <button
-          type="button"
-          onClick={handleExportCsv}
-          disabled={!summary}
-          className="h-9 px-3 rounded-xl bg-surface-container-low dark:bg-slate-800 border border-surface-container dark:border-slate-700 text-xs font-semibold text-on-surface dark:text-white inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
-        >
-          <span className="material-symbols-outlined text-[16px]">download</span>
-          <span>CSV</span>
-        </button>
-      }
     >
       <div className="space-y-5">
         {/* Period Controls */}
@@ -245,7 +194,7 @@ export const ProfitLossScreen: React.FC = () => {
           </div>
         </div>
 
-        {error && <ErrorRetryBanner message={error} onRetry={loadSummaryAndLines} />}
+        {error && <ErrorRetryBanner message={error} onRetry={reload} />}
 
         {loading && !summary ? (
           <div className="space-y-4">
@@ -254,252 +203,196 @@ export const ProfitLossScreen: React.FC = () => {
           </div>
         ) : summary ? (
           <>
-            {/* Top 4 KPIs */}
             <section className="grid grid-cols-2 lg:grid-cols-4 gap-3.5">
-              <div className="bg-surface-container-lowest dark:bg-slate-900 rounded-2xl p-4 border border-surface-container/80 dark:border-slate-800">
-                <div className="text-xs font-medium text-on-surface-variant dark:text-slate-400">
-                  Jami daromad
+              {[
+                {
+                  label: 'Jami daromad',
+                  value: summary.revenue.total,
+                  note: `Onlayn ${formatSum(summary.revenue.online.net)} · Kassa ${formatSum(summary.revenue.pos.net)}`,
+                },
+                {
+                  label: 'Tannarx (COGS)',
+                  value: summary.cogs.total,
+                  note: `Yalpi foyda: ${formatSum(summary.gross_profit)}`,
+                },
+                {
+                  label: 'Xarajat, ish haqi va komissiya',
+                  value:
+                    summary.operating_expenses.total + summary.payroll.total + summary.platform_commission,
+                  note: `Komissiya: ${formatSum(summary.platform_commission)}`,
+                },
+                {
+                  label: summary.is_estimated ? 'Sof foyda (taxminiy)' : 'Sof foyda',
+                  value: summary.net_profit,
+                  note:
+                    summary.net_margin_percent === null
+                      ? 'Daromad yo‘q'
+                      : `Daromadning ${summary.net_margin_percent}%`,
+                },
+              ].map((card) => (
+                <div key={card.label} className={cardClass}>
+                  <div className="text-xs font-medium text-on-surface-variant dark:text-slate-400">
+                    {card.label}
+                  </div>
+                  <div
+                    className={`mt-2 text-xl font-extrabold tabular-nums ${
+                      card.value < 0 ? 'text-rose-600 dark:text-rose-400' : 'text-on-surface dark:text-white'
+                    }`}
+                  >
+                    {formatSum(card.value)}
+                  </div>
+                  <div className="mt-1 text-[11px] text-on-surface-variant dark:text-slate-400 tabular-nums">
+                    {card.note}
+                  </div>
                 </div>
-                <div className="mt-2 text-xl font-extrabold text-on-surface dark:text-white tabular-nums">
-                  {formatSum(summary.revenue)}
-                </div>
-                <div className="mt-1 text-[11px] text-on-surface-variant dark:text-slate-400">
-                  {summary.currency}
-                </div>
-              </div>
-
-              <div className="bg-surface-container-lowest dark:bg-slate-900 rounded-2xl p-4 border border-surface-container/80 dark:border-slate-800">
-                <div className="text-xs font-medium text-on-surface-variant dark:text-slate-400">
-                  Tannarx (COGS)
-                </div>
-                <div className="mt-2 text-xl font-extrabold text-on-surface dark:text-white tabular-nums">
-                  {summary.cogs !== null ? formatSum(summary.cogs) : '—'}
-                </div>
-                <div className="mt-1 text-[11px] text-on-surface-variant dark:text-slate-400">
-                  {summary.grossProfit !== null
-                    ? `Yalpi foyda: ${formatSum(summary.grossProfit)}`
-                    : 'Tannarx to‘liq emas'}
-                </div>
-              </div>
-
-              <div className="bg-surface-container-lowest dark:bg-slate-900 rounded-2xl p-4 border border-surface-container/80 dark:border-slate-800">
-                <div className="text-xs font-medium text-on-surface-variant dark:text-slate-400">
-                  Xarajatlar va komissiya
-                </div>
-                <div className="mt-2 text-xl font-extrabold text-rose-600 dark:text-rose-400 tabular-nums">
-                  {formatSum(summary.expenses + summary.platformFee)}
-                </div>
-                <div className="mt-1 text-[11px] text-on-surface-variant dark:text-slate-400 tabular-nums">
-                  Xarajat: {formatSum(summary.expenses)}
-                </div>
-              </div>
-
-              <div className="bg-surface-container-lowest dark:bg-slate-900 rounded-2xl p-4 border border-emerald-500/30">
-                <div className="flex items-center justify-between">
-                  <span className="text-xs font-medium text-emerald-700 dark:text-emerald-400">
-                    Sof foyda 
-                  </span>
-                  {summary.marginPercent !== null && (
-                    <span className="text-[11px] font-bold px-2 py-0.5 rounded-md bg-emerald-500/10 text-emerald-700 dark:text-emerald-400 tabular-nums">
-                      {summary.marginPercent}%
-                    </span>
-                  )}
-                </div>
-                <div
-                  className={`mt-2 text-xl font-extrabold tabular-nums ${
-                    summary.netProfit !== null && summary.netProfit < 0
-                      ? 'text-rose-600 dark:text-rose-400'
-                      : 'text-emerald-700 dark:text-emerald-300'
-                  }`}
-                >
-                  {summary.netProfit !== null ? formatSum(summary.netProfit) : 'To‘liq emas'}
-                </div>
-                <div className="mt-1 text-[11px] text-on-surface-variant dark:text-slate-400">
-                  {summary.profitDataComplete ? 'Hisobot to‘liq' : 'Tannarx ma’lumotlari yetishmaydi'}
-                </div>
-              </div>
+              ))}
             </section>
 
-            {/* Completeness Warning & Notes */}
-            {(!summary.profitDataComplete || summary.accountingNotes.length > 0) && (
+            {summary.is_estimated && (
               <div className="p-4 rounded-2xl bg-amber-50 dark:bg-amber-950/30 border border-amber-200/80 dark:border-amber-900/60 flex items-start gap-3">
                 <span className="material-symbols-outlined text-[20px] text-amber-600 dark:text-amber-400 shrink-0 mt-0.5">
                   warning
                 </span>
-                <div className="text-xs text-amber-900 dark:text-amber-200 space-y-1">
-                  {!summary.profitDataComplete && (
-                    <div className="font-semibold">
-                      Ayrim sotuv qatorlarida mahsulot tannarxi mavjud emas
-                      {summary.missingCostLinesCount > 0
-                        ? ` (${summary.missingCostLinesCount} ta qator)`
-                        : ''}
-                      .
-                    </div>
-                  )}
-                  {summary.accountingNotes.map((note, idx) => (
-                    <div key={idx}>{note}</div>
-                  ))}
-                </div>
+                <p className="text-xs text-amber-900 dark:text-amber-200">
+                  {summary.cogs.missing_items} ta sotuv qatorida tannarx kiritilmagan. Ular tannarxga
+                  qo‘shilmagan, shuning uchun haqiqiy foyda bundan kam.
+                </p>
               </div>
             )}
 
-            {/* Statement Breakdown */}
-            <section className="bg-surface-container-lowest dark:bg-slate-900 rounded-2xl p-5 border border-surface-container/80 dark:border-slate-800 space-y-3">
-              <h3 className="text-sm font-bold text-on-surface dark:text-white">
-                Moddalar kesimi
-              </h3>
+            <section className={`${cardClass} space-y-3`}>
+              <h3 className="text-sm font-bold text-on-surface dark:text-white">Moddalar kesimi</h3>
               <div className="divide-y divide-surface-container dark:divide-slate-800">
-                {summary.sections.map((row, idx) => {
-                  const isFinal = idx === summary.sections.length - 1;
-                  return (
-                    <div
-                      key={row.label}
-                      className={`py-3 flex items-center justify-between gap-4 ${
-                        isFinal ? 'pt-3.5 font-extrabold' : ''
-                      }`}
+                {statementRows(summary).map((row) => (
+                  <div
+                    key={row.label}
+                    className={`py-3 flex items-center justify-between gap-4 text-sm ${
+                      row.strong
+                        ? 'font-bold text-on-surface dark:text-white'
+                        : 'text-on-surface-variant dark:text-slate-300'
+                    }`}
+                  >
+                    <span>{row.label}</span>
+                    <span
+                      className={`tabular-nums ${row.amount < 0 ? 'text-rose-600 dark:text-rose-400' : ''}`}
                     >
-                      <span
-                        className={`text-sm ${
-                          isFinal
-                            ? 'font-bold text-on-surface dark:text-white'
-                            : 'text-on-surface-variant dark:text-slate-300'
-                        }`}
-                      >
-                        {row.label}
-                      </span>
-                      <span
-                        className={`text-sm font-bold tabular-nums ${
-                          row.amount === null
-                            ? 'text-outline'
-                            : row.tone === 'negative'
-                            ? 'text-rose-600 dark:text-rose-400'
-                            : isFinal
-                            ? 'text-emerald-700 dark:text-emerald-400 text-base'
-                            : 'text-on-surface dark:text-white'
-                        }`}
-                      >
-                        {row.amount === null
-                          ? 'Ma’lumot yo‘q'
-                          : row.tone === 'negative' && row.amount > 0
-                          ? `-${formatSum(row.amount)}`
-                          : formatSum(row.amount)}
-                      </span>
-                    </div>
-                  );
-                })}
+                      {formatSum(row.amount)}
+                    </span>
+                  </div>
+                ))}
               </div>
+              {summary.revenue.cancelled_orders.count > 0 && (
+                <p className="text-xs text-on-surface-variant dark:text-slate-400">
+                  Bekor qilingan {summary.revenue.cancelled_orders.count} ta buyurtma (
+                  {formatSum(summary.revenue.cancelled_orders.amount)}) daromadga kirmagan.
+                </p>
+              )}
+              <ExportButtons
+                endpoint={`/api/v1/stores/${store.id}/finance/profit-loss/export`}
+                query={dateRange}
+                filename={`foyda-zarar-${dateRange.from}_${dateRange.to}`}
+                formats={['xlsx']}
+              />
             </section>
 
-            {/* Detailed P&L Lines */}
-            <section className="bg-surface-container-lowest dark:bg-slate-900 rounded-2xl p-5 border border-surface-container/80 dark:border-slate-800 space-y-3.5">
-              <div className="flex items-center justify-between gap-2">
-                <div>
-                  <h3 className="text-sm font-bold text-on-surface dark:text-white">
-                    Batafsil qatorlar
-                  </h3>
-                  <p className="text-xs text-on-surface-variant dark:text-slate-400 tabular-nums">
-                    Jami {lines.total} ta yozuv
-                  </p>
+            <section className={`${cardClass} space-y-3.5`}>
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <h3 className="text-sm font-bold text-on-surface dark:text-white">
+                  Batafsil qatorlar
+                  {lines.data ? ` (${lines.data.pagination.total_items} ta)` : ''}
+                </h3>
+                <div className="flex flex-wrap gap-1.5">
+                  {LINE_KINDS.map((option) => (
+                    <button
+                      key={option.id}
+                      type="button"
+                      onClick={() => setKind(option.id)}
+                      className={`h-8 px-3 rounded-lg text-xs font-semibold cursor-pointer ${
+                        kind === option.id
+                          ? 'bg-primary text-on-primary'
+                          : 'bg-surface-container-low dark:bg-slate-800 text-on-surface-variant dark:text-slate-300'
+                      }`}
+                    >
+                      {option.label}
+                    </button>
+                  ))}
                 </div>
-                {lines.totalPages > 1 && (
-                  <div className="flex items-center gap-1.5">
-                    <button
-                      type="button"
-                      disabled={page <= 1 || linesLoading}
-                      onClick={() => void handleLoadPage(page - 1)}
-                      className="h-8 px-2.5 rounded-lg bg-surface-container-low dark:bg-slate-800 text-xs font-semibold disabled:opacity-40 cursor-pointer"
-                    >
-                      Oldingi
-                    </button>
-                    <span className="text-xs font-semibold text-on-surface-variant dark:text-slate-400 tabular-nums px-1">
-                      {page} / {lines.totalPages}
-                    </span>
-                    <button
-                      type="button"
-                      disabled={!lines.hasNext || linesLoading}
-                      onClick={() => void handleLoadPage(page + 1)}
-                      className="h-8 px-2.5 rounded-lg bg-surface-container-low dark:bg-slate-800 text-xs font-semibold disabled:opacity-40 cursor-pointer"
-                    >
-                      Keyingi
-                    </button>
-                  </div>
-                )}
               </div>
 
-              {linesLoading ? (
+              {lines.error ? (
+                <ErrorRetryBanner message={lines.error} onRetry={lines.reload} />
+              ) : !lines.data ? (
                 <ListRowSkeleton rows={3} />
-              ) : lines.items.length === 0 ? (
+              ) : lines.data.items.length === 0 ? (
                 <EmptyStateCard
                   icon="list_alt"
-                  title="Batafsil qatorlar topilmadi"
-                  description="Tanlangan davrda sotuv yoki xarajat qatorlari mavjud emas."
+                  title="Qatorlar yo‘q"
+                  description="Tanlangan davrda bu bo‘limda yozuv mavjud emas."
                 />
               ) : (
                 <div className="overflow-x-auto -mx-2 px-2">
-                  <table className="w-full text-left border-collapse min-w-[600px]">
+                  <table className="w-full text-left border-collapse min-w-[600px] text-xs">
                     <thead>
                       <tr className="border-b border-surface-container dark:border-slate-800 text-[11px] uppercase tracking-wider text-on-surface-variant dark:text-slate-400">
-                        <th className="py-2.5 pr-3 font-semibold">Sana / Manba</th>
-                        <th className="py-2.5 pr-3 font-semibold">Mahsulot / Modda</th>
-                        <th className="py-2.5 pr-3 font-semibold text-right">Miqdor</th>
-                        <th className="py-2.5 pr-3 font-semibold text-right">Tushum</th>
-                        <th className="py-2.5 pr-3 font-semibold text-right">Tannarx</th>
-                        <th className="py-2.5 font-semibold text-right">Foyda</th>
+                        {(isSales
+                          ? ['Sana', 'Raqam', 'Summa', 'Chegirma', kind === 'online' ? 'Komissiya' : 'Nasiya', 'Tannarx']
+                          : ['Sana', 'Nomi', 'Kategoriya', 'Xodim', 'Summa']
+                        ).map((title, index) => (
+                          <th
+                            key={title}
+                            className={`py-2.5 pr-3 font-semibold ${
+                              (isSales ? index > 1 : index === 4) ? 'text-right' : ''
+                            }`}
+                          >
+                            {title}
+                          </th>
+                        ))}
                       </tr>
                     </thead>
-                    <tbody className="divide-y divide-surface-container/70 dark:divide-slate-800/80 text-xs">
-                      {lines.items.map((line) => (
-                        <tr key={line.id} className="hover:bg-surface-container-low/50 dark:hover:bg-slate-800/40">
-                          <td className="py-3 pr-3 whitespace-nowrap">
-                            <div className="font-semibold text-on-surface dark:text-white tabular-nums">
-                              {line.date}
-                            </div>
-                            <div className="text-[11px] text-on-surface-variant dark:text-slate-400">
-                              {line.source}
-                              {line.reference ? ` • ${line.reference}` : ''}
-                            </div>
-                          </td>
-                          <td className="py-3 pr-3 font-medium text-on-surface dark:text-white max-w-[220px] truncate">
-                            {line.title}
-                          </td>
-                          <td className="py-3 pr-3 text-right tabular-nums text-on-surface-variant dark:text-slate-300">
-                            {line.quantity !== null ? line.quantity : '—'}
-                          </td>
-                          <td className="py-3 pr-3 text-right font-semibold tabular-nums text-on-surface dark:text-white">
-                            {formatSum(line.revenue)}
-                          </td>
-                          <td className="py-3 pr-3 text-right tabular-nums">
-                            {line.cost !== null ? (
-                              <span className="text-on-surface-variant dark:text-slate-300">
-                                {formatSum(line.cost)}
-                              </span>
-                            ) : (
-                              <span className="text-[11px] font-semibold text-amber-600 dark:text-amber-400">
-                                Kiritilmagan
-                              </span>
-                            )}
-                          </td>
-                          <td className="py-3 text-right font-bold tabular-nums">
-                            {line.profit !== null ? (
-                              <span
-                                className={
-                                  line.profit >= 0
-                                    ? 'text-emerald-600 dark:text-emerald-400'
-                                    : 'text-rose-600 dark:text-rose-400'
-                                }
-                              >
-                                {formatSum(line.profit)}
-                              </span>
-                            ) : (
-                              <span className="text-outline">—</span>
-                            )}
-                          </td>
+                    <tbody className="divide-y divide-surface-container/70 dark:divide-slate-800/80 text-on-surface dark:text-white tabular-nums">
+                      {lines.data.items.map((line, index) => (
+                        <tr key={`${line.date}-${line.ref ?? line.title}-${index}`}>
+                          <td className="py-3 pr-3 whitespace-nowrap">{formatDateShort(line.date)}</td>
+                          {isSales ? (
+                            <>
+                              <td className="py-3 pr-3 font-semibold">{line.ref}</td>
+                              <td className="py-3 pr-3 text-right">{formatSum(line.gross ?? 0)}</td>
+                              <td className="py-3 pr-3 text-right">{formatSum(line.discount ?? 0)}</td>
+                              <td className="py-3 pr-3 text-right">
+                                {formatSum((kind === 'online' ? line.commission : line.debt) ?? 0)}
+                              </td>
+                              <td className="py-3 pr-3 text-right">
+                                {formatSum(line.cogs ?? 0)}
+                                {(line.missing_cost_items ?? 0) > 0 && (
+                                  <span className="block text-[11px] text-amber-600 dark:text-amber-400">
+                                    {line.missing_cost_items} ta mahsulotda kiritilmagan
+                                  </span>
+                                )}
+                              </td>
+                            </>
+                          ) : (
+                            <>
+                              <td className="py-3 pr-3 font-semibold max-w-[220px] truncate">{line.title}</td>
+                              <td className="py-3 pr-3">
+                                {CATEGORY_FALLBACK[line.category as ExpenseCategory]?.name ?? line.category}
+                              </td>
+                              <td className="py-3 pr-3">{line.staff || '—'}</td>
+                              <td className="py-3 pr-3 text-right font-semibold">
+                                {formatSum(line.amount ?? 0)}
+                              </td>
+                            </>
+                          )}
                         </tr>
                       ))}
                     </tbody>
                   </table>
                 </div>
               )}
+              <Pager
+                info={lines.data?.pagination}
+                disabled={lines.isLoading}
+                onPage={(next) => setLinesPage({ scope: linesKey, page: next })}
+              />
             </section>
           </>
         ) : (

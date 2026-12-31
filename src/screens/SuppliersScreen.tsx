@@ -1,3 +1,4 @@
+import { useLatestRequest } from '../hooks/useLatestRequest';
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { EmptyStateCard, ErrorRetryBanner } from '../components/ApiStateNotice';
 import { AppShell } from '../components/AppShell';
@@ -92,13 +93,16 @@ export const SuppliersScreen: React.FC = () => {
 
   const hasCustomQuery = search.trim() !== '' || debtFilter !== 'all' || page > 1;
 
+  const requests = useLatestRequest();
   const loadFilteredSuppliers = useCallback(async () => {
     if (!currentStore || !hasCustomQuery) {
       setServerSuppliers(null);
       setServerPagination(null);
       setListError(null);
+      requests.cancel();
       return;
     }
+    const { isLatest } = requests.start();
     setLoadingList(true);
     setListError(null);
     try {
@@ -108,12 +112,14 @@ export const SuppliersScreen: React.FC = () => {
         page,
         limit: 50,
       });
+      if (!isLatest()) return;
       setServerSuppliers((res.items || []).map((s) => mapSupplierItemDto(s, currentStore.id)));
       setServerPagination(res.pagination);
     } catch (err) {
+      if (!isLatest()) return;
       setListError(getReadableErrorMessage(err, 'Ta’minotchilar ro‘yxatini yuklab bo‘lmadi'));
     } finally {
-      setLoadingList(false);
+      if (isLatest()) setLoadingList(false);
     }
   }, [currentStore, hasCustomQuery, search, debtFilter, page]);
 

@@ -5,8 +5,6 @@ import {
   extractLocalizedText,
   normalizeExpenseObligations,
   normalizeMasterProducts,
-  normalizeProfitLoss,
-  normalizeProfitLossLines,
   normalizeWarehouseInsights,
 } from './reportNormalizers';
 
@@ -19,51 +17,6 @@ test('extractLocalizedText resolves uz > ru > en, JSON-encoded strings, and plai
   );
   assert.equal(extractLocalizedText({ en: 'Bread' }), 'Bread');
   assert.equal(extractLocalizedText(null, 'Noma’lum'), 'Noma’lum');
-});
-
-test('normalizeProfitLoss computes missing derived fields safely', () => {
-  const result = normalizeProfitLoss({
-    summary: {
-      total_revenue: 10_000_000,
-      cost_of_goods_sold: 6_000_000,
-      total_expenses: 1_500_000,
-      platform_fee: 500_000,
-      profit_data_complete: true,
-    },
-    accounting_notes: ['Barcha xarajatlar kiritilgan'],
-  });
-
-  assert.equal(result.revenue, 10_000_000);
-  assert.equal(result.cogs, 6_000_000);
-  assert.equal(result.grossProfit, 4_000_000);
-  assert.equal(result.netProfit, 2_000_000);
-  assert.equal(result.marginPercent, 20);
-  assert.equal(result.profitDataComplete, true);
-  assert.deepEqual(result.accountingNotes, ['Barcha xarajatlar kiritilgan']);
-});
-
-test('normalizeProfitLossLines preserves costMissing when COGS is null', () => {
-  const normalized = normalizeProfitLossLines({
-    items: [
-      {
-        id: 11,
-        product_name: { uz: 'Palov 1 porsiya' },
-        source: 'POS',
-        quantity: 3,
-        revenue: 105000,
-        cost: null,
-        date: '2026-04-01',
-      },
-    ],
-    pagination: { current_page: 1, total_pages: 2, total_items: 25, has_next: true },
-  });
-
-  assert.equal(normalized.items.length, 1);
-  assert.equal(normalized.items[0].title, 'Palov 1 porsiya');
-  assert.equal(normalized.items[0].costMissing, true);
-  assert.equal(normalized.items[0].profit, null);
-  assert.equal(normalized.hasNext, true);
-  assert.equal(normalized.total, 25);
 });
 
 test('normalizeMasterProducts handles array and envelope shapes', () => {
@@ -104,18 +57,28 @@ test('normalizeExpenseObligations computes overdue and pending totals', () => {
   assert.equal(res.summary.paidAmount, 500_000);
 });
 
-test('normalizeWarehouseInsights derives stock value and days remaining', () => {
+test('normalizeWarehouseInsights reads the backend contract', () => {
   const res = normalizeWarehouseInsights({
-    item: { id: 9, name: 'Un (Oliy nav)', unit: 'kg', current_quantity: 120, min_stock: 30, average_cost: 6500 },
-    stats: { avg_daily_usage: 15 },
-    linked_products: [{ product_id: 21, name: { uz: 'Patir non' }, quantity_required: 0.4, price: 8000 }],
+    item: { id: 9, name: 'Un (Oliy nav)', unit: 'kg', stock_qty: 120, average_cost: 6500, stock_value: 780000 },
+    totals: {
+      received_quantity: 200, received_amount: 1300000, sold_quantity: 70, sold_amount_estimate: null,
+      written_off_quantity: 10, added_manually_quantity: 0, used_in_products_count: 1,
+    },
+    receipts: [{ receipt_id: 3, supplier: 'Un zavodi', unit_cost: 6600, received_at: '2027-01-01T02:30:00+05:00' }],
+    movements: [
+      { id: 2, type: 'out', source: 'sale', quantity: 4, created_at: '2027-01-01T02:30:00+05:00', note: null },
+      { id: 1, type: 'in', source: 'receipt', quantity: 200, created_at: '2026-12-31T10:00:00+05:00', note: null },
+    ],
+    used_in: [{ product_id: 21, name: 'Patir non', is_active: true, quantity_required: 0.4, cost_per_unit: 2600, portions_left: 300 }],
   });
 
-  assert.equal(res.name, 'Un (Oliy nav)');
+  assert.equal(res.currentQuantity, 120);
   assert.equal(res.stockValue, 780000);
-  assert.equal(res.daysOfStockLeft, 8);
-  assert.equal(res.linkedProducts.length, 1);
+  assert.equal(res.lastCost, 6600);
+  assert.equal(res.totals?.soldQuantity, 70);
+  assert.deepEqual(res.recentMovements.map((m) => [m.label, m.quantity]), [['Sotuv', -4], ['Kirim', 200]]);
   assert.equal(res.linkedProducts[0].name, 'Patir non');
+  assert.equal(res.linkedProducts[0].portionsLeft, 300);
 });
 
 test('buildProfitLossDateRange resolves exact YYYY-MM-DD bounds for month, leap year, and full year', () => {
@@ -131,25 +94,6 @@ test('buildProfitLossDateRange resolves exact YYYY-MM-DD bounds for month, leap 
     from: '2026-01-01',
     to: '2026-12-31',
   });
-
-  const normalized = normalizeProfitLossLines({
-    items: [
-      {
-        id: 7,
-        title: 'Sut 1L',
-        category: 'POS',
-        ref: 'CHK-102',
-        amount: 14000,
-        cogs: 10000,
-        date: '2026-12-12',
-      },
-    ],
-  });
-  assert.equal(normalized.items[0].source, 'POS');
-  assert.equal(normalized.items[0].reference, 'CHK-102');
-  assert.equal(normalized.items[0].revenue, 14000);
-  assert.equal(normalized.items[0].cost, 10000);
-  assert.equal(normalized.items[0].profit, 4000);
 });
 
 test('normalizeExpenseObligations handles §20 payroll and recurring dictionary items', () => {

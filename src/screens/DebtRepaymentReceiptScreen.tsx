@@ -143,27 +143,14 @@ export const DebtRepaymentReceiptScreen: React.FC = () => {
             <div className="flex items-center justify-between pt-1">
               <span className="text-outline">Mijozga SMS chek</span>
               <span className="font-bold text-primary">
-                {receipt.smsSent ? 'Yuborildi' : 'Yuborilmadi'}
+                {receipt.smsRequested ? 'Yuborishga berildi' : 'So‘ralmagan'}
               </span>
             </div>
           </div>
 
-          {/* Crisp SVG Barcode */}
-          <div className="pt-2 flex flex-col items-center gap-1 border-t border-dashed border-surface-container-highest dark:border-slate-700">
-            <svg width="210" height="36" viewBox="0 0 210 36" className="text-on-surface dark:text-slate-200">
-              {[4, 8, 15, 19, 25, 32, 37, 45, 51, 56, 64, 71, 79, 84, 92, 99, 108, 114, 121, 130, 136, 145, 152, 160, 168, 174, 183, 191, 198].map((x, idx) => (
-                <rect
-                  key={x}
-                  x={x}
-                  y={2}
-                  width={idx % 3 === 0 ? 3 : idx % 2 === 0 ? 2 : 1.5}
-                  height={28}
-                  fill="currentColor"
-                />
-              ))}
-            </svg>
-            <span className="text-[10px] font-mono text-outline">{receipt.receiptNumber}</span>
-          </div>
+          <p className="pt-2 text-center text-[11px] font-mono text-outline border-t border-dashed border-surface-container-highest dark:border-slate-700">
+            {receipt.receiptNumber}
+          </p>
         </section>
 
         {/* Actions */}

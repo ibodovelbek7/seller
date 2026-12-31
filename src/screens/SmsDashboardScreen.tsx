@@ -1,11 +1,11 @@
-import React, { useCallback, useEffect, useState } from 'react';
+import { useServerData } from '../hooks/useServerData';
+import React from 'react';
 import { EmptyStateCard, ErrorRetryBanner } from '../components/ApiStateNotice';
 import { AppShell } from '../components/AppShell';
 import { KpiRowSkeleton, ListRowSkeleton } from '../components/Skeleton';
 import { useApp } from '../context/AppContext';
 import { formatDateShort, formatSum } from '../data/seedData';
-import { getReadableErrorMessage } from '../services/apiClient';
-import { profileNotificationsApi, type SellerSmsLogsResponseDto } from '../services/profileNotificationsApi';
+import { profileNotificationsApi } from '../services/profileNotificationsApi';
 import type { ScreenId } from '../types';
 
 
@@ -21,27 +21,16 @@ export const SmsDashboardScreen: React.FC = () => {
   const { stores, selectedStoreId, navigate } = useApp();
   const store = stores.find((s) => s.id === selectedStoreId) || stores[0];
   const storeId = store ? Number(store.id) : NaN;
-  const [data, setData] = useState<SellerSmsLogsResponseDto | null>(null);
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState<string | null>(null);
-
-  const load = useCallback(async () => {
-    if (!Number.isFinite(storeId)) return;
-    setLoading(true);
-    setError(null);
-    try {
-      setData(await profileNotificationsApi.getSmsLogs({ store_id: storeId, skip: 0, limit: 1 }));
-    } catch (err) {
-      setData(null);
-      setError(getReadableErrorMessage(err, 'SMS jurnalini yuklab bo‘lmadi'));
-    } finally {
-      setLoading(false);
-    }
-  }, [storeId]);
-
-  useEffect(() => {
-    void load();
-  }, [load]);
+  const {
+    data,
+    error,
+    isLoading: loading,
+    reload: load,
+  } = useServerData(
+    Number.isFinite(storeId) ? String(storeId) : null,
+    (signal) => profileNotificationsApi.getSmsLogs({ store_id: storeId, skip: 0, limit: 1 }, signal),
+    { errorText: 'SMS jurnalini yuklab bo‘lmadi' }
+  );
 
   const summary = data?.summary;
   const queued = summary ? Math.max(0, summary.total - summary.sent - summary.failed) : 0;
@@ -57,7 +46,7 @@ export const SmsDashboardScreen: React.FC = () => {
   return (
     <AppShell mode="stack" title="SMS xabarnomalar" subtitle={store?.name}>
       <div className="space-y-5 max-w-5xl mx-auto">
-        {error && <ErrorRetryBanner message={error} onRetry={() => void load()} />}
+        {error && <ErrorRetryBanner message={error} onRetry={() => load()} />}
 
         {loading && !data && (
           <>

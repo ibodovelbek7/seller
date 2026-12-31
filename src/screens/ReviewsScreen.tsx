@@ -6,6 +6,7 @@ import { useApp } from '../context/AppContext';
 import { formatDateTime } from '../data/seedData';
 import { getReadableErrorMessage } from '../services/apiClient';
 import { storesApi, type StoreReviewsResponseDto } from '../services/storesApi';
+import { percentShares } from '../utils/percentShares';
 
 type ReviewFilter = 'all' | 'unreplied' | '5star' | 'low';
 type ReviewDto = StoreReviewsResponseDto['items'][number];
@@ -81,10 +82,12 @@ export const ReviewsScreen: React.FC = () => {
   const canLoadMore = hasNext && (!isLow || visible.length === (items ?? []).length);
   const total = summary?.total_reviews ?? 0;
   const average = summary?.average_rating ?? store.rating;
-  const distribution = [5, 4, 3, 2, 1].map((star) => {
-    const count = summary?.distribution[String(star)] ?? 0;
-    return { star, count, pct: total > 0 ? Math.round((count / total) * 100) : 0 };
-  });
+  const starCounts = [5, 4, 3, 2, 1].map((star) => ({
+    star,
+    count: summary?.distribution[String(star)] ?? 0,
+  }));
+  const starShares = percentShares(starCounts.map((row) => row.count));
+  const distribution = starCounts.map((row, i) => ({ ...row, pct: starShares[i] }));
 
   const handleSendReply = async (reviewId: number) => {
     const text = (replyDrafts[reviewId] || '').trim();

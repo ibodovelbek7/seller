@@ -1,19 +1,15 @@
 import { getTashkentTodayIso } from '../utils/expenseMeta';
-import React, { useCallback, useEffect, useState } from 'react';
+import React, { useState } from 'react';
 import { EmptyStateCard, ErrorRetryBanner } from '../components/ApiStateNotice';
 import { AppShell } from '../components/AppShell';
 import { DailyFinanceChart } from '../components/DailyFinanceChart';
 import { KpiRowSkeleton, ListRowSkeleton } from '../components/Skeleton';
 import { useApp } from '../context/AppContext';
 import { formatSum } from '../data/seedData';
-import { getReadableErrorMessage } from '../services/apiClient';
-import {
-  financeAnalyticsApi,
-  FinanceOverviewDto,
-  StoreAnalyticsDto,
-} from '../services/financeAnalyticsApi';
-import { enrichDailyChartWithPosPayments } from '../services/financeChartLoader';
-import { buildAnalyticsQueryForPeriod, DailyChartPoint } from '../utils/chartHelpers';
+import { useServerData } from '../hooks/useServerData';
+import { financeAnalyticsApi } from '../services/financeAnalyticsApi';
+import { buildAnalyticsQueryForPeriod, withPaymentBreakdown } from '../utils/chartHelpers';
+import { percentShares } from '../utils/percentShares';
 
 const UZ_MONTHS = [
   'Yanvar',
@@ -32,56 +28,28 @@ const UZ_MONTHS = [
 
 export const StoreFinancialOverviewScreen: React.FC = () => {
   const { stores, selectedStoreId, navigate, showToast } = useApp();
-  const store = stores.find((s) => s.id === selectedStoreId) || stores[0];
+  const store = stores.find((s) => s.id === selectedStoreId);
 
   const [currentYear, currentMonth] = getTashkentTodayIso().split('-').map(Number);
   const [year, setYear] = useState<number>(currentYear);
   const [month, setMonth] = useState<number | 'all'>(currentMonth);
-  const [overview, setOverview] = useState<FinanceOverviewDto | null>(null);
-  const [analytics, setAnalytics] = useState<StoreAnalyticsDto | null>(null);
-  const [dailyChart, setDailyChart] = useState<DailyChartPoint[]>([]);
-  const [loading, setLoading] = useState<boolean>(true);
-  const [error, setError] = useState<string | null>(null);
-  const requestSeqRef = React.useRef<number>(0);
-
-  const loadFinanceData = useCallback(async () => {
-    if (!store) return;
-    const reqId = ++requestSeqRef.current;
-    setLoading(true);
-    setError(null);
-    try {
-      const analyticsQuery = buildAnalyticsQueryForPeriod(year, month);
-      const [ov, an] = await Promise.all([
-        financeAnalyticsApi.getFinanceOverview(store.id, year, month),
-        financeAnalyticsApi
-          .getStoreAnalytics(store.id, analyticsQuery)
-          .catch(() => null),
-      ]);
-      if (reqId !== requestSeqRef.current) return;
-      setOverview(ov);
-      setAnalytics(an);
-      setDailyChart(an?.daily_chart ?? []);
-      if (an?.daily_chart?.length) {
-        void enrichDailyChartWithPosPayments(store.id, an).then((enriched) => {
-          if (reqId === requestSeqRef.current) {
-            setDailyChart(enriched);
-          }
-        });
-      }
-    } catch (err) {
-      if (reqId === requestSeqRef.current) {
-        setError(getReadableErrorMessage(err, 'Moliyaviy ma’lumotlarni yuklab bo‘lmadi'));
-      }
-    } finally {
-      if (reqId === requestSeqRef.current) {
-        setLoading(false);
-      }
-    }
-  }, [store, year, month]);
-
-  useEffect(() => {
-    void loadFinanceData();
-  }, [loadFinanceData]);
+  const key = store ? `${store.id}:${year}:${month}` : null;
+  const {
+    data: overview,
+    error,
+    isLoading: loading,
+    reload: loadFinanceData,
+  } = useServerData(
+    key,
+    (signal) => financeAnalyticsApi.getFinanceOverview(store!.id, year, month, signal),
+    { errorText: 'Moliyaviy ma’lumotlarni yuklab bo‘lmadi' }
+  );
+  const chart = useServerData(
+    key,
+    (signal) =>
+      financeAnalyticsApi.getStoreAnalytics(store!.id, buildAnalyticsQueryForPeriod(year, month), signal),
+    { errorText: 'Kunlik grafikni yuklab bo‘lmadi' }
+  );
 
   if (!store) {
     return (
@@ -153,14 +121,10 @@ export const StoreFinancialOverviewScreen: React.FC = () => {
     showToast('Moliyaviy hisobot CSV yuklab olindi', 'success');
   };
 
-  const posShare =
-    overview?.pos && (overview.revenue_before_cost ?? 0) > 0
-      ? Math.round(((overview.pos.net_sales_amount ?? 0) / overview.revenue_before_cost) * 100)
-      : 0;
-  const platformShare =
-    overview?.pos && (overview.revenue_before_cost ?? 0) > 0
-      ? Math.max(0, 100 - posShare)
-      : 0;
+  const [posShare, platformShare] = percentShares([
+    overview?.pos?.net_sales_amount ?? 0,
+    overview?.platform?.total_orders_amount ?? 0,
+  ]);
 
   return (
     <AppShell
@@ -239,7 +203,10 @@ export const StoreFinancialOverviewScreen: React.FC = () => {
             </button>
             <button
               type="button"
-              onClick={() => void loadFinanceData()}
+              onClick={() => {
+                loadFinanceData();
+                chart.reload();
+              }}
               className="w-8 h-8 rounded-lg bg-surface-container-low dark:bg-slate-800 text-on-surface-variant dark:text-slate-300 hover:text-primary flex items-center justify-center cursor-pointer"
               title="Yangilash"
             >
@@ -486,11 +453,17 @@ export const StoreFinancialOverviewScreen: React.FC = () => {
               </div>
 
               <div className="lg:col-span-7">
-                <DailyFinanceChart
-                  data={dailyChart}
-                  currency={overview.currency}
-                  title="Kunlik tushum va xarajat dinamikasi"
-                />
+                {chart.error ? (
+                  <ErrorRetryBanner message={chart.error} onRetry={chart.reload} />
+                ) : chart.isLoading && !chart.data ? (
+                  <ListRowSkeleton rows={3} />
+                ) : (
+                  <DailyFinanceChart
+                    data={withPaymentBreakdown(chart.data?.daily_chart ?? [])}
+                    currency={overview.currency}
+                    title="Kunlik tushum va xarajat dinamikasi"
+                  />
+                )}
               </div>
             </div>
 

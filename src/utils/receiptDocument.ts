@@ -1,5 +1,6 @@
 import type { DebtRepaymentReceipt, PosTransaction } from '../types';
 import type { PosSaleDetailDto } from '../services/posApi';
+import { formatReceiptTime } from './dateFormat';
 import { mapPosPaymentMethodLabelUz } from './posDebtsHelpers';
 
 /** One receipt, independent of where it goes: shared image, shared text or browser print. */
@@ -20,13 +21,6 @@ interface ReceiptStore {
 
 const money = (value: number) =>
   `${Math.round(value).toString().replace(/\B(?=(\d{3})+(?!\d))/g, ' ')} so‘m`;
-
-const receiptDate = (iso: string | null | undefined, fallback = '—') => {
-  const date = iso ? new Date(iso) : null;
-  if (!date || Number.isNaN(date.getTime())) return fallback;
-  const two = (n: number) => String(n).padStart(2, '0');
-  return `${two(date.getDate())}.${two(date.getMonth() + 1)}.${date.getFullYear()} ${two(date.getHours())}:${two(date.getMinutes())}`;
-};
 
 const FOOTER = 'Xaridingiz uchun rahmat!';
 
@@ -59,7 +53,7 @@ export function buildSaleReceipt(
   const refunded = Number((detail ? detail.refunded_amount : local!.refundedAmount) ?? 0);
 
   const info: ReceiptDocument['info'] = [
-    ['Sana', detail ? receiptDate(detail.sold_at || detail.created_at) : local!.timeLabel],
+    ['Sana', detail ? formatReceiptTime(detail.sold_at || detail.created_at) : local!.timeLabel],
   ];
   const cashier = detail ? detail.cashier?.name : local!.cashierName;
   if (cashier) info.push(['Kassir', cashier]);

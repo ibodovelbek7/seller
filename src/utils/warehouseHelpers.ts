@@ -107,24 +107,6 @@ export function calculateIntakeLinesTotals(
   };
 }
 
-export function toLocalDateTimeInputValue(date = new Date()): string {
-  const pad = (n: number) => String(n).padStart(2, '0');
-  return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}T${pad(
-    date.getHours()
-  )}:${pad(date.getMinutes())}`;
-}
-
-export function localDateTimeToIso(localValue: string): string {
-  if (!localValue || !localValue.trim()) {
-    return new Date().toISOString();
-  }
-  const parsed = new Date(localValue);
-  if (Number.isNaN(parsed.getTime())) {
-    return new Date().toISOString();
-  }
-  return parsed.toISOString();
-}
-
 export function extractWarehouseItemsPage(raw: unknown): WarehouseItemsPageDto {
   if (Array.isArray(raw)) {
     const items = raw as LegacyWarehouseItemDto[];

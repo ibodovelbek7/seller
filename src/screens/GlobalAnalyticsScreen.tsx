@@ -1,11 +1,11 @@
-import React, { useCallback, useEffect, useState } from 'react';
+import React, { useState } from 'react';
 import { EmptyStateCard, ErrorRetryBanner } from '../components/ApiStateNotice';
 import { AppShell } from '../components/AppShell';
 import { KpiRowSkeleton, ListRowSkeleton } from '../components/Skeleton';
 import { useApp } from '../context/AppContext';
 import { formatSum } from '../data/seedData';
-import { getReadableErrorMessage } from '../services/apiClient';
-import { financeAnalyticsApi, MultiStoreAnalyticsDto } from '../services/financeAnalyticsApi';
+import { useServerData } from '../hooks/useServerData';
+import { financeAnalyticsApi } from '../services/financeAnalyticsApi';
 
 type GlobalPeriod = 'today' | 'week' | 'month' | 'year';
 
@@ -19,26 +19,16 @@ const PERIODS: Array<{ id: GlobalPeriod; label: string }> = [
 export const GlobalAnalyticsScreen: React.FC = () => {
   const { navigate } = useApp();
   const [period, setPeriod] = useState<GlobalPeriod>('month');
-  const [data, setData] = useState<MultiStoreAnalyticsDto | null>(null);
-  const [loading, setLoading] = useState<boolean>(true);
-  const [error, setError] = useState<string | null>(null);
-
-  const loadData = useCallback(async () => {
-    setLoading(true);
-    setError(null);
-    try {
-      const res = await financeAnalyticsApi.getMultiStoreAnalytics({ period });
-      setData(res);
-    } catch (err) {
-      setError(getReadableErrorMessage(err, 'Umumiy biznes tahlilini yuklab bo‘lmadi'));
-    } finally {
-      setLoading(false);
-    }
-  }, [period]);
-
-  useEffect(() => {
-    void loadData();
-  }, [loadData]);
+  const {
+    data,
+    error,
+    isLoading: loading,
+    reload: loadData,
+  } = useServerData(
+    period,
+    (signal) => financeAnalyticsApi.getMultiStoreAnalytics({ period }, signal),
+    { errorText: 'Umumiy biznes tahlilini yuklab bo‘lmadi' }
+  );
 
   const rankedStores = [...(data?.stores_comparison ?? [])].sort((a, b) => b.revenue - a.revenue);
   const maxRevenue = Math.max(1, ...rankedStores.map((s) => s.revenue));
@@ -72,7 +62,7 @@ export const GlobalAnalyticsScreen: React.FC = () => {
 
           <button
             type="button"
-            onClick={() => void loadData()}
+            onClick={() => loadData()}
             className="h-9 px-3 rounded-xl bg-surface-container-low dark:bg-slate-900 border border-surface-container dark:border-slate-800 text-xs font-semibold text-on-surface dark:text-white inline-flex items-center gap-1.5 cursor-pointer hover:bg-surface-container"
           >
             <span className="material-symbols-outlined text-[16px]">refresh</span>

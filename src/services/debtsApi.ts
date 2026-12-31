@@ -223,10 +223,12 @@ export const debtsApi = {
       sort?: 'highest_debt' | 'newest' | 'nearest_due_date' | 'name_asc';
       page?: number;
       limit?: number;
-    }
+    },
+    signal?: AbortSignal
   ): Promise<DebtorsListResponseDto> {
     return apiEnvelope<DebtorsListResponseDto>(`/api/v1/stores/${storeId}/debtors`, {
       query: params,
+      signal,
     });
   },
 
@@ -268,10 +270,12 @@ export const debtsApi = {
       status?: 'all' | 'active' | 'overdue' | 'partially_paid' | 'paid';
       page?: number;
       limit?: number;
-    }
+    },
+    signal?: AbortSignal
   ): Promise<DebtorDetailResponseDto> {
     return apiEnvelope<DebtorDetailResponseDto>(`/api/v1/stores/${storeId}/debtors/${debtorId}`, {
       query: params,
+      signal,
     });
   },
 

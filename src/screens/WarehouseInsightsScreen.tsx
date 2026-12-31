@@ -1,3 +1,4 @@
+import { useLatestRequest } from '../hooks/useLatestRequest';
 import React, { useCallback, useEffect, useState } from 'react';
 import { EmptyStateCard, ErrorRetryBanner } from '../components/ApiStateNotice';
 import { AppShell } from '../components/AppShell';
@@ -37,15 +38,19 @@ export const WarehouseInsightsScreen: React.FC = () => {
 
   const currentWarehouseItem = storeItems.find((w) => w.id === selectedItemId) || activeItem;
 
+  const requests = useLatestRequest();
   const loadInsights = useCallback(async () => {
     if (!store || !currentWarehouseItem) {
       setLoading(false);
+      requests.cancel();
       return;
     }
+    const { isLatest } = requests.start();
     setLoading(true);
     setError(null);
     try {
       const raw = await warehouseApi.getItemInsights(store.id, currentWarehouseItem.id);
+      if (!isLatest()) return;
       setInsights(
         normalizeWarehouseInsights(raw, {
           id: currentWarehouseItem.id,
@@ -54,13 +59,15 @@ export const WarehouseInsightsScreen: React.FC = () => {
         })
       );
     } catch (err) {
+      if (!isLatest()) return;
       setError(getReadableErrorMessage(err, 'Ombor mahsuloti tahlilini yuklab bo‘lmadi'));
     } finally {
-      setLoading(false);
+      if (isLatest()) setLoading(false);
     }
   }, [store, currentWarehouseItem]);
 
   useEffect(() => {
+    setInsights(null);
     void loadInsights();
   }, [loadInsights]);
 
@@ -92,11 +99,9 @@ export const WarehouseInsightsScreen: React.FC = () => {
     );
   }
 
+  const minStock = currentWarehouseItem.minQuantity;
   const isLowStock =
-    insights?.currentQuantity !== null &&
-    insights?.minStock !== null &&
-    insights !== null &&
-    insights.currentQuantity <= insights.minStock;
+    insights !== null && insights.currentQuantity !== null && insights.currentQuantity <= minStock;
 
   return (
     <AppShell
@@ -161,7 +166,7 @@ export const WarehouseInsightsScreen: React.FC = () => {
                     warning
                   </span>
                   <span>
-                    Qoldiq minimal me’yordan past ({insights.currentQuantity} / {insights.minStock}{' '}
+                    Qoldiq minimal me’yordan past ({insights.currentQuantity} / {minStock}{' '}
                     {insights.unit}). Yangi kirim rejalashtirish tavsiya etiladi.
                   </span>
                 </div>
@@ -180,7 +185,7 @@ export const WarehouseInsightsScreen: React.FC = () => {
                     : `${currentWarehouseItem.quantity} ${currentWarehouseItem.unit}`}
                 </div>
                 <div className="mt-1 text-[11px] text-on-surface-variant dark:text-slate-400 tabular-nums">
-                  Minimal chegara: {insights.minStock ?? currentWarehouseItem.minQuantity}{' '}
+                  Minimal chegara: {minStock}{' '}
                   {insights.unit}
                 </div>
               </div>
@@ -213,44 +218,50 @@ export const WarehouseInsightsScreen: React.FC = () => {
 
               <div className="bg-surface-container-lowest dark:bg-slate-900 rounded-2xl p-4 border border-surface-container/80 dark:border-slate-800">
                 <div className="text-xs font-medium text-on-surface-variant dark:text-slate-400">
-                  Taxminiy yetarlilik
+                  Jami sotilgan
                 </div>
                 <div className="mt-2 text-xl font-extrabold text-on-surface dark:text-white tabular-nums">
-                  {insights.daysOfStockLeft !== null ? `${insights.daysOfStockLeft} kun` : '—'}
+                  {insights.totals ? `${insights.totals.soldQuantity} ${insights.unit}` : '—'}
                 </div>
                 <div className="mt-1 text-[11px] text-on-surface-variant dark:text-slate-400 tabular-nums">
-                  {insights.avgDailyUsage !== null
-                    ? `Kunlik sarf: ${insights.avgDailyUsage} ${insights.unit}`
-                    : 'Kunlik sarf hisoblanmagan'}
+                  {insights.totals
+                    ? `Hisobdan chiqarilgan: ${insights.totals.writtenOffQuantity} ${insights.unit}`
+                    : 'Barcha davr uchun'}
                 </div>
               </div>
             </section>
 
             {/* Extra Metrics */}
-            {(insights.totalPurchasedQty !== null ||
-              insights.totalConsumedQty !== null ||
-              insights.extraMetrics.length > 0) && (
+            {(insights.totals !== null || insights.extraMetrics.length > 0) && (
               <section className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
-                {insights.totalPurchasedQty !== null && (
-                  <div className="p-3.5 rounded-xl bg-surface-container-lowest dark:bg-slate-900 border border-surface-container/80 dark:border-slate-800">
-                    <div className="text-[11px] text-on-surface-variant dark:text-slate-400">
-                      Jami kirim miqdori
+                {insights.totals &&
+                  [
+                    {
+                      label: 'Jami kirim miqdori',
+                      value: `${insights.totals.receivedQuantity} ${insights.unit}`,
+                    },
+                    { label: 'Jami kirim summasi', value: formatSum(insights.totals.receivedAmount) },
+                    ...(insights.totals.addedManuallyQuantity > 0
+                      ? [
+                          {
+                            label: 'Qo‘lda qo‘shilgan',
+                            value: `${insights.totals.addedManuallyQuantity} ${insights.unit}`,
+                          },
+                        ]
+                      : []),
+                  ].map((m) => (
+                    <div
+                      key={m.label}
+                      className="p-3.5 rounded-xl bg-surface-container-lowest dark:bg-slate-900 border border-surface-container/80 dark:border-slate-800"
+                    >
+                      <div className="text-[11px] text-on-surface-variant dark:text-slate-400">
+                        {m.label}
+                      </div>
+                      <div className="mt-1 text-sm font-bold text-on-surface dark:text-white tabular-nums">
+                        {m.value}
+                      </div>
                     </div>
-                    <div className="mt-1 text-sm font-bold text-on-surface dark:text-white tabular-nums">
-                      {insights.totalPurchasedQty} {insights.unit}
-                    </div>
-                  </div>
-                )}
-                {insights.totalConsumedQty !== null && (
-                  <div className="p-3.5 rounded-xl bg-surface-container-lowest dark:bg-slate-900 border border-surface-container/80 dark:border-slate-800">
-                    <div className="text-[11px] text-on-surface-variant dark:text-slate-400">
-                      Jami sarflangan miqdor
-                    </div>
-                    <div className="mt-1 text-sm font-bold text-on-surface dark:text-white tabular-nums">
-                      {insights.totalConsumedQty} {insights.unit}
-                    </div>
-                  </div>
-                )}
+                  ))}
                 {insights.extraMetrics.map((m) => (
                   <div
                     key={m.label}
@@ -287,13 +298,14 @@ export const WarehouseInsightsScreen: React.FC = () => {
                           </div>
                           {p.requiredQty !== null && (
                             <div className="text-xs text-on-surface-variant dark:text-slate-400 tabular-nums">
-                              Sarf: {p.requiredQty} {p.unit} / 1 dona
+                              Sarf: {p.requiredQty} {insights.unit} / 1 dona
+                              {p.portionsLeft !== null && ` • ${p.portionsLeft} donaga yetadi`}
                             </div>
                           )}
                         </div>
-                        {p.price !== null && (
+                        {p.costPerUnit !== null && (
                           <span className="text-xs font-bold text-on-surface dark:text-white tabular-nums shrink-0">
-                            {formatSum(p.price)}
+                            Tannarx: {formatSum(p.costPerUnit)}
                           </span>
                         )}
                       </div>
@@ -333,11 +345,6 @@ export const WarehouseInsightsScreen: React.FC = () => {
                           >
                             {mv.quantity > 0 ? `+${mv.quantity}` : mv.quantity} {insights.unit}
                           </div>
-                          {mv.unitCost !== null && (
-                            <div className="text-[11px] text-on-surface-variant dark:text-slate-400">
-                              {formatSum(mv.unitCost)}
-                            </div>
-                          )}
                         </div>
                       </div>
                     ))}

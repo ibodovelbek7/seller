@@ -1,16 +1,39 @@
 import React from 'react';
+import { ErrorRetryBanner } from '../components/ApiStateNotice';
 import { AppShell } from '../components/AppShell';
+import { ListRowSkeleton } from '../components/Skeleton';
 import { useApp } from '../context/AppContext';
+import { useServerData } from '../hooks/useServerData';
+import { profileNotificationsApi } from '../services/profileNotificationsApi';
+import { mapSmsLogToSmsMessage } from '../utils/smsMessage';
 
 export const SmsDetailScreen: React.FC = () => {
-  const { smsMessages, selectedSmsId, navigate, showToast } = useApp();
+  const { stores, selectedStoreId, selectedSmsId, navigate, showToast } = useApp();
 
-  const msg = smsMessages.find((m) => m.id === selectedSmsId) || smsMessages[0];
+  const store = stores.find((s) => s.id === selectedStoreId) || stores[0];
+  const { data, error, isLoading, reload } = useServerData(
+    store && selectedSmsId ? `${store.id}|${selectedSmsId}` : null,
+    (signal) =>
+      profileNotificationsApi.getSmsLogs(
+        { store_id: Number(store.id), sms_id: Number(selectedSmsId), limit: 1 },
+        signal
+      ),
+    { errorText: 'Xabarni yuklab bo‘lmadi' }
+  );
+  // Topilmasa boshqa xabar ko‘rsatilmaydi.
+  const row = data?.items.find((item) => String(item.id) === selectedSmsId);
+  const msg = row && mapSmsLogToSmsMessage(row);
 
   if (!msg) {
     return (
       <AppShell mode="stack" title="Xabar tafsilotlari">
-        <div className="p-6 text-center text-sm text-outline">Xabar topilmadi.</div>
+        {error ? (
+          <ErrorRetryBanner message={error} onRetry={() => reload()} />
+        ) : isLoading ? (
+          <ListRowSkeleton rows={3} />
+        ) : (
+          <div className="p-6 text-center text-sm text-outline">Xabar topilmadi.</div>
+        )}
       </AppShell>
     );
   }

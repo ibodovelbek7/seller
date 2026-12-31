@@ -22,8 +22,8 @@ export const PosReceiptScreen: React.FC = () => {
   const store = stores.find((s) => s.id === selectedStoreId) || stores[0];
   // A chosen sale never falls back to another one: this receipt gets printed and shared.
   const fallbackReceipt = selectedPosTransactionId
-    ? posTransactions.find((t) => t.id === selectedPosTransactionId)
-    : posTransactions.find((t) => t.storeId === store.id);
+    ? posTransactions.find((t) => t.id === selectedPosTransactionId && t.storeId === store?.id)
+    : posTransactions.find((t) => t.storeId === store?.id);
 
   const [detail, setDetail] = useState<PosSaleDetailDto | null>(null);
   const [loading, setLoading] = useState(true);
@@ -37,6 +37,7 @@ export const PosReceiptScreen: React.FC = () => {
       return;
     }
     let cancelled = false;
+    setDetail(null);
     setLoading(true);
     posApi
       .getSaleDetail(store.id, saleNumericId)

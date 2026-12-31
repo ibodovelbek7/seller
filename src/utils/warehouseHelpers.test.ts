@@ -5,10 +5,8 @@ import {
   extractWarehouseItemsPage,
   formatPaymentMethodLabel,
   getInvoiceStatusMeta,
-  localDateTimeToIso,
   mapLegacyWarehouseItemDto,
   resolveWarehouseLinkedProductId,
-  toLocalDateTimeInputValue,
 } from './warehouseHelpers';
 
 describe('warehouseHelpers', () => {
@@ -45,15 +43,6 @@ describe('warehouseHelpers', () => {
     assert.equal(getInvoiceStatusMeta('paid', 0).label, 'To‘langan');
     assert.equal(getInvoiceStatusMeta('partially_paid', 50000).label, 'Qisman to‘langan');
     assert.equal(getInvoiceStatusMeta('unpaid', 100000).label, 'To‘lanmagan');
-  });
-
-  it('formats and parses local datetime values to ISO 8601', () => {
-    const sample = new Date(2026, 11, 12, 14, 35);
-    const localStr = toLocalDateTimeInputValue(sample);
-    assert.equal(localStr, '2026-12-12T14:35');
-    const iso = localDateTimeToIso(localStr);
-    assert.ok(iso.endsWith('Z'));
-    assert.equal(new Date(iso).getFullYear(), 2026);
   });
 
   it('extracts paginated WarehouseItemListResponse and plain array payloads', () => {

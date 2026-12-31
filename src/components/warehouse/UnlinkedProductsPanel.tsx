@@ -1,3 +1,4 @@
+import { useLatestRequest } from '../../hooks/useLatestRequest';
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { EmptyStateCard, ErrorRetryBanner } from '../ApiStateNotice';
 import { SafeImage } from '../SafeImage';
@@ -87,7 +88,9 @@ export const UnlinkedProductsPanel: React.FC<UnlinkedProductsPanelProps> = ({
     setPage(1);
   }, [search, includeInactive, storeId]);
 
+  const requests = useLatestRequest();
   const fetchUnlinkedProducts = useCallback(async () => {
+    const { isLatest } = requests.start();
     setLoading(true);
     setLoadError(null);
     try {
@@ -97,6 +100,7 @@ export const UnlinkedProductsPanel: React.FC<UnlinkedProductsPanelProps> = ({
         page,
         limit: 20,
       });
+      if (!isLatest()) return;
       const fetchedItems = Array.isArray(res?.items) ? res.items : [];
       const pag = res?.pagination;
       setItems(fetchedItems);
@@ -105,22 +109,28 @@ export const UnlinkedProductsPanel: React.FC<UnlinkedProductsPanelProps> = ({
       setHasNext(Boolean(pag?.has_next));
       onSummaryCountChange(Number(pag?.total_items ?? fetchedItems.length));
     } catch (err) {
+      if (!isLatest()) return;
       setLoadError(getReadableErrorMessage(err, 'Bog‘lanmagan mahsulotlarni yuklab bo‘lmadi'));
     } finally {
-      setLoading(false);
+      if (isLatest()) setLoading(false);
     }
   }, [storeId, search, includeInactive, page, onSummaryCountChange]);
 
+  const itemRequests = useLatestRequest();
   const fetchLegacyWarehouseItems = useCallback(async () => {
     const storeIdNum = Number(storeId);
     if (!Number.isFinite(storeIdNum) || storeIdNum <= 0) {
       setLegacyWarehouseItems([]);
+      itemRequests.cancel();
       return;
     }
+    const { isLatest } = itemRequests.start();
     try {
       const list = await warehouseApi.getLegacyWarehouseItems(storeIdNum);
+      if (!isLatest()) return;
       setLegacyWarehouseItems(Array.isArray(list) ? list : []);
     } catch {
+      if (!isLatest()) return;
       setLegacyWarehouseItems([]);
     }
   }, [storeId]);

@@ -1,3 +1,4 @@
+import { tashkentInputToIso, toTashkentInput } from '../utils/dateFormat';
 import React, { useEffect, useMemo, useState } from 'react';
 import { AppShell } from '../components/AppShell';
 import { useApp } from '../context/AppContext';
@@ -7,11 +8,9 @@ import { warehouseApi } from '../services/warehouseApi';
 import {
   calculateIntakeLinesTotals,
   IntakeLineDraft,
-  localDateTimeToIso,
   mapWarehouseUnitFromApi,
   PAYMENT_METHOD_OPTIONS,
   resolveWarehouseLinkedProductId,
-  toLocalDateTimeInputValue,
   WarehousePaymentMethod,
 } from '../utils/warehouseHelpers';
 
@@ -182,11 +181,11 @@ export const WarehouseIntakeScreen: React.FC = () => {
   }, [resolvedTargetProductId, intakeProductOptions]);
 
   const [supplierId, setSupplierId] = useState('');
-  const [invoiceNumber, setInvoiceNumber] = useState(() => {
-    const seq = 42 + warehouseIntakes.length;
-    return `#NAK-${new Date().getFullYear()}-${String(seq).padStart(3, '0')}`;
-  });
-  const [receivedAtLocal, setReceivedAtLocal] = useState(() => toLocalDateTimeInputValue());
+  const [receivedAtLocal, setReceivedAtLocal] = useState(() => toTashkentInput(new Date()));
+  // Yetkazuvchi hujjatining raqami bo‘lmasa, vaqtdan olingan takrorlanmas raqam qoladi.
+  const [invoiceNumber, setInvoiceNumber] = useState(
+    () => `#NAK-${receivedAtLocal.replace(/\D/g, '').replace(/^(\d{8})/, '$1-')}`
+  );
   const [paymentMethod, setPaymentMethod] = useState<WarehousePaymentMethod>('cash');
   const [paidAmountInput, setPaidAmountInput] = useState<string>('0');
   const [note, setNote] = useState('');
@@ -402,7 +401,7 @@ export const WarehouseIntakeScreen: React.FC = () => {
         storeId: currentStore.id,
         supplierId,
         invoiceNumber: invoiceNumber.trim(),
-        receivedAtIso: localDateTimeToIso(receivedAtLocal),
+        receivedAtIso: tashkentInputToIso(receivedAtLocal),
         paymentMethod,
         paidAmount: totals.paidAmount,
         note: note.trim() || undefined,

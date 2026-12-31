@@ -1,3 +1,4 @@
+import { tashkentInputToIso } from './dateFormat';
 import type {
   AttributeDefinitionDto,
   AttributeTermDto,
@@ -399,7 +400,7 @@ function validateAndSerializeCommon(
     fd.append('preorder_lead_time', String(Math.round(input.preorderLeadTime)));
   }
   if (availMode === 'scheduled' && input.availableFrom?.trim()) {
-    fd.append('available_from', input.availableFrom.trim());
+    fd.append('available_from', tashkentInputToIso(input.availableFrom));
   }
   const availNote = cleanLocalizedObject(input.availabilityNote);
   if (availNote) {

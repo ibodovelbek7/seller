@@ -1,11 +1,11 @@
-import React, { useCallback, useEffect, useState } from 'react';
+import { useServerData } from '../hooks/useServerData';
+import React, { useState } from 'react';
 import { AppShell } from '../components/AppShell';
 import { ListRowSkeleton } from '../components/Skeleton';
 import { useApp } from '../context/AppContext';
 import { formatDateShort, formatDateTime, formatSum } from '../data/seedData';
 import {
   DebtDocumentDto,
-  DebtorDetailResponseDto,
   debtsApi,
 } from '../services/debtsApi';
 import {
@@ -34,9 +34,6 @@ export const DebtorProfileScreen: React.FC = () => {
 
   const [filter, setFilter] = useState<DocStatusFilter>('all');
   const [page, setPage] = useState(1);
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState<string | null>(null);
-  const [detail, setDetail] = useState<DebtorDetailResponseDto | null>(null);
 
   const [editOpen, setEditOpen] = useState(false);
   const [editName, setEditName] = useState('');
@@ -45,30 +42,18 @@ export const DebtorProfileScreen: React.FC = () => {
   const [editNote, setEditNote] = useState('');
   const [savingEdit, setSavingEdit] = useState(false);
 
-  const loadDetail = useCallback(async () => {
-    if (!store?.id || !Number.isFinite(debtorIdNum) || debtorIdNum <= 0) {
-      setLoading(false);
-      return;
-    }
-    setLoading(true);
-    setError(null);
-    try {
-      const res = await debtsApi.getDebtorDetail(store.id, debtorIdNum, {
-        status: filter,
-        page,
-        limit: 20,
-      });
-      setDetail(res);
-    } catch (err) {
-      setError(err instanceof Error ? err.message : 'Qarzdor ma’lumotlarini yuklab bo‘lmadi');
-    } finally {
-      setLoading(false);
-    }
-  }, [store?.id, debtorIdNum, filter, page]);
-
-  useEffect(() => {
-    void loadDetail();
-  }, [loadDetail]);
+  const scope =
+    store?.id && Number.isFinite(debtorIdNum) && debtorIdNum > 0 ? `${store.id}:${debtorIdNum}` : null;
+  const {
+    data: detail,
+    error,
+    isLoading: loading,
+    reload: loadDetail,
+  } = useServerData(
+    scope && `${scope}:${filter}:${page}`,
+    (signal) => debtsApi.getDebtorDetail(store!.id, debtorIdNum, { status: filter, page, limit: 20 }, signal),
+    { errorText: 'Qarzdor ma’lumotlarini yuklab bo‘lmadi', scope: scope ?? '' }
+  );
 
   const openEditModal = () => {
     if (!detail?.debtor) return;
@@ -104,7 +89,8 @@ export const DebtorProfileScreen: React.FC = () => {
       await debtsApi.updateDebtor(store.id, detail.debtor.id, payload);
       showToast('Qarzdor profili yangilandi', 'check_circle');
       setEditOpen(false);
-      await Promise.all([loadDetail(), refreshDebtors(store.id)]);
+      loadDetail();
+      await refreshDebtors(store.id);
     } catch (err) {
       showToast(err instanceof Error ? err.message : 'Profilni saqlab bo‘lmadi', 'error');
     } finally {
@@ -245,7 +231,7 @@ export const DebtorProfileScreen: React.FC = () => {
                   <button
                     type="button"
                     onClick={() =>
-                      sendDebtReminder({
+                      void sendDebtReminder({
                         storeId: store.id,
                         debtorId: String(debtor.id),
                         channel: 'telegram',
@@ -259,7 +245,7 @@ export const DebtorProfileScreen: React.FC = () => {
                   <button
                     type="button"
                     onClick={() =>
-                      sendDebtReminder({
+                      void sendDebtReminder({
                         storeId: store.id,
                         debtorId: String(debtor.id),
                         channel: 'sms',

@@ -2,6 +2,7 @@ import { CreateStoreButton } from '../components/CreateStoreButton';
 import { SellerPlatforms } from '../components/SellerPlatforms';
 import { PhoneVerifyModal } from '../components/PhoneVerifyModal';
 import { TelegramReminder } from '../components/TelegramReminder';
+import { getTashkentTodayIso } from '../utils/expenseMeta';
 import React, { useEffect, useState } from 'react';
 import { AppShell } from '../components/AppShell';
 import { SafeImage } from '../components/SafeImage';
@@ -38,8 +39,8 @@ const UZ_MONTHS = [
 ];
 
 function formatTodayUzLabel(): string {
-  const now = new Date();
-  return `Bugun, ${now.getDate()}-${UZ_MONTHS[now.getMonth()]}`;
+  const [, month, day] = getTashkentTodayIso().split('-').map(Number);
+  return `Bugun, ${day}-${UZ_MONTHS[month - 1]}`;
 }
 
 export const DashboardScreen: React.FC = () => {

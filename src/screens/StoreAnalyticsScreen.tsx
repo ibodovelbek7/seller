@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useState } from 'react';
+import React, { useState } from 'react';
 import { EmptyStateCard, ErrorRetryBanner } from '../components/ApiStateNotice';
 import { AppShell } from '../components/AppShell';
 import { DailyFinanceChart } from '../components/DailyFinanceChart';
@@ -7,10 +7,10 @@ import { KpiRowSkeleton, ListRowSkeleton } from '../components/Skeleton';
 import { useApp } from '../context/AppContext';
 import { formatSum } from '../data/seedData';
 import { formatQuantityWithUnit } from '../utils/orderItems';
-import { getReadableErrorMessage } from '../services/apiClient';
-import { financeAnalyticsApi, StoreAnalyticsDto } from '../services/financeAnalyticsApi';
-import { enrichDailyChartWithPosPayments } from '../services/financeChartLoader';
-import { DailyChartPoint } from '../utils/chartHelpers';
+import { useServerData } from '../hooks/useServerData';
+import { financeAnalyticsApi } from '../services/financeAnalyticsApi';
+import { withPaymentBreakdown } from '../utils/chartHelpers';
+import { percentShares } from '../utils/percentShares';
 
 type AnalyticsPeriod = 'today' | 'week' | 'month' | 'year';
 
@@ -23,46 +23,20 @@ const PERIOD_OPTIONS: Array<{ id: AnalyticsPeriod; label: string }> = [
 
 export const StoreAnalyticsScreen: React.FC = () => {
   const { stores, selectedStoreId, navigate } = useApp();
-  const store = stores.find((s) => s.id === selectedStoreId) || stores[0];
+  const store = stores.find((s) => s.id === selectedStoreId);
 
   const [period, setPeriod] = useState<AnalyticsPeriod>('month');
-  const [data, setData] = useState<StoreAnalyticsDto | null>(null);
-  const [dailyChart, setDailyChart] = useState<DailyChartPoint[]>([]);
-  const [loading, setLoading] = useState<boolean>(true);
-  const [error, setError] = useState<string | null>(null);
-  const requestSeqRef = React.useRef<number>(0);
-
-  const loadAnalytics = useCallback(async () => {
-    if (!store) return;
-    const reqId = ++requestSeqRef.current;
-    setLoading(true);
-    setError(null);
-    try {
-      const res = await financeAnalyticsApi.getStoreAnalytics(store.id, { period });
-      if (reqId !== requestSeqRef.current) return;
-      setData(res);
-      setDailyChart(res?.daily_chart ?? []);
-      if (res?.daily_chart?.length) {
-        void enrichDailyChartWithPosPayments(store.id, res).then((enriched) => {
-          if (reqId === requestSeqRef.current) {
-            setDailyChart(enriched);
-          }
-        });
-      }
-    } catch (err) {
-      if (reqId === requestSeqRef.current) {
-        setError(getReadableErrorMessage(err, 'Do‘kon tahlilini yuklab bo‘lmadi'));
-      }
-    } finally {
-      if (reqId === requestSeqRef.current) {
-        setLoading(false);
-      }
-    }
-  }, [store, period]);
-
-  useEffect(() => {
-    void loadAnalytics();
-  }, [loadAnalytics]);
+  const {
+    data,
+    error,
+    isLoading: loading,
+    reload: loadAnalytics,
+  } = useServerData(
+    store ? `${store.id}:${period}` : null,
+    (signal) => financeAnalyticsApi.getStoreAnalytics(store!.id, { period }, signal),
+    { errorText: 'Do‘kon tahlilini yuklab bo‘lmadi' }
+  );
+  const dailyChart = withPaymentBreakdown(data?.daily_chart ?? []);
 
   if (!store) {
     return (
@@ -100,10 +74,7 @@ export const StoreAnalyticsScreen: React.FC = () => {
     : [];
   const topProducts = Array.isArray(data?.top_products) ? data.top_products : [];
 
-  const totalSourceRevenue = Math.max(
-    1,
-    revenueSources.reduce((acc, s) => acc + s.amount, 0)
-  );
+  const sourceShares = percentShares(revenueSources.map((s) => s.amount));
 
   return (
     <AppShell
@@ -257,8 +228,8 @@ export const StoreAnalyticsScreen: React.FC = () => {
                   To‘lov manbalari bo‘yicha tushum
                 </h3>
                 <div className="space-y-3">
-                  {revenueSources.map((src) => {
-                    const pct = Math.round((src.amount / totalSourceRevenue) * 100);
+                  {revenueSources.map((src, index) => {
+                    const pct = sourceShares[index];
                     return (
                       <div key={src.label} className="space-y-1.5">
                         <div className="flex items-center justify-between text-xs">

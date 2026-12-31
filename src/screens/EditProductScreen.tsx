@@ -1,3 +1,4 @@
+import { toTashkentInput } from '../utils/dateFormat';
 import React, { useEffect, useState } from 'react';
 import { AppShell } from '../components/AppShell';
 import { SafeImage } from '../components/SafeImage';
@@ -249,7 +250,7 @@ export const EditProductScreen: React.FC = () => {
           setPreorderLeadTime(
             detail.preorder_lead_time != null ? String(detail.preorder_lead_time) : ''
           );
-          setAvailableFrom(detail.available_from ? String(detail.available_from).slice(0, 16) : '');
+          setAvailableFrom(detail.available_from ? toTashkentInput(detail.available_from) : '');
           if (detail.availability_note && typeof detail.availability_note === 'object') {
             setAvailabilityNoteUz(detail.availability_note.uz || '');
           }

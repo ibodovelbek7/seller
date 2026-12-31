@@ -1,4 +1,5 @@
-import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import { useServerData } from '../hooks/useServerData';
+import React, { useMemo, useState } from 'react';
 import { EmptyStateCard, ErrorRetryBanner } from '../components/ApiStateNotice';
 import { AppShell } from '../components/AppShell';
 import { KpiRowSkeleton, ListRowSkeleton } from '../components/Skeleton';
@@ -16,7 +17,6 @@ import {
 } from '../utils/expenseMeta';
 import {
   ExpenseObligationItem,
-  NormalizedExpenseObligations,
   normalizeExpenseObligations,
   ObligationStatus,
 } from '../utils/reportNormalizers';
@@ -38,32 +38,24 @@ export const ExpenseObligationsScreen: React.FC = () => {
 
   const [selectedMonth, setSelectedMonth] = useState<string>(() => getTashkentMonthKey());
   const [filter, setFilter] = useState<ObligationFilter>('all');
-  const [data, setData] = useState<NormalizedExpenseObligations | null>(null);
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState<string | null>(null);
+  const {
+    data,
+    error,
+    isLoading: loading,
+    reload: loadObligations,
+  } = useServerData(
+    store ? `${store.id}:${selectedMonth}` : null,
+    async (signal) =>
+      normalizeExpenseObligations(
+        await expensesApi.getObligations(store!.id, { month: selectedMonth }, signal)
+      ),
+    { errorText: 'Xarajat majburiyatlarini yuklab bo‘lmadi' }
+  );
 
   const [confirmPayItem, setConfirmPayItem] = useState<ExpenseObligationItem | null>(null);
   const [payingId, setPayingId] = useState<string | null>(null);
 
   const todayIso = getTashkentTodayIso();
-
-  const loadObligations = useCallback(async () => {
-    if (!store?.id) return;
-    setLoading(true);
-    setError(null);
-    try {
-      const raw = await expensesApi.getObligations(store.id, { month: selectedMonth });
-      setData(normalizeExpenseObligations(raw));
-    } catch (err) {
-      setError(getReadableErrorMessage(err, 'Xarajat majburiyatlarini yuklab bo‘lmadi'));
-    } finally {
-      setLoading(false);
-    }
-  }, [store?.id, selectedMonth]);
-
-  useEffect(() => {
-    void loadObligations();
-  }, [loadObligations]);
 
   const handleConfirmRecurringPay = async () => {
     if (!store?.id || !confirmPayItem?.recurringId) return;
@@ -75,7 +67,8 @@ export const ExpenseObligationsScreen: React.FC = () => {
         'check_circle'
       );
       setConfirmPayItem(null);
-      await Promise.all([loadObligations(), refreshExpenses(store.id)]);
+      loadObligations();
+      await refreshExpenses(store.id);
     } catch (err) {
       showToast(getReadableErrorMessage(err, 'To‘lovni qayd etib bo‘lmadi'), 'error');
     } finally {

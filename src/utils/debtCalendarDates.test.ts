@@ -39,7 +39,7 @@ test('staff audit records at Tashkent midnight match the local date filter', () 
       { log_id: 1, action: 'pos.sale', created_at: '2026-12-31T19:00:00Z', title: 'Sale', amount: 100, ip_address: null },
       { log_id: 2, action: 'pos.sale', created_at: '2026-12-31T18:59:00Z', title: 'Sale', amount: 100, ip_address: null },
     ],
-  }, '1', '2', Date.parse('2027-01-01T02:30:00+05:00'));
+  }, '1', Date.parse('2027-01-01T02:30:00+05:00'));
   assert.deepEqual(events.map(event => event.datePeriod), ['today', 'yesterday']);
   assert.deepEqual(events.map(event => event.timeLabel), ['00:00', '23:59']);
 });

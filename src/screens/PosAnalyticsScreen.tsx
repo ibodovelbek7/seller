@@ -1,50 +1,34 @@
-import React, { useCallback, useEffect, useState } from 'react';
+import React, { useState } from 'react';
 import { AppShell } from '../components/AppShell';
 import { CardGridSkeleton } from '../components/Skeleton';
 import { useApp } from '../context/AppContext';
 import { formatDateShort, formatSum } from '../data/seedData';
 import { MissingCostNotice } from '../components/MissingCostNotice';
 import { formatQuantityWithUnit } from '../utils/orderItems';
-import {
-  financeAnalyticsApi,
-  StoreAnalyticsDto,
-} from '../services/financeAnalyticsApi';
+import { EmptyStateCard } from '../components/ApiStateNotice';
+import { useServerData } from '../hooks/useServerData';
+import { financeAnalyticsApi } from '../services/financeAnalyticsApi';
+import { percentShares } from '../utils/percentShares';
 
 type AnalyticsPeriod = 'today' | 'week' | 'month' | 'year';
 
 export const PosAnalyticsScreen: React.FC = () => {
   const { stores, selectedStoreId, navigate } = useApp();
 
-  const store = stores.find((s) => s.id === selectedStoreId) || stores[0];
+  const store = stores.find((s) => s.id === selectedStoreId);
   const [period, setPeriod] = useState<AnalyticsPeriod>('today');
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState<string | null>(null);
-  const [analytics, setAnalytics] = useState<StoreAnalyticsDto | null>(null);
-  const [activeHour, setActiveHour] = useState<string | null>(null);
-
-  const fetchAnalytics = useCallback(async () => {
-    if (!store?.id) return;
-    setLoading(true);
-    setError(null);
-    try {
-      const res = await financeAnalyticsApi.getStoreAnalytics(store.id, { period });
-      setAnalytics(res);
-      if (res.hourly_peak_hours?.length > 0) {
-        const peak = [...res.hourly_peak_hours].sort((a, b) => b.revenue - a.revenue)[0];
-        setActiveHour(peak.hour);
-      } else {
-        setActiveHour(null);
-      }
-    } catch (err) {
-      setError(err instanceof Error ? err.message : 'Analitika ma’lumotlarini yuklab bo‘lmadi');
-    } finally {
-      setLoading(false);
-    }
-  }, [store?.id, period]);
-
-  useEffect(() => {
-    void fetchAnalytics();
-  }, [fetchAnalytics]);
+  const {
+    data: analytics,
+    error,
+    isLoading: loading,
+    reload,
+  } = useServerData(
+    store ? `${store.id}:${period}` : null,
+    (signal) => financeAnalyticsApi.getStoreAnalytics(store!.id, { period }, signal),
+    { errorText: 'Analitika ma’lumotlarini yuklab bo‘lmadi' }
+  );
+  // Foydalanuvchi soat tanlamaguncha eng ko‘p tushum bo‘lgan soat ko‘rsatiladi.
+  const [pickedHour, setPickedHour] = useState<{ period: string; hour: string } | null>(null);
 
   const kpi = analytics?.kpi;
   const revSource = analytics?.revenue_by_source;
@@ -57,16 +41,35 @@ export const PosAnalyticsScreen: React.FC = () => {
   const debtVal = Number(revSource?.pos_debt_nasiya ?? 0);
   const onlineVal = Number(revSource?.online_orders ?? 0);
   const unallocatedVal = Number(revSource?.pos_unallocated ?? 0);
-  const sourceDenom = Math.max(1, cashVal + cardVal + debtVal + onlineVal + unallocatedVal);
-
-  const cashPct = Math.round((cashVal / sourceDenom) * 100);
-  const cardPct = Math.round((cardVal / sourceDenom) * 100);
-  const debtPct = Math.round((debtVal / sourceDenom) * 100);
-  const onlinePct = Math.round((onlineVal / sourceDenom) * 100);
+  const [cashPct, cardPct, debtPct, onlinePct, unallocatedPct] = percentShares([
+    cashVal,
+    cardVal,
+    debtVal,
+    onlineVal,
+    unallocatedVal,
+  ]);
 
   const maxHourly = Math.max(1, ...hourlySlots.map((h) => h.revenue));
+  const peakSlot = hourlySlots.reduce<(typeof hourlySlots)[number] | null>(
+    (best, slot) => (slot.revenue > (best?.revenue ?? 0) ? slot : best),
+    null
+  );
   const selectedSlot =
-    hourlySlots.find((s) => s.hour === activeHour) || hourlySlots[0] || null;
+    hourlySlots.find((s) => pickedHour?.period === period && s.hour === pickedHour.hour) ?? peakSlot;
+
+  if (!store) {
+    return (
+      <AppShell mode="stack" title="Kassa & Do‘kon Analitikasi">
+        <EmptyStateCard
+          icon="bar_chart"
+          title="Do‘kon topilmadi"
+          description="Tahlilni ko‘rish uchun avval do‘kon tanlang."
+          actionLabel="Do‘konlar ro‘yxati"
+          onAction={() => navigate('stores')}
+        />
+      </AppShell>
+    );
+  }
 
   return (
     <AppShell
@@ -121,7 +124,7 @@ export const PosAnalyticsScreen: React.FC = () => {
             <p className="text-xs font-semibold text-error">{error}</p>
             <button
               type="button"
-              onClick={() => void fetchAnalytics()}
+              onClick={reload}
               className="h-9 px-4 rounded-xl bg-error text-on-error text-xs font-bold cursor-pointer"
             >
               Qayta yuklash
@@ -213,27 +216,33 @@ export const PosAnalyticsScreen: React.FC = () => {
                 <div className="bg-sky-500 h-full" style={{ width: `${cardPct}%` }} />
                 <div className="bg-amber-400 h-full" style={{ width: `${debtPct}%` }} />
                 <div className="bg-indigo-500 h-full" style={{ width: `${onlinePct}%` }} />
+                <div className="bg-slate-400 h-full" style={{ width: `${unallocatedPct}%` }} />
               </div>
               <div className="grid grid-cols-2 sm:grid-cols-5 gap-2.5 text-xs pt-1">
                 <div className="p-2.5 rounded-xl bg-surface-container-low dark:bg-slate-800">
                   <span className="text-outline block">Kassa Naqd</span>
                   <strong className="tabular-nums">{formatSum(cashVal)} so‘m</strong>
+                  <span className="text-outline tabular-nums"> · {cashPct}%</span>
                 </div>
                 <div className="p-2.5 rounded-xl bg-surface-container-low dark:bg-slate-800">
                   <span className="text-outline block">Kassa Karta</span>
                   <strong className="tabular-nums">{formatSum(cardVal)} so‘m</strong>
+                  <span className="text-outline tabular-nums"> · {cardPct}%</span>
                 </div>
                 <div className="p-2.5 rounded-xl bg-surface-container-low dark:bg-slate-800">
                   <span className="text-outline block">Nasiya</span>
                   <strong className="tabular-nums text-amber-600">{formatSum(debtVal)} so‘m</strong>
+                  <span className="text-outline tabular-nums"> · {debtPct}%</span>
                 </div>
                 <div className="p-2.5 rounded-xl bg-surface-container-low dark:bg-slate-800">
                   <span className="text-outline block">Onlayn buyurtma</span>
                   <strong className="tabular-nums text-indigo-600">{formatSum(onlineVal)} so‘m</strong>
+                  <span className="text-outline tabular-nums"> · {onlinePct}%</span>
                 </div>
                 <div className="p-2.5 rounded-xl bg-surface-container-low dark:bg-slate-800">
                   <span className="text-outline block">Taqsimlanmagan</span>
                   <strong className="tabular-nums">{formatSum(unallocatedVal)} so‘m</strong>
+                  <span className="text-outline tabular-nums"> · {unallocatedPct}%</span>
                 </div>
               </div>
             </section>
@@ -258,13 +267,13 @@ export const PosAnalyticsScreen: React.FC = () => {
               {hourlySlots.length > 0 && (
                 <div className="flex items-end gap-1.5 sm:gap-2.5 h-44 pt-4">
                   {hourlySlots.map((slot) => {
-                    const pct = Math.max(10, Math.round((slot.revenue / maxHourly) * 100));
+                    const pct = slot.revenue > 0 ? Math.max(3, (slot.revenue / maxHourly) * 100) : 0;
                     const isActive = selectedSlot?.hour === slot.hour;
                     return (
                       <button
                         key={slot.hour}
                         type="button"
-                        onClick={() => setActiveHour(slot.hour)}
+                        onClick={() => setPickedHour({ period, hour: slot.hour })}
                         className="flex-1 flex flex-col items-center gap-1.5 h-full justify-end cursor-pointer group"
                       >
                         <div className="w-full flex-1 flex items-end">

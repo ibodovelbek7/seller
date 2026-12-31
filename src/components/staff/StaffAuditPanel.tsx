@@ -1,149 +1,34 @@
-import { getTashkentTodayIso } from '../../utils/expenseMeta';
-import React, { useEffect, useMemo, useState } from 'react';
-import { useApp } from '../../context/AppContext';
-import { getReadableErrorMessage } from '../../services/apiClient';
-import { staffApi } from '../../services/staffApi';
-import { StaffAuditEvent, StaffMember } from '../../types';
-import { mapActivityLogsToAuditEvents } from '../../utils/staffHelpers';
+import React, { useState } from 'react';
+import { ActivityDate, useStaffActivity } from '../../hooks/useStaffActivity';
+import { StaffActivityQuery } from '../../services/staffApi';
+import { StaffMember } from '../../types';
+import { ErrorRetryBanner } from '../ApiStateNotice';
+import { ExportButtons } from '../ExportButtons';
+import { Pager } from '../Pager';
 
 interface StaffAuditPanelProps {
   storeId: string;
   member: StaffMember;
 }
 
-type BackendActionFilter = 'all' | 'pos' | 'warehouse' | 'order' | 'settings';
-type DateRangeFilter = 'all' | 'today' | 'yesterday' | '7d';
-
-function toIsoDate(d: Date): string {
-  return getTashkentTodayIso(d);
-}
-
 export const StaffAuditPanel: React.FC<StaffAuditPanelProps> = ({ storeId, member }) => {
-  const { showToast } = useApp();
-
-  const [actionFilter, setActionFilter] = useState<BackendActionFilter>('all');
-  const [dateFilter, setDateFilter] = useState<DateRangeFilter>('all');
-  const [events, setEvents] = useState<StaffAuditEvent[]>([]);
-  const [totalCount, setTotalCount] = useState(0);
-  const [loading, setLoading] = useState(false);
-  const [error, setError] = useState<string | null>(null);
-
-  useEffect(() => {
-    const staffIdNum = Number(member.id);
-    if (!Number.isFinite(staffIdNum) || staffIdNum <= 0) {
-      setEvents([]);
-      setTotalCount(0);
-      return;
-    }
-
-    let cancelled = false;
-    setLoading(true);
-    setError(null);
-
-    const now = new Date();
-    let fromDate: string | undefined;
-    let toDate: string | undefined;
-    if (dateFilter === 'today') {
-      fromDate = toIsoDate(now);
-      toDate = toIsoDate(now);
-    } else if (dateFilter === 'yesterday') {
-      const y = new Date(now.getTime() - 86400000);
-      fromDate = toIsoDate(y);
-      toDate = toIsoDate(y);
-    } else if (dateFilter === '7d') {
-      const w = new Date(now.getTime() - 6 * 86400000);
-      fromDate = toIsoDate(w);
-      toDate = toIsoDate(now);
-    }
-
-    staffApi
-      .getActivityLogs(storeId, staffIdNum, {
-        action_type: actionFilter,
-        from_date: fromDate,
-        to_date: toDate,
-        page: 1,
-        limit: 50,
-      })
-      .then((res) => {
-        if (cancelled) return;
-        const mapped = mapActivityLogsToAuditEvents(res, storeId, member.id);
-        setEvents(mapped);
-        setTotalCount(res?.pagination?.total ?? mapped.length);
-      })
-      .catch((err) => {
-        if (cancelled) return;
-        setEvents([]);
-        setTotalCount(0);
-        setError(getReadableErrorMessage(err, 'Audit yozuvlarini yuklab bo‘lmadi'));
-      })
-      .finally(() => {
-        if (!cancelled) setLoading(false);
-      });
-
-    return () => {
-      cancelled = true;
-    };
-  }, [storeId, member.id, actionFilter, dateFilter]);
-
-  const grouped = useMemo(() => {
-    const map = new Map<string, StaffAuditEvent[]>();
-    events.forEach((ev) => {
-      const list = map.get(ev.dayGroupLabel) || [];
-      list.push(ev);
-      map.set(ev.dayGroupLabel, list);
-    });
-    return Array.from(map.entries());
-  }, [events]);
-
-  const handleExportCsv = () => {
-    if (events.length === 0) {
-      showToast('Eksport qilish uchun yozuvlar yo‘q', 'info');
-      return;
-    }
-    const header = ['Sana', 'Vaqt', 'Kod', 'Tur', 'Sarlavha', 'Harakat', 'Summa', 'Manzil'];
-    const rows = events.map((ev) => [
-      ev.dayGroupLabel,
-      ev.timeLabel,
-      ev.referenceCode || '',
-      ev.badgeLabel,
-      ev.title,
-      ev.description,
-      ev.amountLabel || '',
-      ev.deviceLabel || '',
-    ]);
-    const csv = [header, ...rows]
-      .map((r) => r.map((cell) => `"${String(cell).replace(/"/g, '""')}"`).join(','))
-      .join('\n');
-    const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement('a');
-    a.href = url;
-    a.download = `audit_${member.id}_${toIsoDate(new Date())}.csv`;
-    a.click();
-    URL.revokeObjectURL(url);
-    showToast('Audit jurnali CSV formatida yuklandi', 'download');
-  };
+  const [actionFilter, setActionFilter] = useState<StaffActivityQuery['action_type']>('all');
+  const [dateFilter, setDateFilter] = useState<ActivityDate>('all');
+  const journal = useStaffActivity(storeId, member.id, actionFilter, dateFilter);
 
   return (
     <div className="space-y-4">
       <div className="flex items-center justify-between gap-2 flex-wrap">
         <div>
           <h4 className="text-sm font-bold text-on-surface dark:text-white">
-            Faoliyat auditi ({totalCount} ta yozuv)
+            Faoliyat auditi {journal.loaded ? `(${journal.total} ta yozuv)` : ''}
           </h4>
           <p className="text-xs text-outline dark:text-slate-400 mt-0.5">
             {member.fullName} tomonidan bajarilgan barcha server amallari jurnali.
           </p>
         </div>
 
-        <button
-          type="button"
-          onClick={handleExportCsv}
-          className="h-8 px-3 rounded-lg border border-surface-container dark:border-slate-700 bg-surface-container-low dark:bg-slate-800 hover:border-primary/40 text-xs font-semibold text-on-surface dark:text-white inline-flex items-center gap-1.5 cursor-pointer"
-        >
-          <span className="material-symbols-outlined text-[16px] text-primary">download</span>
-          <span>CSV</span>
-        </button>
+        <ExportButtons {...journal.exportProps} />
       </div>
 
       {/* Filters Row */}
@@ -199,17 +84,15 @@ export const StaffAuditPanel: React.FC<StaffAuditPanelProps> = ({ storeId, membe
       </div>
 
       {/* Logs Content */}
-      {error ? (
-        <div className="rounded-xl border border-error/25 bg-error-container/40 dark:bg-red-950/30 p-3.5 text-xs text-on-error-container dark:text-red-200">
-          {error}
-        </div>
-      ) : loading ? (
+      {journal.error ? (
+        <ErrorRetryBanner message={journal.error} onRetry={journal.reload} />
+      ) : !journal.loaded ? (
         <div className="space-y-2">
           {[1, 2, 3].map((i) => (
             <div key={i} className="h-14 rounded-xl skeleton-shimmer" />
           ))}
         </div>
-      ) : grouped.length === 0 ? (
+      ) : journal.days.length === 0 ? (
         <div className="rounded-xl border border-surface-container dark:border-slate-800 p-8 text-center space-y-1.5">
           <span className="material-symbols-outlined text-[28px] text-outline">history_toggle_off</span>
           <div className="text-xs font-bold text-on-surface dark:text-white">
@@ -221,7 +104,7 @@ export const StaffAuditPanel: React.FC<StaffAuditPanelProps> = ({ storeId, membe
         </div>
       ) : (
         <div className="space-y-4 max-h-[460px] overflow-y-auto pr-1">
-          {grouped.map(([dayLabel, dayEvents]) => (
+          {journal.days.map(({ day: dayLabel, items: dayEvents }) => (
             <div key={dayLabel} className="space-y-2">
               <div className="text-[11px] font-bold text-outline dark:text-slate-400">
                 {dayLabel}
@@ -272,6 +155,7 @@ export const StaffAuditPanel: React.FC<StaffAuditPanelProps> = ({ storeId, membe
           ))}
         </div>
       )}
+      <Pager info={journal.pageInfo} onPage={journal.setPage} disabled={journal.isLoading} />
     </div>
   );
 };

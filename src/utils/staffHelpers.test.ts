@@ -254,7 +254,7 @@ test('mapActivityLogsToAuditEvents maps backend activity log items cleanly', () 
   };
 
   const nowMs = Date.parse('2026-12-10T12:00:00Z');
-  const events = mapActivityLogsToAuditEvents(dto, '1', '7', nowMs);
+  const events = mapActivityLogsToAuditEvents(dto, '1', nowMs);
   assert.equal(events.length, 1);
   assert.equal(events[0].referenceCode, '#LOG-501');
   assert.equal(events[0].category, 'pos');

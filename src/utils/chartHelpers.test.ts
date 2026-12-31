@@ -1,6 +1,5 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import type { PosSalesHistoryItemDto } from '../services/posApi';
 import {
   buildActiveLineSeries,
   buildAnalyticsQueryForPeriod,
@@ -10,41 +9,8 @@ import {
   computeNiceChartScale,
   formatChartDateUz,
   formatCompactSumUz,
-  mergePosSalesIntoDailyChart,
+  withPaymentBreakdown,
 } from './chartHelpers';
-
-function makeSale(overrides: Partial<PosSalesHistoryItemDto>): PosSalesHistoryItemDto {
-  return {
-    id: 1,
-    receipt_number: 'CHK-1',
-    total_amount: 100_000,
-    subtotal_amount: 100_000,
-    discount_amount: 0,
-    final_amount: 100_000,
-    totals_reconciliation_required: false,
-    payment_method: 'cash',
-    legacy_payment_method: null,
-    status: 'completed',
-    items_count: 1,
-    cashier: null,
-    customer: null,
-    created_at: '2026-12-08T09:00:00Z',
-    sold_at: '2026-12-08T09:00:00Z',
-    offline_id: null,
-    shift_id: 1,
-    paid_amount: 100_000,
-    change_amount: 0,
-    cash_amount: 100_000,
-    card_amount: 0,
-    debt_amount: 0,
-    refunded_amount: 0,
-    net_amount: 100_000,
-    unallocated_amount: 0,
-    payment_data_complete: true,
-    refunded_quantities: {},
-    ...overrides,
-  };
-}
 
 test('computeNiceChartScale produces evenly spaced rounded ticks covering maxValue', () => {
   const scale = computeNiceChartScale(1_380_000, 4);
@@ -107,25 +73,10 @@ test('buildAnalyticsQueryForPeriod returns month/year for current period and cus
   });
 });
 
-test('mergePosSalesIntoDailyChart splits POS daily revenue into cash, card, debt, and skips refunded sales', () => {
-  const merged = mergePosSalesIntoDailyChart(
-    [
-      { date: '2026-12-08', pos_revenue: 550_000, online_revenue: 150_000, expenses: 50_000, net_profit: 300_000, profit_data_complete: true },
-      { date: '2026-12-09', pos_revenue: 0, online_revenue: 100_000, expenses: 0, net_profit: 40_000, profit_data_complete: true },
-    ],
-    [
-      makeSale({ id: 1, sold_at: '2026-12-08T10:00:00Z', cash_amount: 300_000, card_amount: 0, debt_amount: 0, final_amount: 300_000, net_amount: 300_000 }),
-      makeSale({ id: 2, sold_at: '2026-12-08T20:00:00Z', payment_method: 'mix', cash_amount: 100_000, card_amount: 150_000, debt_amount: 0, final_amount: 250_000, net_amount: 250_000 }),
-      makeSale({ id: 3, status: 'refunded', sold_at: '2026-12-08T12:00:00Z', cash_amount: 999_000, final_amount: 999_000, net_amount: 0 }),
-    ]
-  );
-
-  // 2026-12-08T20:00:00Z in Tashkent (+5) is 2026-12-09 01:00! Wait: test UTC+5 boundary explicitly:
-  // id 1: 10:00Z -> 15:00 Tashkent (Dec 08) => cash 300k
-  // id 2: 20:00Z -> 01:00 Tashkent (Dec 09) => wait, let's verify!
-  assert.equal(merged[0].pos_cash, 300_000);
-  assert.equal(merged[0].pos_unallocated, 250_000);
-  assert.equal(merged[1].pos_card, 150_000);
+test('withPaymentBreakdown keeps the amounts of the server and marks only days that have them', () => {
+  const day = { date: '2026-12-08', pos_revenue: 400, online_revenue: 0, expenses: 0, net_profit: null, profit_data_complete: false };
+  const split = { ...day, pos_cash: 100, pos_card: 100, pos_debt_nasiya: 140, pos_unallocated: 60 };
+  assert.deepEqual(withPaymentBreakdown([day, split]), [day, { ...split, has_payment_breakdown: true }]);
 });
 
 test('buildActiveLineSeries creates only payment/flow lines that actually occurred in the period', () => {

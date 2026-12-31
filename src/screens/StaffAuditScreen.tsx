@@ -1,15 +1,13 @@
-import { getTashkentTodayIso } from '../utils/expenseMeta';
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useMemo, useState } from 'react';
+import { ErrorRetryBanner } from '../components/ApiStateNotice';
 import { AppShell } from '../components/AppShell';
 import { ListRowSkeleton } from '../components/Skeleton';
 import { useApp } from '../context/AppContext';
-import { getReadableErrorMessage } from '../services/apiClient';
-import { staffApi } from '../services/staffApi';
-import { StaffAuditCategory, StaffAuditEvent } from '../types';
-import { mapActivityLogsToAuditEvents } from '../utils/staffHelpers';
-
-type DateFilter = 'all' | 'today' | 'yesterday' | '7d';
-type ActionTypeFilter = 'all' | 'pos' | 'warehouse' | 'order' | 'settings';
+import { ExportButtons } from '../components/ExportButtons';
+import { Pager } from '../components/Pager';
+import { ActivityDate, useStaffActivity } from '../hooks/useStaffActivity';
+import { StaffActivityQuery } from '../services/staffApi';
+import { StaffAuditCategory } from '../types';
 
 const CATEGORY_META: Record<
   StaffAuditCategory,
@@ -53,148 +51,27 @@ const CATEGORY_META: Record<
   },
 };
 
-function computeDateRange(filter: DateFilter): { from_date?: string; to_date?: string } {
-  if (filter === 'all') return {};
-  const now = new Date();
-  const fmt = (d: Date) => getTashkentTodayIso(d);
-  if (filter === 'today') {
-    const s = fmt(now);
-    return { from_date: s, to_date: s };
-  }
-  if (filter === 'yesterday') {
-    const y = new Date(now.getTime() - 86400000);
-    const s = fmt(y);
-    return { from_date: s, to_date: s };
-  }
-  const weekAgo = new Date(now.getTime() - 7 * 86400000);
-  return { from_date: fmt(weekAgo), to_date: fmt(now) };
-}
-
 export const StaffAuditScreen: React.FC = () => {
   const {
     stores,
     selectedStoreId,
     staffMembers,
     selectedStaffId,
-    showToast,
   } = useApp();
 
-  const store = stores.find((s) => s.id === selectedStoreId) || stores[0];
+  const store = stores.find((s) => s.id === selectedStoreId);
   const storeStaff = useMemo(
     () => (store ? staffMembers.filter((m) => m.storeId === store.id) : []),
     [staffMembers, store?.id]
   );
 
-  const [activeStaffId, setActiveStaffId] = useState<string>(
-    selectedStaffId && storeStaff.some((m) => m.id === selectedStaffId)
-      ? selectedStaffId
-      : storeStaff[0]?.id || 'all'
-  );
-  const [dateFilter, setDateFilter] = useState<DateFilter>('all');
-  const [actionType, setActionType] = useState<ActionTypeFilter>('all');
-  const [events, setEvents] = useState<StaffAuditEvent[]>([]);
-  const [loading, setLoading] = useState(false);
-  const [error, setError] = useState<string | null>(null);
-
-  useEffect(() => {
-    if (activeStaffId === 'all' && selectedStaffId && storeStaff.some((m) => m.id === selectedStaffId)) {
-      setActiveStaffId(selectedStaffId);
-    }
-  }, [selectedStaffId, storeStaff]);
-
-  useEffect(() => {
-    if (!store) return;
-    const targets =
-      activeStaffId === 'all'
-        ? storeStaff
-        : storeStaff.filter((m) => m.id === activeStaffId);
-
-    if (targets.length === 0) {
-      setEvents([]);
-      return;
-    }
-
-    let cancelled = false;
-    setLoading(true);
-    setError(null);
-
-    const { from_date, to_date } = computeDateRange(dateFilter);
-
-    Promise.allSettled(
-      targets.map(async (st) => {
-        const res = await staffApi.getActivityLogs(store.id, Number(st.id), {
-          action_type: actionType,
-          from_date,
-          to_date,
-          page: 1,
-          limit: 50,
-        });
-        return mapActivityLogsToAuditEvents(res, store.id, st.id).map((ev) => ({
-          ...ev,
-          metaPrimaryLabel: activeStaffId === 'all' ? 'Xodim' : undefined,
-          metaPrimaryValue: activeStaffId === 'all' ? st.fullName : undefined,
-        }));
-      })
-    )
-      .then((results) => {
-        if (cancelled) return;
-        const merged: StaffAuditEvent[] = [];
-        let firstErr: unknown = null;
-        for (const r of results) {
-          if (r.status === 'fulfilled') merged.push(...r.value);
-          else if (!firstErr) firstErr = r.reason;
-        }
-        setEvents(merged);
-        if (merged.length === 0 && firstErr) {
-          setError(getReadableErrorMessage(firstErr, 'Faoliyat jurnalini yuklab bo‘lmadi'));
-        }
-      })
-      .finally(() => {
-        if (!cancelled) setLoading(false);
-      });
-
-    return () => {
-      cancelled = true;
-    };
-  }, [store?.id, storeStaff, activeStaffId, actionType, dateFilter]);
-
-  const activeMember = storeStaff.find((m) => m.id === activeStaffId) || storeStaff[0];
-
-  const groupedByDay = useMemo(() => {
-    const groups: { day: string; items: StaffAuditEvent[] }[] = [];
-    events.forEach((ev) => {
-      const existing = groups.find((g) => g.day === ev.dayGroupLabel);
-      if (existing) existing.items.push(ev);
-      else groups.push({ day: ev.dayGroupLabel, items: [ev] });
-    });
-    return groups;
-  }, [events]);
-
-  const handleExportCsv = () => {
-    const rows = [
-      ['ID', 'Kod', 'Sarlavha', 'Harakat', 'Vaqt', 'Sana', 'Summa', 'IP'].join(','),
-      ...events.map((e) =>
-        [
-          e.id,
-          e.referenceCode,
-          `"${e.title}"`,
-          `"${e.description}"`,
-          e.timeLabel,
-          `"${e.dayGroupLabel}"`,
-          `"${e.amountLabel || '-'}"`,
-          `"${e.deviceLabel || '-'}"`,
-        ].join(',')
-      ),
-    ].join('\n');
-    const blob = new Blob([rows], { type: 'text/csv;charset=utf-8;' });
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement('a');
-    a.href = url;
-    a.download = `xodim-auditi-${activeMember?.fullName.replace(/\s+/g, '-') || 'filial'}.csv`;
-    a.click();
-    URL.revokeObjectURL(url);
-    showToast('Audit hisoboti .CSV formatda yuklandi', 'download');
-  };
+  // Do‘kon almashsa avvalgi do‘konning xodimi tanlangan bo‘lib qolmaydi.
+  const [pickedStaffId, setActiveStaffId] = useState<string>(selectedStaffId || 'all');
+  const activeMember = storeStaff.find((m) => m.id === pickedStaffId);
+  const activeStaffId = activeMember?.id ?? 'all';
+  const [dateFilter, setDateFilter] = useState<ActivityDate>('all');
+  const [actionType, setActionType] = useState<StaffActivityQuery['action_type']>('all');
+  const journal = useStaffActivity(store?.id, activeMember?.id ?? null, actionType, dateFilter);
 
   const initials = activeMember
     ? (activeMember.fullName || 'X')
@@ -218,16 +95,6 @@ export const StaffAuditScreen: React.FC = () => {
     <AppShell
       mode="stack"
       title="Xodim Faoliyati Auditi"
-      rightAction={
-        <button
-          type="button"
-          onClick={handleExportCsv}
-          className="px-3 h-9 rounded-full bg-surface-container-low dark:bg-slate-800 text-primary dark:text-emerald-400 text-xs font-semibold flex items-center gap-1 cursor-pointer"
-        >
-          <span className="material-symbols-outlined text-[17px]">download</span>
-          <span className="hidden sm:inline">.CSV</span>
-        </button>
-      }
     >
       <div className="flex flex-col gap-4 pb-12 max-w-4xl mx-auto">
         {/* Staff Selector */}
@@ -286,7 +153,7 @@ export const StaffAuditScreen: React.FC = () => {
 
             <div className="px-3 py-1.5 rounded-xl bg-surface-container-low dark:bg-slate-800 text-center shrink-0">
               <div className="text-base font-bold text-primary tabular-nums leading-tight">
-                {events.length}
+                {journal.loaded ? journal.total : '—'}
               </div>
               <div className="text-[10px] font-semibold uppercase tracking-wider text-outline">
                 Operatsiya
@@ -325,7 +192,7 @@ export const StaffAuditScreen: React.FC = () => {
                 { id: 'today', label: 'Bugun', icon: 'calendar_today' },
                 { id: 'yesterday', label: 'Kecha' },
                 { id: '7d', label: 'Oxirgi 7 kun' },
-              ] as { id: DateFilter; label: string; icon?: string }[]
+              ] as { id: ActivityDate; label: string; icon?: string }[]
             ).map((d) => (
               <button
                 key={d.id}
@@ -351,7 +218,7 @@ export const StaffAuditScreen: React.FC = () => {
                 { id: 'warehouse', label: 'Ombor' },
                 { id: 'order', label: 'Buyurtmalar' },
                 { id: 'settings', label: 'Sozlamalar' },
-              ] as { id: ActionTypeFilter; label: string }[]
+              ] as { id: StaffActivityQuery['action_type']; label: string }[]
             ).map((cat) => (
               <button
                 key={cat.id}
@@ -369,11 +236,9 @@ export const StaffAuditScreen: React.FC = () => {
           </div>
         </section>
 
-        {error && (
-          <div className="rounded-2xl bg-error-container/60 dark:bg-red-950/40 border border-error/20 p-4 text-xs font-medium text-on-error-container dark:text-red-200">
-            {error}
-          </div>
-        )}
+        <ExportButtons {...journal.exportProps} />
+
+        {journal.error && <ErrorRetryBanner message={journal.error} onRetry={journal.reload} />}
 
         {/* Timeline Feed */}
         <section className="space-y-3">
@@ -384,9 +249,9 @@ export const StaffAuditScreen: React.FC = () => {
             <span className="text-[11px] text-outline">Vaqt mintaqasi: UTC+5 (Toshkent)</span>
           </div>
 
-          {loading ? (
+          {journal.error ? null : !journal.loaded ? (
             <ListRowSkeleton rows={3} />
-          ) : groupedByDay.length === 0 ? (
+          ) : journal.days.length === 0 ? (
             <div className="bg-surface-container-lowest dark:bg-slate-900 rounded-2xl p-8 text-center border border-surface-container/60 dark:border-slate-800">
               <span className="material-symbols-outlined text-[32px] text-outline">
                 history_toggle_off
@@ -395,7 +260,7 @@ export const StaffAuditScreen: React.FC = () => {
             </div>
           ) : (
             <div className="relative space-y-5">
-              {groupedByDay.map((group) => (
+              {journal.days.map((group) => (
                 <div key={group.day} className="space-y-3">
                   <div className="flex items-center justify-center">
                     <span className="px-3 py-1 rounded-full bg-surface-container dark:bg-slate-800 text-on-surface-variant dark:text-slate-300 text-[11px] font-semibold">
@@ -484,31 +349,7 @@ export const StaffAuditScreen: React.FC = () => {
               ))}
             </div>
           )}
-        </section>
-
-        {/* Export & Compliance Footer */}
-        <section className="bg-surface-container-lowest dark:bg-slate-900 rounded-2xl p-4 sm:p-5 border border-surface-container/70 dark:border-slate-800 space-y-3">
-          <div className="flex items-center gap-3">
-            <div className="w-10 h-10 rounded-xl bg-primary-fixed text-on-primary-fixed flex items-center justify-center shrink-0">
-              <span className="material-symbols-outlined text-[20px]">file_download</span>
-            </div>
-            <div className="min-w-0 flex-1">
-              <h4 className="text-sm font-bold text-on-surface dark:text-white">
-                Audit Hisobotini Yuklab Olish
-              </h4>
-              <p className="text-xs text-outline dark:text-slate-400">
-                Barcha yozuvlar server audit logidan olingan
-              </p>
-            </div>
-            <button
-              type="button"
-              onClick={handleExportCsv}
-              className="px-3.5 h-10 rounded-xl bg-surface-container-low dark:bg-slate-800 hover:bg-surface-container text-xs font-bold text-primary flex items-center gap-1.5 cursor-pointer shrink-0"
-            >
-              <span className="material-symbols-outlined text-[17px]">table_view</span>
-              <span>.CSV Eksport</span>
-            </button>
-          </div>
+          <Pager info={journal.pageInfo} onPage={journal.setPage} disabled={journal.isLoading} />
         </section>
       </div>
     </AppShell>

@@ -16,9 +16,18 @@ const PARTS = new Intl.DateTimeFormat('en-GB', {
   hourCycle: 'h23',
 });
 
+/**
+ * Faqat sana ("2026-12-29") shu kunning o‘zi bo‘lib qoladi; mintaqasi yozilmagan vaqt esa
+ * brauzer emas, Toshkent vaqti deb o‘qiladi.
+ */
+export function parseBusinessTime(value: string): Date {
+  const text = value.trim().replace(' ', 'T');
+  if (/^\d{4}-\d{2}-\d{2}$/.test(text)) return new Date(`${text}T12:00:00+05:00`);
+  return new Date(/T.*(Z|[+-]\d{2}(:?\d{2})?)$/i.test(text) ? text : `${text}+05:00`);
+}
+
 function tashkentParts(value: string): Record<string, string> | null {
-  // Faqat sana kelsa ("2026-12-29"), kun mintaqa sabab surilib ketmasin.
-  const parsed = new Date(/^\d{4}-\d{2}-\d{2}$/.test(value) ? `${value}T12:00:00+05:00` : value);
+  const parsed = parseBusinessTime(value);
   if (Number.isNaN(parsed.getTime())) return null;
   return Object.fromEntries(PARTS.formatToParts(parsed).map((part) => [part.type, part.value]));
 }
@@ -43,4 +52,23 @@ export function formatDateTime(value: DateInput): string {
 export function formatTime(value: string | Date): string {
   const parts = tashkentParts(typeof value === 'string' ? value : value.toISOString());
   return parts ? `${parts.hour}:${parts.minute}` : '—';
+}
+
+/** 31.12.2026 23:59 — chek va hujjatlar uchun */
+export function formatReceiptTime(value: DateInput): string {
+  const parts = value ? tashkentParts(value) : null;
+  if (!parts) return '—';
+  return `${parts.day}.${parts.month.padStart(2, '0')}.${parts.year} ${parts.hour}:${parts.minute}`;
+}
+
+/** `datetime-local` maydoni uchun Toshkent vaqti: 2026-12-31T23:59 */
+export function toTashkentInput(value: string | Date): string {
+  const parts = tashkentParts(typeof value === 'string' ? value : value.toISOString());
+  if (!parts) return '';
+  return `${parts.year}-${parts.month.padStart(2, '0')}-${parts.day}T${parts.hour}:${parts.minute}`;
+}
+
+/** `datetime-local` maydonidagi Toshkent vaqtini serverga aniq mintaqa bilan beradi. */
+export function tashkentInputToIso(value: string): string {
+  return parseBusinessTime(value).toISOString();
 }

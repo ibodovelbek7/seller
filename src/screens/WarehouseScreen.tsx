@@ -1,3 +1,4 @@
+import { useLatestRequest } from '../hooks/useLatestRequest';
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { EmptyStateCard, ErrorRetryBanner } from '../components/ApiStateNotice';
 import { AppShell } from '../components/AppShell';
@@ -82,18 +83,23 @@ export const WarehouseScreen: React.FC = () => {
   const [deleteTarget, setDeleteTarget] = useState<WarehouseItem | null>(null);
   const [unlinkedTotal, setUnlinkedTotal] = useState(0);
 
+  const countRequests = useLatestRequest();
   const loadUnlinkedCount = useCallback(async () => {
     if (!currentStore) {
       setUnlinkedTotal(0);
+      countRequests.cancel();
       return;
     }
+    const { isLatest } = countRequests.start();
     try {
       const res = await warehouseApi.getProductsWithoutIngredients(currentStore.id, {
         page: 1,
         limit: 1,
       });
+      if (!isLatest()) return;
       setUnlinkedTotal(Number(res?.pagination?.total_items ?? res?.items?.length ?? 0));
     } catch {
+      if (!isLatest()) return;
       // Keep previous count if background count check fails
     }
   }, [currentStore]);
@@ -131,12 +137,15 @@ export const WarehouseScreen: React.FC = () => {
       toDate !== '' ||
       invoicePage > 1);
 
+  const invoiceRequests = useLatestRequest();
   const loadFilteredInvoices = useCallback(async () => {
     if (!currentStore || !hasCustomInvoiceFilters) {
       setFilteredOverview(null);
       setInvoicesError(null);
+      invoiceRequests.cancel();
       return;
     }
+    const { isLatest } = invoiceRequests.start();
     setInvoicesLoading(true);
     setInvoicesError(null);
     try {
@@ -149,11 +158,13 @@ export const WarehouseScreen: React.FC = () => {
         page: invoicePage,
         limit: 20,
       });
+      if (!isLatest()) return;
       setFilteredOverview(res);
     } catch (err) {
+      if (!isLatest()) return;
       setInvoicesError(getReadableErrorMessage(err, 'Nakladnoylar ro‘yxatini yuklab bo‘lmadi'));
     } finally {
-      setInvoicesLoading(false);
+      if (isLatest()) setInvoicesLoading(false);
     }
   }, [currentStore, hasCustomInvoiceFilters, search, supplierFilter, statusFilter, fromDate, toDate, invoicePage]);
 

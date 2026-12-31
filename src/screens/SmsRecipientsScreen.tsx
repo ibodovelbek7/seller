@@ -1,62 +1,62 @@
-import React, { useMemo, useState } from 'react';
+import React, { useState } from 'react';
+import { ErrorRetryBanner } from '../components/ApiStateNotice';
 import { AppShell } from '../components/AppShell';
+import { Pager } from '../components/Pager';
+import { ListRowSkeleton } from '../components/Skeleton';
 import { useApp } from '../context/AppContext';
-import { formatSum } from '../data/seedData';
+import { useDebouncedValue } from '../hooks/useDebouncedValue';
+import { useServerData } from '../hooks/useServerData';
+import { profileNotificationsApi } from '../services/profileNotificationsApi';
 import { SmsRecipientRole } from '../types';
+import { formatReceiptTime } from '../utils/dateFormat';
+import { maskPhone, SMS_ROLE_LABELS, smsTypeLabel } from '../utils/smsLabels';
+
+const PAGE_LIMIT = 30;
 
 export const SmsRecipientsScreen: React.FC = () => {
-  const { smsMessages, navigate } = useApp();
-  const [search, setSearch] = useState('');
+  const { stores, selectedStoreId, navigate } = useApp();
+  const [searchInput, setSearch] = useState('');
   const [roleFilter, setRoleFilter] = useState<'all' | SmsRecipientRole>('all');
+  const store = stores.find((s) => s.id === selectedStoreId) || stores[0];
+  const search = useDebouncedValue(searchInput.trim());
+  const scope = [store?.id ?? '', roleFilter, search].join('|');
+  const [pageState, setPageState] = useState({ scope, page: 1 });
+  const page = pageState.scope === scope ? pageState.page : 1;
+  const { data, error, isLoading, reload } = useServerData(
+    store ? `${scope}|${page}` : null,
+    (signal) =>
+      profileNotificationsApi.getSmsRecipients(
+        {
+          store_id: Number(store.id),
+          role: roleFilter === 'all' ? undefined : roleFilter,
+          search: search || undefined,
+          page,
+          limit: PAGE_LIMIT,
+        },
+        signal
+      ),
+    { scope, errorText: 'Qabul qiluvchilarni yuklab bo‘lmadi' }
+  );
 
-  const recipients = useMemo(() => {
-    const map = new Map<
-      string,
-      {
-        key: string;
-        name: string;
-        role: SmsRecipientRole;
-        maskedPhone: string;
-        totalCount: number;
-        deliveredCount: number;
-        categories: Record<string, number>;
-        lastDate: string;
-      }
-    >();
-
-    for (const msg of smsMessages) {
-      const key = `${msg.recipientPhone}-${msg.recipientRole}`;
-      const existing = map.get(key);
-      if (!existing) {
-        map.set(key, {
-          key,
-          name: msg.recipientName,
-          role: msg.recipientRole,
-          maskedPhone: msg.maskedPhone,
-          totalCount: 1,
-          deliveredCount: msg.status === 'delivered' ? 1 : 0,
-          categories: { [msg.purposeTitle]: 1 },
-          lastDate: msg.dateLabel,
-        });
-      } else {
-        existing.totalCount += 1;
-        if (msg.status === 'delivered') existing.deliveredCount += 1;
-        existing.categories[msg.purposeTitle] = (existing.categories[msg.purposeTitle] || 0) + 1;
-      }
+  const recipients = (data?.items ?? []).map((item) => {
+    // Bir xil nomli turlar bitta yorliqda jamlanadi
+    const categories: Record<string, number> = {};
+    for (const kind of item.kinds) {
+      const label = smsTypeLabel(kind.sms_type, kind.sms_category);
+      categories[label] = (categories[label] ?? 0) + kind.count;
     }
-
-    return Array.from(map.values()).sort((a, b) => b.totalCount - a.totalCount);
-  }, [smsMessages]);
-
-  const filtered = recipients.filter((r) => {
-    const matchesRole = roleFilter === 'all' || r.role === roleFilter;
-    const q = search.trim().toLowerCase();
-    const matchesQuery =
-      !q || r.name.toLowerCase().includes(q) || r.maskedPhone.toLowerCase().includes(q);
-    return matchesRole && matchesQuery;
+    return {
+      key: `${item.phone_number}-${item.role}`,
+      phone: item.phone_number,
+      name: SMS_ROLE_LABELS[item.role],
+      role: item.role,
+      maskedPhone: maskPhone(item.phone_number),
+      totalCount: item.total,
+      deliveredCount: item.sent,
+      categories,
+      lastDate: formatReceiptTime(item.last_at),
+    };
   });
-
-  const totalMessages = filtered.reduce((a, r) => a + r.totalCount, 0);
 
   const roleLabels: Record<SmsRecipientRole, { label: string; badge: string }> = {
     debtor: { label: 'Qarzdor', badge: 'bg-rose-100 text-rose-700 dark:bg-rose-950/60 dark:text-rose-300' },
@@ -76,9 +76,9 @@ export const SmsRecipientsScreen: React.FC = () => {
             </span>
             <input
               type="text"
-              value={search}
+              value={searchInput}
               onChange={(e) => setSearch(e.target.value)}
-              placeholder="Rol yoki telefon raqami bo‘yicha qidirish..."
+              placeholder="Telefon raqami bo‘yicha qidirish..."
               className="w-full h-11 pl-10 pr-4 rounded-xl bg-surface-container-low dark:bg-slate-800 text-sm text-on-surface dark:text-white focus:outline-none focus:ring-2 focus:ring-primary"
             />
           </div>
@@ -120,9 +120,11 @@ export const SmsRecipientsScreen: React.FC = () => {
         {/* Spend Share Bento Summary */}
         <div className="rounded-2xl bg-gradient-to-r from-primary to-primary-container text-on-primary p-4 shadow-sm flex items-center justify-between gap-4">
           <div>
-            <div className="text-xs text-white/80">Tanlangan guruh bo‘yicha jami aloqa</div>
+            <div className="text-xs text-white/80">Tanlangan guruh bo‘yicha oxirgi 30 kun</div>
             <div className="text-xl font-extrabold mt-0.5 tabular-nums">
-              {filtered.length} ta raqam · {formatSum(totalMessages)} ta SMS
+              {data
+                ? `${data.summary.recipients} ta raqam · ${data.summary.messages} ta SMS`
+                : '—'}
             </div>
           </div>
           <button
@@ -136,8 +138,10 @@ export const SmsRecipientsScreen: React.FC = () => {
 
         {/* Recipient Cards */}
         <div className="space-y-3">
-          {filtered.map((rec) => {
-            const deliveryPct = Math.round((rec.deliveredCount / Math.max(1, rec.totalCount)) * 100);
+          {error && <ErrorRetryBanner message={error} onRetry={() => reload()} />}
+          {isLoading && !data && <ListRowSkeleton rows={4} />}
+          {recipients.map((rec) => {
+            const deliveryPct = Math.floor((rec.deliveredCount / Math.max(1, rec.totalCount)) * 100);
             const initials = rec.name
               .split(' ')
               .slice(0, 2)
@@ -217,7 +221,7 @@ export const SmsRecipientsScreen: React.FC = () => {
                   <button
                     type="button"
                     onClick={() =>
-                      navigate('sms-history', { smsRecipientFilter: rec.maskedPhone })
+                      navigate('sms-history', { smsRecipientFilter: rec.phone })
                     }
                     className="px-3 py-1.5 rounded-xl bg-secondary-container/70 hover:bg-secondary-container text-on-secondary-container text-xs font-bold flex items-center gap-1 cursor-pointer"
                   >
@@ -229,12 +233,18 @@ export const SmsRecipientsScreen: React.FC = () => {
             );
           })}
 
-          {filtered.length === 0 && (
+          {data && recipients.length === 0 && (
             <div className="bg-surface-container-lowest dark:bg-slate-900 rounded-2xl p-8 text-center text-sm text-outline">
               So‘rov bo‘yicha qabul qiluvchilar topilmadi.
             </div>
           )}
         </div>
+
+        <Pager
+          info={data?.pagination}
+          onPage={(next) => setPageState({ scope, page: next })}
+          disabled={isLoading}
+        />
       </div>
     </AppShell>
   );

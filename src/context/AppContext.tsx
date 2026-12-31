@@ -1,5 +1,4 @@
 import React, { createContext, useCallback, useContext, useEffect, useReducer, useRef, useState } from 'react';
-import { maskPhone, SMS_ROLE_LABELS, smsRecipientRole, smsTypeLabel } from '../utils/smsLabels';
 import { formatDateShort, formatDateTime, formatSum } from '../data/seedData';
 import { formatTime } from '../utils/dateFormat';
 import {
@@ -41,13 +40,13 @@ import {
   profileNotificationsApi,
   SellerNotificationItemDto,
   SellerProfileDataDto,
-  SellerSmsLogsResponseDto,
   SellerStatisticsDto,
 } from '../services/profileNotificationsApi';
 import { PayrollDashboardDto, staffApi } from '../services/staffApi';
 import { StoreListItemDto, StoreUpdateFields, storesApi } from '../services/storesApi';
 import { SupplierDto, warehouseApi, WarehouseInvoiceDto, WarehouseProductDto } from '../services/warehouseApi';
 import { ApiSyncState, nasiyaPosReducer } from '../store/nasiyaPosStore';
+import { debtReminder } from '../utils/debtReminder';
 import {
   formatWorkingHoursSummary,
   tashkentWeekdayIndex,
@@ -118,7 +117,6 @@ import {
   OwnerProfile,
   PayrollRecord,
   PosCheckoutDraft,
-  PosDrawerMovement,
   PosReceiptItem,
   PosShiftSession,
   PosTransaction,
@@ -128,11 +126,6 @@ import {
   RoleTemplateKey,
   SalaryChangeAudit,
   ScreenId,
-  SmsCategory,
-  SmsChannel,
-  SmsMessage,
-  SmsRecipientRole,
-  StaffAuditEvent,
   StaffInvitation,
   StaffMember,
   StaffRole,
@@ -862,53 +855,6 @@ function mapProfileDtoToOwnerProfile(dto: SellerProfileDataDto): OwnerProfile {
   };
 }
 
-function mapSmsLogToSmsMessage(
-  item: SellerSmsLogsResponseDto['items'][number]
-): SmsMessage {
-  const status: SmsMessage['status'] =
-    item.send_status?.toLowerCase() === 'sent' || item.send_status?.toLowerCase() === 'delivered'
-      ? 'delivered'
-      : item.send_status?.toLowerCase() === 'failed'
-      ? 'failed'
-      : 'pending';
-  const role = smsRecipientRole(item.recipient_role, item.sms_category);
-  const purpose = smsTypeLabel(item.sms_type, item.sms_category);
-  const cat: SmsMessage['category'] =
-    item.sms_category?.includes('debt')
-      ? 'debt'
-      : item.sms_category?.includes('order')
-      ? 'order'
-      : 'staff';
-
-  return {
-    id: String(item.id),
-    storeId: String(item.store_id),
-    externalId: `#SMS-${item.id}`,
-    channel: 'sms',
-    provider: 'SMS',
-    recipientName: SMS_ROLE_LABELS[role],
-    recipientRole: role,
-    recipientPhone: item.phone_number,
-    maskedPhone: maskPhone(item.phone_number),
-    purposeTitle: purpose,
-    category: cat,
-    referenceCode: item.order_id ? `#${item.order_id}` : undefined,
-    body: item.message_text || '—',
-    templateName: purpose,
-    encoding: 'UTF-8',
-    charCount: (item.message_text || '').length,
-    segments: 1,
-    cost: 0,
-    status,
-    dlrCode: item.send_status?.toUpperCase() || 'SENT',
-    errorReason: item.send_fail_reason || undefined,
-    dateLabel: formatDateTime(item.created_at),
-    deliveredAtLabel: formatDateTime(item.created_at),
-    cashierName: item.store_name || '',
-    createdAt: new Date(item.created_at).getTime() || Date.now(),
-  };
-}
-
 interface AppContextValue {
   isAuthenticated: boolean;
   userRole: string | null;
@@ -998,7 +944,6 @@ interface AppContextValue {
   payrollError: string | null;
   payrollRecords: PayrollRecord[];
   salaryAuditLogs: SalaryChangeAudit[];
-  staffAuditEvents: StaffAuditEvent[];
   telegramBot: TelegramBotState;
   warehouseItems: WarehouseItem[];
   suppliers: Supplier[];
@@ -1006,7 +951,6 @@ interface AppContextValue {
   warehouseSummary: WarehouseOverviewSummary | null;
   warehouseLoading: boolean;
   warehouseError: string | null;
-  smsMessages: SmsMessage[];
   filters: ProductFilterState;
   quickStockProductId: string | null;
   filterSheetOpen: boolean;
@@ -1096,7 +1040,6 @@ interface AppContextValue {
     debtorId: string;
     debtorName?: string;
     debtorPhone?: string;
-    previousDebt?: number;
     amount: number;
     method: NasiyaPayment['method'];
     mode: 'fifo' | 'manual';
@@ -1244,18 +1187,14 @@ interface AppContextValue {
   sendDebtReminder: (payload: {
     storeId: string;
     debtorId: string;
-    docId?: string;
+    /** Bitta hujjat bo‘yicha eslatma; berilmasa mijozning butun qarzi. */
+    remaining?: number;
+    dueDate?: string | null;
     channel: 'sms' | 'telegram';
-  }) => void;
+  }) => Promise<void>;
   recordRecurringExpensePayment: (payload: {
     recurringId: string;
   }) => Promise<{ expense_id: number; next_due_date: string } | null>;
-  addPosCashMovement: (payload: {
-    storeId: string;
-    type: 'cash_in' | 'encashment';
-    amount: number;
-    reason: string;
-  }) => void;
   updateStaffSalary: (params: {
     storeId?: string;
     staffId: string;
@@ -1269,7 +1208,6 @@ interface AppContextValue {
     reason: string;
     onError?: (message: string) => void;
   }) => Promise<boolean>;
-  resendStaffInvitation: (invitationId: string) => Promise<void>;
   removeStaffMember: (staffId: string) => Promise<void>;
   saveStaffPermissions: (
     staffId: string,
@@ -1293,6 +1231,21 @@ interface AppContextValue {
 }
 
 const AppContext = createContext<AppContextValue | null>(null);
+
+const emptyCheckoutDraft = (): PosCheckoutDraft => ({
+  paymentChannel: 'cash',
+  cardSubTab: 'pos',
+  mixCashAmount: 0,
+  mixCardAmount: 0,
+  initialPaid: 0,
+  initialPayMethod: 'Naqd',
+  dueDateLabel: '7 kun ichida',
+  dueIsoDate: getTashkentTodayIso(new Date(Date.now() + 7 * 86400000)),
+  debtorId: null,
+  newDebtor: null,
+  debtNote: '',
+  sendSms: true,
+});
 
 export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
   const loadUiPrefs = () => {
@@ -1419,7 +1372,6 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   const [payrollError, setPayrollError] = useState<string | null>(null);
   const [payrollRecords, setPayrollRecords] = useState<PayrollRecord[]>([]);
   const [salaryAuditLogs, setSalaryAuditLogs] = useState<SalaryChangeAudit[]>([]);
-  const [staffAuditEvents, setStaffAuditEvents] = useState<StaffAuditEvent[]>([]);
   const [telegramBot, setTelegramBot] = useState<TelegramBotState>(DEFAULT_TELEGRAM_BOT_STATE);
   const [warehouseItems, setWarehouseItems] = useState<WarehouseItem[]>([]);
   const [suppliers, setSuppliers] = useState<Supplier[]>([]);
@@ -1427,7 +1379,6 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   const [warehouseSummary, setWarehouseSummary] = useState<WarehouseOverviewSummary | null>(null);
   const [warehouseLoading, setWarehouseLoading] = useState<boolean>(false);
   const [warehouseError, setWarehouseError] = useState<string | null>(null);
-  const [smsMessages, setSmsMessages] = useState<SmsMessage[]>([]);
 
   const [filters, setFilters] = useState<ProductFilterState>(DEFAULT_FILTERS);
   const [quickStockProductId, setQuickStockProductId] = useState<string | null>(null);
@@ -1436,20 +1387,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   const [posCart, setPosCart] = useState<PosReceiptItem[]>(prefs?.posCart ?? []);
   const [posDiscount, setPosDiscount] = useState<number>(prefs?.posDiscount ?? 0);
   const [posOrderNote, setPosOrderNote] = useState<string>(prefs?.posOrderNote ?? '');
-  const [posCheckoutDraft, setPosCheckoutDraft] = useState<PosCheckoutDraft>({
-    paymentChannel: 'cash',
-    cardSubTab: 'pos',
-    mixCashAmount: 0,
-    mixCardAmount: 0,
-    initialPaid: 0,
-    initialPayMethod: 'Naqd',
-    dueDateLabel: '7 kun ichida',
-    dueIsoDate: getTashkentTodayIso(new Date(Date.now() + 7 * 86400000)),
-    debtorId: null,
-    newDebtor: null,
-    debtNote: '',
-    sendSms: true,
-  });
+  const [posCheckoutDraft, setPosCheckoutDraft] = useState<PosCheckoutDraft>(emptyCheckoutDraft);
 
   const lastEventIdRef = useRef<string | null>(null);
   const sseAbortRef = useRef<AbortController | null>(null);
@@ -1543,14 +1481,12 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     setPayrollDashboard(null);
     setPayrollError(null);
     setPayrollRecords([]);
-    setStaffAuditEvents([]);
     setWarehouseItems([]);
     setSuppliers([]);
     setWarehouseIntakes([]);
     setWarehouseSummary(null);
     setWarehouseLoading(false);
     setWarehouseError(null);
-    setSmsMessages([]);
     setPosCart([]);
     setPosDiscount(0);
     setPosOrderNote('');
@@ -1560,7 +1496,15 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   const requestLogout = useCallback(() => setLogoutConfirmOpen(true), []);
   const cancelLogout = useCallback(() => setLogoutConfirmOpen(false), []);
 
+  // Chiqib ketgan sotuvchining kech javobi keyingi kirgan sotuvchi ekraniga tushmasin.
+  const dropPendingRequests = useCallback(() => {
+    for (const name of Object.keys(requestVersions.current)) requestVersions.current[name] += 1;
+    ordersRequestRef.current += 1;
+    setOrdersLoading(false);
+  }, []);
+
   const logout = useCallback(() => {
+    dropPendingRequests();
     setLogoutConfirmOpen(false);
     sseAbortRef.current?.abort();
     sseAbortRef.current = null;
@@ -1579,10 +1523,11 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     clearDomainState();
     setScreen('login');
     setHistory(['login']);
-  }, [clearDomainState]);
+  }, [clearDomainState, dropPendingRequests]);
 
   useEffect(() => {
     apiConfig.setOnAuthExpired(() => {
+      dropPendingRequests();
       sseAbortRef.current?.abort();
       lastBootstrappedTokenRef.current = null;
       bootstrapInFlightRef.current = null;
@@ -1592,12 +1537,58 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       showToast('Sessiya muddati tugadi. Qayta kiring.', 'lock_clock');
     });
     return () => apiConfig.setOnAuthExpired(null);
-  }, [showToast]);
+  }, [showToast, dropPendingRequests]);
+
+  const selectedStoreIdRef = useRef(selectedStoreId);
+  selectedStoreIdRef.current = selectedStoreId;
+
+  // Umumiy ro‘yxatlar bitta do‘konniki: kech kelgan eski javob yoki almashtirilgan do‘kon javobi yozilmaydi.
+  const requestVersions = useRef<Record<string, number>>({});
+  const beginRequest = useCallback((name: string, storeId?: string) => {
+    const version = (requestVersions.current[name] ?? 0) + 1;
+    requestVersions.current[name] = version;
+    const isLatest = () => requestVersions.current[name] === version;
+    return {
+      isLatest,
+      isCurrent: () =>
+        isLatest() && (storeId === undefined || storeId === selectedStoreIdRef.current),
+    };
+  }, []);
+
+  const cartStoreRef = useRef(selectedStoreId);
+  useEffect(() => {
+    // Savat narxi va mahsuloti bitta do‘konniki: boshqa do‘kon kassasiga o‘tib ketmaydi.
+    if (cartStoreRef.current && cartStoreRef.current !== selectedStoreId) {
+      setPosCart([]);
+      setPosDiscount(0);
+      setPosOrderNote('');
+      setPosCheckoutDraft(emptyCheckoutDraft());
+    }
+    cartStoreRef.current = selectedStoreId;
+    setDashboardSummary(null);
+    setPosCurrentShift(null);
+    setPosSalesSummary(null);
+    setDebtorsSummary(null);
+    setWarehouseSummary(null);
+    setWarehouseIntakes([]);
+    setSuppliers([]);
+    setExpenseCategories([]);
+    setExpenses([]);
+    setRecurringExpenses([]);
+    setStaffMembers([]);
+    setStaffSummary(null);
+    setStaffInvitations([]);
+    setCustomRoles([]);
+    setPayrollDashboard(null);
+    setPayrollRecords([]);
+  }, [selectedStoreId]);
 
   const refreshNotifications = useCallback(async () => {
     if (!apiConfig.getAccessToken()) return;
+    const request = beginRequest('notifications');
     try {
       const res = await profileNotificationsApi.getNotifications({ page: 1, limit: 20 });
+      if (!request.isCurrent()) return;
       const flat = res.notifications_grouped.flatMap((g) => g.items.map(mapNotificationDto));
       setNotifications(flat);
       setUnreadNotificationsCount(res.summary?.unread_count ?? 0);
@@ -1608,6 +1599,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
 
   const refreshStores = useCallback(async () => {
     if (!apiConfig.getAccessToken()) return;
+    const request = beginRequest('stores');
     setStoresLoading(true);
     setStoresError(null);
     try {
@@ -1625,6 +1617,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
           });
         }
       }
+      if (!request.isCurrent()) return;
       setStores(mapped);
       setStoresNoticeBanner(res.summary?.notice_banner || null);
       setSelectedStoreId((prev) => {
@@ -1635,6 +1628,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       // Fallback for worker accounts whose stores come from auth/me assigned_stores
       try {
         const me = await authApi.getMe();
+        if (!request.isCurrent()) return;
         setAuthUser(me);
         if (Array.isArray(me.assigned_stores) && me.assigned_stores.length > 0) {
           let workerStores: Store[] = me.assigned_stores.map((as) => {
@@ -1691,9 +1685,10 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       } catch {
         // ignore fallback error
       }
+      if (!request.isCurrent()) return;
       setStoresError(getReadableErrorMessage(err, 'Do‘konlar ro‘yxatini yuklab bo‘lmadi'));
     } finally {
-      setStoresLoading(false);
+      if (request.isLatest()) setStoresLoading(false);
     }
   }, []);
 
@@ -1907,6 +1902,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     async (storeIdOverride?: string) => {
       const sid = storeIdOverride ?? selectedStoreId;
       if (!apiConfig.getAccessToken() || !sid) return;
+      const request = beginRequest('products');
       setProductsLoading(true);
       setProductsError(null);
 
@@ -1957,12 +1953,13 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
             throw firstErr;
           }
         }
+        if (!request.isLatest()) return;
         const mapped = result.items.map((item) => mapProductDto(item, sid, result.categoryById));
         setProducts((prev) => [...prev.filter((p) => p.storeId !== sid), ...mapped]);
       } catch (err) {
-        setProductsError(getReadableErrorMessage(err, 'Mahsulotlarni yuklab bo‘lmadi'));
+        if (request.isLatest()) setProductsError(getReadableErrorMessage(err, 'Mahsulotlarni yuklab bo‘lmadi'));
       } finally {
-        setProductsLoading(false);
+        if (request.isLatest()) setProductsLoading(false);
       }
     },
     [selectedStoreId, resolveStoreSlug]
@@ -1973,9 +1970,9 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       const sid = storeIdOverride ?? selectedStoreId;
       if (!sid) return [];
       const cached = loadPosCatalogCache(sid);
-      if (cached.items.length > 0 && !forceFull) {
-        setPosCatalog(cached.items);
-      }
+      const request = beginRequest('catalog', sid);
+      // Kesh bo‘sh bo‘lsa ham yoziladi: boshqa do‘kon katalogi ekranda qolmasin.
+      setPosCatalog(cached.items);
       dispatchNasiyaPos({ type: 'SYNC_START' });
       try {
         const status = await posApi.checkSyncStatus(sid, {
@@ -1985,6 +1982,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         });
         if (!status.is_synced || status.full_sync_required || cached.items.length === 0 || forceFull) {
           const synced = await posApi.syncAllProducts(sid, forceFull || status.full_sync_required);
+          if (!request.isCurrent()) return synced.items;
           setPosCatalog(synced.items);
           dispatchNasiyaPos({
             type: 'SYNC_SUCCESS',
@@ -1992,12 +1990,14 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
           });
           return synced.items;
         }
+        if (!request.isCurrent()) return cached.items;
         dispatchNasiyaPos({
           type: 'SYNC_SUCCESS',
           timestamp: formatTime(new Date()),
         });
         return cached.items;
       } catch (err) {
+        if (!request.isCurrent()) return cached.items;
         dispatchNasiyaPos({
           type: 'SYNC_ERROR',
           error: getReadableErrorMessage(err, 'POS katalog sinxronizatsiyasi xatoligi'),
@@ -2034,7 +2034,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
             last_error: errors.get(entry.offline_id) ?? entry.last_error,
           }));
         savePosOutbox(sid, remaining);
-        setPosOutbox(remaining);
+        if (sid === selectedStoreIdRef.current) setPosOutbox(remaining);
         if (succeeded.size > 0) {
           showToast(`${succeeded.size} ta navbatdagi chek sinxronlandi`, 'cloud_done');
         }
@@ -2050,11 +2050,13 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       const sid = storeIdOverride ?? selectedStoreId;
       if (!apiConfig.getAccessToken() || !sid) return;
       setPosOutbox(loadPosOutbox(sid));
+      const request = beginRequest('pos', sid);
       try {
         const [shift, historyRes] = await Promise.all([
           posApi.getCurrentShift(sid),
           posApi.getSalesHistory(sid, { page: 1, limit: 40 }),
         ]);
+        if (!request.isCurrent()) return;
         setPosCurrentShift(shift);
         setPosSalesSummary(historyRes.summary ?? null);
         dispatchNasiyaPos({
@@ -2093,8 +2095,10 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     async (storeIdOverride?: string) => {
       const sid = storeIdOverride ?? selectedStoreId;
       if (!apiConfig.getAccessToken() || !sid) return;
+      const request = beginRequest('debtors', sid);
       try {
         const res = await debtsApi.getDebtors(sid, { page: 1, limit: 100 });
+        if (!request.isCurrent()) return;
         setDebtorsSummary(res.summary ?? null);
         dispatchNasiyaPos({
           type: 'SET_NASIYA_RECORDS',
@@ -2111,6 +2115,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     async (storeIdOverride?: string) => {
       const sid = storeIdOverride ?? selectedStoreId;
       if (!apiConfig.getAccessToken() || !sid) return;
+      const request = beginRequest('warehouse', sid);
       setWarehouseLoading(true);
       setWarehouseError(null);
       try {
@@ -2119,6 +2124,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
           warehouseApi.getSuppliers(sid, { page: 1, limit: 100 }),
           warehouseApi.getLegacyWarehouseItems(sid, { is_active: true }),
         ]);
+        if (!request.isCurrent()) return;
         if (overviewRes.summary) {
           setWarehouseSummary({
             totalStockValue: Number(overviewRes.summary.total_stock_value ?? 0),
@@ -2143,9 +2149,9 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
           ...mappedWarehouseItems,
         ]);
       } catch (err) {
-        setWarehouseError(getReadableErrorMessage(err, 'Ombor ma’lumotlarini yuklab bo‘lmadi'));
+        if (request.isCurrent()) setWarehouseError(getReadableErrorMessage(err, 'Ombor ma’lumotlarini yuklab bo‘lmadi'));
       } finally {
-        setWarehouseLoading(false);
+        if (request.isLatest()) setWarehouseLoading(false);
       }
     },
     [selectedStoreId]
@@ -2155,12 +2161,14 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     async (storeIdOverride?: string) => {
       const sid = storeIdOverride ?? selectedStoreId;
       if (!apiConfig.getAccessToken() || !sid) return;
+      const request = beginRequest('expenses', sid);
       try {
         const [catsRes, expRes, recRes] = await Promise.all([
           expensesApi.getCategories(sid),
           expensesApi.getExpenses(sid, { page: 1, limit: 100 }),
           expensesApi.getRecurringExpenses(sid),
         ]);
+        if (!request.isCurrent()) return;
         const mappedCats = (catsRes.items || [])
           .map(mapExpenseCategoryDto)
           .sort((a, b) => Number(a.id) - Number(b.id));
@@ -2178,6 +2186,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     async (storeIdOverride?: string) => {
       const sid = storeIdOverride ?? selectedStoreId;
       if (!apiConfig.getAccessToken() || !sid) return;
+      const request = beginRequest('staff', sid);
       setStaffLoading(true);
       setStaffError(null);
       try {
@@ -2186,6 +2195,8 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
           staffApi.getStoreInvitations(sid),
           staffApi.getRoles(sid),
         ]);
+
+        if (!request.isCurrent()) return;
 
         let mappedRoles: CustomRole[] = [];
         if (rolesResult.status === 'fulfilled') {
@@ -2237,9 +2248,9 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
           );
         }
       } catch (err) {
-        setStaffError(getReadableErrorMessage(err, 'Xodimlar ma’lumotlarini yuklab bo‘lmadi'));
+        if (request.isCurrent()) setStaffError(getReadableErrorMessage(err, 'Xodimlar ma’lumotlarini yuklab bo‘lmadi'));
       } finally {
-        setStaffLoading(false);
+        if (request.isLatest()) setStaffLoading(false);
       }
     },
     [selectedStoreId]
@@ -2253,16 +2264,18 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       const sid = storeIdOverride ?? selectedStoreId;
       const month = monthKeyOverride ?? payrollMonth;
       if (!apiConfig.getAccessToken() || !sid || !month) return;
+      const request = beginRequest('payroll', sid);
       setPayrollLoading(true);
       setPayrollError(null);
       try {
         const dto = await staffApi.getPayroll(sid, month);
+        if (!request.isCurrent()) return;
         setPayrollDashboard(dto);
         setPayrollRecords(mapPayrollDashboardToRecords(dto, sid, staffMembersRef.current));
       } catch (err) {
-        setPayrollError(getReadableErrorMessage(err, 'Maosh ma’lumotlarini yuklab bo‘lmadi'));
+        if (request.isCurrent()) setPayrollError(getReadableErrorMessage(err, 'Maosh ma’lumotlarini yuklab bo‘lmadi'));
       } finally {
-        setPayrollLoading(false);
+        if (request.isLatest()) setPayrollLoading(false);
       }
     },
     [selectedStoreId, payrollMonth]
@@ -2273,22 +2286,18 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   // Sync core active store summary and orders when selectedStoreId changes
   useEffect(() => {
     if (!isAuthenticated || !selectedStoreId || !apiConfig.getAccessToken()) return;
-    let cancelled = false;
     const sidNum = Number(selectedStoreId);
-    if (Number.isFinite(sidNum) && sidNum > 0) {
-      profileNotificationsApi
-        .getDashboardSummary(sidNum)
-        .then((sum) => {
-          if (!cancelled) setDashboardSummary(sum);
-        })
-        .catch(() => {
-          if (!cancelled) setDashboardSummary(null);
-        });
-    }
-    return () => {
-      cancelled = true;
-    };
-  }, [isAuthenticated, selectedStoreId]);
+    if (!Number.isFinite(sidNum) || sidNum <= 0) return;
+    const request = beginRequest('dashboard', selectedStoreId);
+    profileNotificationsApi
+      .getDashboardSummary(sidNum)
+      .then((sum) => {
+        if (request.isCurrent()) setDashboardSummary(sum);
+      })
+      .catch(() => {
+        if (request.isCurrent()) setDashboardSummary(null);
+      });
+  }, [isAuthenticated, selectedStoreId, beginRequest]);
 
   useEffect(() => {
     // Holat, to‘lov va yetkazish matnlari serverda tarjima qilinadi: til almashsa qayta yuklanadi.
@@ -2297,8 +2306,6 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
 
   // Buyurtmalarni jonli kuzatish: har o‘zgarishda ro‘yxat va ko‘rsatkichlar o‘zi yangilanadi
   const liveStoreIds = stores.map((s) => s.id).sort().join(',');
-  const selectedStoreIdRef = useRef(selectedStoreId);
-  selectedStoreIdRef.current = selectedStoreId;
 
   useEffect(() => {
     if (!isAuthenticated || !liveStoreIds) return;
@@ -2309,10 +2316,11 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       void refreshOrders({ silent: true });
       const storeId = Number(selectedStoreIdRef.current);
       if (!(storeId > 0)) return;
+      const request = beginRequest('dashboard', selectedStoreIdRef.current);
       profileNotificationsApi
         .getDashboardSummary(storeId)
         .then((summary) => {
-          if (Number(selectedStoreIdRef.current) === storeId && apiConfig.getAccessToken()) {
+          if (request.isCurrent() && apiConfig.getAccessToken()) {
             setDashboardSummary(summary);
           }
         })
@@ -2813,9 +2821,6 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       });
       const res = await debtsApi.recordPayment(selectedStoreId, Number(payload.debtorId), body);
 
-      const prevDebt =
-        payload.previousDebt ??
-        (debtor ? Math.max(0, debtor.totalDebt - debtor.paidAmount) : res.paid_amount + res.remaining_total_debt);
       const receipt: DebtRepaymentReceipt = {
         id: String(res.payment_id),
         receiptNumber: res.receipt_number || `#TR-${res.payment_id}`,
@@ -2827,15 +2832,13 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         method: payload.method,
         cashierName: ownerProfile.shortName || 'Kassir',
         dateLabel: formatDateTime(res.paid_at),
-        overdueClosedAmount: 0,
-        currentClosedAmount: res.paid_amount,
-        previousDebt: prevDebt,
+        previousDebt: res.paid_amount + res.remaining_total_debt,
         remainingDebt: res.remaining_total_debt,
         allocatedDocs: (res.allocations || []).map((a) => ({
           docNumber: `#${a.debt_id}`,
           appliedAmount: a.amount,
         })),
-        smsSent: Boolean(payload.sendSms),
+        smsRequested: Boolean(payload.sendSms),
         note: payload.note,
       };
       dispatchNasiyaPos({ type: 'ADD_REPAYMENT_RECEIPT', payload: receipt });
@@ -3884,31 +3887,31 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     }
   };
 
-  const sendDebtReminder: AppContextValue['sendDebtReminder'] = (payload) => {
-    const debtor = nasiyaRecords.find((r) => r.id === payload.debtorId);
-    const channelLabel = payload.channel === 'telegram' ? 'Telegram' : 'SMS';
-    if (debtor) {
-      dispatchNasiyaPos({
-        type: 'SET_NASIYA_RECORDS',
-        payload: nasiyaRecords.map((rec) =>
-          rec.id === payload.debtorId
-            ? {
-                ...rec,
-                lastReminderLabel: 'Hozirgina',
-                documents: rec.documents?.map((doc) =>
-                  !payload.docId || doc.id === payload.docId
-                    ? { ...doc, smsSent: true, smsSentAtLabel: 'Hozirgina' }
-                    : doc
-                ),
-              }
-            : rec
-        ),
+  const sendDebtReminder: AppContextValue['sendDebtReminder'] = async (payload) => {
+    try {
+      const { debtor } = await debtsApi.getDebtorDetail(payload.storeId, Number(payload.debtorId), { limit: 1 });
+      const reminder = debtReminder(payload.channel, {
+        name: debtor.full_name || 'mijoz',
+        phone: debtor.phone || '',
+        storeName: stores.find((s) => s.id === payload.storeId)?.name || '',
+        remaining: payload.remaining ?? debtor.total_debt,
+        dueDate: payload.dueDate ?? debtor.nearest_due_date,
       });
+      if (!reminder) {
+        showToast('Mijozning telefon raqami yo‘q', 'warning');
+        return;
+      }
+      if (payload.channel === 'sms') {
+        window.location.href = reminder.url;
+        showToast('SMS matni tayyor. Uni telefoningizdagi SMS ilovasidan yuboring', 'sms');
+        return;
+      }
+      await navigator.clipboard?.writeText(reminder.text).catch(() => undefined);
+      window.location.href = reminder.url;
+      showToast('Eslatma matni nusxalandi. Uni Telegram suhbatiga qo‘yib yuboring', 'send');
+    } catch (err) {
+      showToast(getReadableErrorMessage(err, 'Eslatmani tayyorlab bo‘lmadi'), 'error');
     }
-    showToast(
-      `${debtor?.customerName || 'Mijoz'}ga ${channelLabel} eslatma yuborildi`,
-      payload.channel === 'telegram' ? 'send' : 'sms'
-    );
   };
 
   const recordRecurringExpensePayment: AppContextValue['recordRecurringExpensePayment'] = async (
@@ -3931,45 +3934,6 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       showToast(getReadableErrorMessage(err, 'Doimiy xarajat to‘lovini qayd etib bo‘lmadi'), 'error');
       return null;
     }
-  };
-
-  const addPosCashMovement: AppContextValue['addPosCashMovement'] = (payload) => {
-    const existing = posShifts[payload.storeId] || {
-      storeId: payload.storeId,
-      shiftNumber: posCurrentShift?.id || 1,
-      registerName: 'Kassa #01',
-      openedAtLabel: formatDateTime(posCurrentShift?.opened_at || new Date().toISOString()),
-      openedBy: posCurrentShift?.cashier_name || ownerProfile.shortName || 'Kassir',
-      openingFloat: posCurrentShift?.opening_cash ?? 0,
-      movements: [],
-    };
-    const movement: PosDrawerMovement = {
-      id: `mov-${Date.now()}`,
-      storeId: payload.storeId,
-      type: payload.type,
-      amount: payload.amount,
-      reason:
-        payload.reason.trim() ||
-        (payload.type === 'cash_in' ? 'Kassaga kirim' : 'Inkassatsiya (chiqim)'),
-      actorName: ownerProfile.shortName || 'Kassir',
-      timeLabel: formatDateTime(new Date().toISOString()),
-    };
-    dispatchNasiyaPos({
-      type: 'SET_POS_SHIFTS',
-      payload: {
-        ...posShifts,
-        [payload.storeId]: {
-          ...existing,
-          movements: [movement, ...existing.movements],
-        },
-      },
-    });
-    showToast(
-      payload.type === 'cash_in'
-        ? `Kassaga ${formatSum(payload.amount)} so‘m kiritildi`
-        : `Inkassatsiya: ${formatSum(payload.amount)} so‘m olindi`,
-      payload.type === 'cash_in' ? 'add_circle' : 'remove_circle'
-    );
   };
 
   const updateStaffSalary: AppContextValue['updateStaffSalary'] = async (params) => {
@@ -4020,14 +3984,6 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       showToast(msg, 'error');
       return false;
     }
-  };
-
-  const resendStaffInvitation: AppContextValue['resendStaffInvitation'] = async (invitationId) => {
-    const inv = staffInvitations.find((i) => i.id === invitationId);
-    showToast(
-      `${inv?.fullName || 'Xodim'}ga taklifnoma qayta yuborildi`,
-      'send'
-    );
   };
 
   const removeStaffMember: AppContextValue['removeStaffMember'] = async (staffId) => {
@@ -4162,8 +4118,6 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     }
   };
 
-  const isSmsScreen =
-    screen === 'sms-dashboard' || screen === 'sms-history' || screen === 'sms-recipients';
   const needsTelegramStatus = screen === 'telegram-bot' || screen === 'store-notifications';
   const needsStoreDetail =
     screen === 'store-detail' ||
@@ -4222,23 +4176,6 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     screen === 'warehouse-product' ||
     screen === 'warehouse-insights' ||
     screen === 'suppliers';
-
-  // Expose helper to hydrate SMS logs on demand
-  useEffect(() => {
-    if (!isSmsScreen || !isAuthenticated || !apiConfig.getAccessToken()) return;
-    const sid =
-      selectedStoreId && !Number.isNaN(Number(selectedStoreId))
-        ? Number(selectedStoreId)
-        : undefined;
-    profileNotificationsApi
-      .getSmsLogs({ store_id: sid, skip: 0, limit: 50 })
-      .then((res) => {
-        setSmsMessages((res.items || []).map(mapSmsLogToSmsMessage));
-      })
-      .catch(() => {
-        // handled inside screens
-      });
-  }, [isSmsScreen, selectedStoreId, isAuthenticated]);
 
   // Hydrate Telegram bot status when opening Telegram or Store Notifications screen
   useEffect(() => {
@@ -4472,7 +4409,6 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         payrollError,
         payrollRecords,
         salaryAuditLogs,
-        staffAuditEvents,
         telegramBot,
         warehouseItems,
         suppliers,
@@ -4480,7 +4416,6 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         warehouseSummary,
         warehouseLoading,
         warehouseError,
-        smsMessages,
         filters,
         quickStockProductId,
         filterSheetOpen,
@@ -4580,9 +4515,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         markNotificationsRead,
         sendDebtReminder,
         recordRecurringExpensePayment,
-        addPosCashMovement,
         updateStaffSalary,
-        resendStaffInvitation,
         removeStaffMember,
         saveStaffPermissions,
         refreshTelegramStatus,

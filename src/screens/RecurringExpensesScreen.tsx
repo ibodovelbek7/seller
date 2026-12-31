@@ -1,9 +1,10 @@
+import { useLatestRequest } from '../hooks/useLatestRequest';
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { ErrorRetryBanner } from '../components/ApiStateNotice';
 import { AppShell } from '../components/AppShell';
 import { ListRowSkeleton } from '../components/Skeleton';
 import { mapExpenseDtoToItem, useApp } from '../context/AppContext';
-import { formatSum } from '../data/seedData';
+import { formatDateTime, formatSum } from '../data/seedData';
 import { getReadableErrorMessage } from '../services/apiClient';
 import {
   ExpenseAuditEntryDto,
@@ -103,13 +104,17 @@ export const RecurringExpensesScreen: React.FC = () => {
   const [historyTotalPages, setHistoryTotalPages] = useState(1);
   const [historyTab, setHistoryTab] = useState<'occurrences' | 'audit'>('occurrences');
 
+  const monthRequests = useLatestRequest();
   const loadMonthlyExecution = useCallback(async () => {
     if (!store?.id) return;
     setObligationsError(null);
+    const { isLatest } = monthRequests.start();
     try {
       const raw = await expensesApi.getObligations(store.id, { month: currentMonthKey });
+      if (!isLatest()) return;
       setObligations(normalizeExpenseObligations(raw));
     } catch (err) {
+      if (!isLatest()) return;
       setObligationsError(getReadableErrorMessage(err, 'Oylik ijro ma’lumotini yuklab bo‘lmadi'));
     }
   }, [store?.id, currentMonthKey]);
@@ -292,16 +297,19 @@ export const RecurringExpensesScreen: React.FC = () => {
     }
   };
 
+  const historyRequests = useLatestRequest();
   const loadRecurringHistory = useCallback(
     async (item: RecurringExpense, targetPage = 1) => {
       if (!store?.id) return;
-      setHistoryLoading(true);
+      const { isLatest } = historyRequests.start();
+    setHistoryLoading(true);
       setHistoryError(null);
       try {
         const res = await expensesApi.getRecurringHistory(store.id, Number(item.id), {
           page: targetPage,
           limit: 15,
         });
+        if (!isLatest()) return;
         setHistoryOccurrences(
           (res.occurrences || []).map((dto) => mapExpenseDtoToItem(dto, store.id))
         );
@@ -310,9 +318,10 @@ export const RecurringExpensesScreen: React.FC = () => {
         setHistoryPage(res.pagination?.current_page || targetPage);
         setHistoryTotalPages(res.pagination?.total_pages || 1);
       } catch (err) {
+        if (!isLatest()) return;
         setHistoryError(getReadableErrorMessage(err, 'Tarix va audit loglarni yuklab bo‘lmadi'));
       } finally {
-        setHistoryLoading(false);
+        if (isLatest()) setHistoryLoading(false);
       }
     },
     [store?.id]
@@ -1174,7 +1183,7 @@ export const RecurringExpensesScreen: React.FC = () => {
                         {getAuditActionLabel(entry.action)}
                       </span>
                       <span className="text-outline tabular-nums">
-                        {entry.created_at ? entry.created_at.slice(0, 16).replace('T', ' ') : ''}
+                        {formatDateTime(entry.created_at)}
                       </span>
                     </div>
                     <p className="text-xs text-on-surface dark:text-white">

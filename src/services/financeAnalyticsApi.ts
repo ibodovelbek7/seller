@@ -183,6 +183,10 @@ export interface StoreAnalyticsDto {
   daily_chart: Array<{
     date: string;
     pos_revenue: number;
+    pos_cash?: number;
+    pos_card?: number;
+    pos_debt_nasiya?: number;
+    pos_unallocated?: number;
     online_revenue: number;
     expenses: number;
     net_profit: number | null;
@@ -230,6 +234,59 @@ export interface MultiStoreAnalyticsDto {
       previous_to: string;
     };
   }>;
+}
+
+export interface ProfitLossDto {
+  currency: string;
+  from: string;
+  to: string;
+  revenue: {
+    total: number;
+    online: { orders_count: number; gross: number; discounts: number; net: number };
+    pos: {
+      sales_count: number;
+      gross: number;
+      discounts: number;
+      refunds: number;
+      refunds_count: number;
+      net: number;
+    };
+    cancelled_orders: { count: number; amount: number; included_in_revenue: false };
+  };
+  platform_commission: number;
+  cogs: { total: number; missing_items: number; coverage_percent: number | null; is_complete: boolean };
+  gross_profit: number;
+  gross_margin_percent: number | null;
+  operating_expenses: {
+    total: number;
+    by_category: Array<{ category: string; amount: number; percent: number | null }>;
+  };
+  payroll: { total: number; payments_count: number };
+  net_profit: number;
+  net_margin_percent: number | null;
+  /** Ayrim qatorlarda tannarx yo‘q: foyda haqiqiysidan katta ko‘rinadi. */
+  is_estimated: boolean;
+  revenue_change_percent: number | null;
+  net_profit_change_percent: number | null;
+}
+
+export type ProfitLossLineKind = 'online' | 'pos' | 'expenses' | 'payroll';
+
+/** Savdo qatorlarida gross/discount/cogs, xarajat qatorlarida title/amount keladi. */
+export interface ProfitLossLineDto {
+  date: string;
+  ref?: string;
+  gross?: number;
+  discount?: number;
+  commission?: number;
+  net?: number;
+  debt?: number;
+  cogs?: number;
+  missing_cost_items?: number;
+  title?: string;
+  category?: string;
+  amount?: number;
+  staff?: string | null;
 }
 
 export const financeAnalyticsApi = {
@@ -330,32 +387,17 @@ export const financeAnalyticsApi = {
 
   getProfitLoss(
     storeId: number | string,
-    params: { from: string; to: string },
+    range: { from: string; to: string },
     signal?: AbortSignal
-  ): Promise<Record<string, unknown>> {
-    return apiEnvelope(`/api/v1/stores/${storeId}/finance/profit-loss`, {
-      query: {
-        from: params.from,
-        to: params.to,
-      },
-      signal,
-    });
+  ): Promise<ProfitLossDto> {
+    return apiEnvelope(`/api/v1/stores/${storeId}/finance/profit-loss`, { query: range, signal });
   },
 
   getProfitLossLines(
     storeId: number | string,
-    params: { from: string; to: string; kind?: string; page?: number; limit?: number },
+    query: { from: string; to: string; kind: ProfitLossLineKind; page: number; limit: number },
     signal?: AbortSignal
-  ): Promise<Record<string, unknown>> {
-    return apiEnvelope(`/api/v1/stores/${storeId}/finance/profit-loss/lines`, {
-      query: {
-        from: params.from,
-        to: params.to,
-        kind: params.kind,
-        page: params.page,
-        limit: params.limit,
-      },
-      signal,
-    });
+  ): Promise<{ items: ProfitLossLineDto[]; pagination: FinancePagination }> {
+    return apiEnvelope(`/api/v1/stores/${storeId}/finance/profit-loss/lines`, { query, signal });
   },
 };

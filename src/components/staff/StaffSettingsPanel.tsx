@@ -1,3 +1,4 @@
+import { formatDateShort } from '../../utils/dateFormat';
 import React, { useEffect, useMemo, useState } from 'react';
 import { useApp } from '../../context/AppContext';
 import { formatSum } from '../../data/seedData';
@@ -6,7 +7,6 @@ import { CustomRole, StaffMember } from '../../types';
 import {
   buildSalaryConfigPayload,
   extractIsoDateOnly,
-  formatIsoDateShortUz,
   formatMonthLabelUz,
   getCurrentMonthFirstIso,
   getNextMonthFirstIso,
@@ -302,7 +302,7 @@ export const StaffSettingsPanel: React.FC<StaffSettingsPanelProps> = ({
         salesPercent: payload.sales_percent,
         includeOnlineOrders: payload.include_online_orders,
         effectiveFromIso: payload.effective_from,
-        effectiveDateLabel: formatIsoDateShortUz(payload.effective_from),
+        effectiveDateLabel: formatDateShort(payload.effective_from),
         paymentDay: payload.payment_day,
         reason: 'Xodim sozlamalaridan yangilandi',
         onError: (msg) => {
@@ -312,7 +312,7 @@ export const StaffSettingsPanel: React.FC<StaffSettingsPanelProps> = ({
       if (ok) {
         setPreviousEffectiveFrom(payload.effective_from);
         setSalarySavedNote(
-          `Saqlandi · ${formatIsoDateShortUz(payload.effective_from)} sanasidan kuchga kiradi`
+          `Saqlandi · ${formatDateShort(payload.effective_from)} sanasidan kuchga kiradi`
         );
         onUpdated?.();
       } else if (apiError) {
@@ -733,7 +733,7 @@ export const StaffSettingsPanel: React.FC<StaffSettingsPanelProps> = ({
             <div className="text-[11px] text-outline dark:text-slate-400 mt-1 tabular-nums">
               Sana: <strong>{effectiveFrom}</strong> ({formatMonthLabelUz(effectiveFrom.slice(0, 7))})
               {previousEffectiveFrom
-                ? ` · Avvalgi: ${formatIsoDateShortUz(previousEffectiveFrom)}`
+                ? ` · Avvalgi: ${formatDateShort(previousEffectiveFrom)}`
                 : ''}
             </div>
           </div>

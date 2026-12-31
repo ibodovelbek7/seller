@@ -1,3 +1,4 @@
+import type { SmsRecipientRole } from '../types';
 import { apiDirect, apiEnvelope } from './apiClient';
 
 export interface DashboardSummaryDto {
@@ -191,6 +192,19 @@ export interface SellerSmsLogsResponseDto {
   limit: number;
 }
 
+export interface SmsRecipientsResponseDto {
+  items: Array<{
+    phone_number: string;
+    role: SmsRecipientRole;
+    total: number;
+    sent: number;
+    last_at: string;
+    kinds: Array<{ sms_category: string; sms_type: string; count: number }>;
+  }>;
+  summary: { recipients: number; messages: number };
+  pagination: { current_page: number; total_pages: number; total_items: number; has_next: boolean };
+}
+
 export interface TelegramStatusDto {
   connected?: boolean;
   is_linked?: boolean;
@@ -330,13 +344,31 @@ export const profileNotificationsApi = {
     });
   },
 
-  getSmsLogs(params?: {
-    store_id?: number;
-    skip?: number;
-    limit?: number;
-  }): Promise<SellerSmsLogsResponseDto> {
+  getSmsLogs(
+    params?: {
+      store_id?: number;
+      skip?: number;
+      limit?: number;
+      send_status?: 'sent' | 'failed' | 'pending';
+      role?: SmsRecipientRole;
+      search?: string;
+      sms_id?: number;
+    },
+    signal?: AbortSignal
+  ): Promise<SellerSmsLogsResponseDto> {
     return apiDirect<SellerSmsLogsResponseDto>('/api/v1/commerce/seller/sms-logs', {
       query: params,
+      signal,
+    });
+  },
+
+  getSmsRecipients(
+    params: { store_id: number; role?: SmsRecipientRole; search?: string; page: number; limit: number },
+    signal?: AbortSignal
+  ): Promise<SmsRecipientsResponseDto> {
+    return apiDirect<SmsRecipientsResponseDto>('/api/v1/commerce/seller/sms-logs/recipients', {
+      query: params,
+      signal,
     });
   },
 

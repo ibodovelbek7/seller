@@ -1,11 +1,23 @@
 import React, { useEffect, useState } from 'react';
+import { ErrorRetryBanner } from '../components/ApiStateNotice';
 import { AppShell } from '../components/AppShell';
+import { Pager } from '../components/Pager';
+import { ListRowSkeleton } from '../components/Skeleton';
 import { useApp } from '../context/AppContext';
+import { useDebouncedValue } from '../hooks/useDebouncedValue';
+import { useServerData } from '../hooks/useServerData';
+import { profileNotificationsApi } from '../services/profileNotificationsApi';
 import { SmsChannel, SmsDeliveryStatus, SmsRecipientRole } from '../types';
+import { percentShares } from '../utils/percentShares';
+import { mapSmsLogToSmsMessage } from '../utils/smsMessage';
+
+const PAGE_LIMIT = 30;
+const SERVER_STATUS = { delivered: 'sent', failed: 'failed', pending: 'pending' } as const;
 
 export const CommunicationHistoryScreen: React.FC = () => {
   const {
-    smsMessages,
+    stores,
+    selectedStoreId,
     smsRecipientFilter,
     setSmsRecipientFilter,
     navigate,
@@ -22,26 +34,39 @@ export const CommunicationHistoryScreen: React.FC = () => {
     }
   }, [smsRecipientFilter]);
 
-  const deliveredCount = smsMessages.filter((m) => m.status === 'delivered').length;
-  const failedCount = smsMessages.filter((m) => m.status === 'failed').length;
-  const pendingCount = smsMessages.filter((m) => m.status === 'pending').length;
-  const successRate = smsMessages.length
-    ? Math.round((deliveredCount / smsMessages.length) * 100)
-    : 0;
+  const store = stores.find((s) => s.id === selectedStoreId) || stores[0];
+  const search = useDebouncedValue(query.trim());
+  const scope = [store?.id ?? '', statusFilter, roleFilter, search].join('|');
+  const [pageState, setPageState] = useState({ scope, page: 1 });
+  const page = pageState.scope === scope ? pageState.page : 1;
+  const { data, error, isLoading, reload } = useServerData(
+    store ? `${scope}|${page}` : null,
+    (signal) =>
+      profileNotificationsApi.getSmsLogs(
+        {
+          store_id: Number(store.id),
+          skip: (page - 1) * PAGE_LIMIT,
+          limit: PAGE_LIMIT,
+          send_status: statusFilter === 'all' ? undefined : SERVER_STATUS[statusFilter],
+          role: roleFilter === 'all' ? undefined : roleFilter,
+          search: search || undefined,
+        },
+        signal
+      ),
+    { scope, errorText: 'SMS tarixini yuklab bo‘lmadi' }
+  );
+  const messages = (data?.items ?? []).map(mapSmsLogToSmsMessage);
 
-  const filtered = smsMessages.filter((m) => {
-    if (statusFilter !== 'all' && m.status !== statusFilter) return false;
-    if (roleFilter !== 'all' && m.recipientRole !== roleFilter) return false;
-    const q = query.trim().toLowerCase();
-    if (!q) return true;
-    return (
-      m.recipientName.toLowerCase().includes(q) ||
-      m.body.toLowerCase().includes(q) ||
-      m.maskedPhone.toLowerCase().includes(q) ||
-      (m.referenceCode || '').toLowerCase().includes(q) ||
-      m.purposeTitle.toLowerCase().includes(q)
-    );
-  });
+  // Ulush butun davr bo‘yicha: filtr va sahifaga bog‘liq emas.
+  const summary = data?.summary;
+  const deliveredCount = summary?.sent ?? 0;
+  const failedCount = summary?.failed ?? 0;
+  const pendingCount = summary ? Math.max(0, summary.total - summary.sent - summary.failed) : 0;
+  const [deliveredPct, pendingPct, failedPct] = percentShares([
+    deliveredCount,
+    pendingCount,
+    failedCount,
+  ]);
 
   const channelMeta: Record<SmsChannel, { label: string; icon: string; badge: string }> = {
     sms: {
@@ -88,25 +113,27 @@ export const CommunicationHistoryScreen: React.FC = () => {
                 Yuborilgan SMS ulushi
               </span>
             </div>
-            <span className="text-sm font-extrabold text-primary tabular-nums">{successRate}%</span>
+            <span className="text-sm font-extrabold text-primary tabular-nums">
+              {summary ? `${deliveredPct}%` : '—'}
+            </span>
           </div>
           <div className="h-2.5 rounded-full bg-surface-container dark:bg-slate-800 overflow-hidden flex">
             <div
               className="bg-primary h-full"
               style={{
-                width: `${smsMessages.length ? (deliveredCount / smsMessages.length) * 100 : 0}%`,
+                width: `${deliveredPct}%`,
               }}
             />
             <div
               className="bg-amber-400 h-full"
               style={{
-                width: `${smsMessages.length ? (pendingCount / smsMessages.length) * 100 : 0}%`,
+                width: `${pendingPct}%`,
               }}
             />
             <div
               className="bg-error h-full"
               style={{
-                width: `${smsMessages.length ? (failedCount / smsMessages.length) * 100 : 0}%`,
+                width: `${failedPct}%`,
               }}
             />
           </div>
@@ -131,7 +158,7 @@ export const CommunicationHistoryScreen: React.FC = () => {
                   setQuery(e.target.value);
                   setSmsRecipientFilter(e.target.value);
                 }}
-                placeholder="Ism, xabar matni, raqam yoki #hujjat..."
+                placeholder="Xabar matni, telefon raqami yoki #hujjat..."
                 className="w-full h-11 pl-10 pr-9 rounded-xl bg-surface-container-low dark:bg-slate-800 text-sm text-on-surface dark:text-white focus:outline-none focus:ring-2 focus:ring-primary"
               />
               {query && (
@@ -191,7 +218,9 @@ export const CommunicationHistoryScreen: React.FC = () => {
 
         {/* Timeline Cards */}
         <section className="space-y-3">
-          {filtered.map((msg) => {
+          {error && <ErrorRetryBanner message={error} onRetry={() => reload()} />}
+          {isLoading && !data && <ListRowSkeleton rows={4} />}
+          {messages.map((msg) => {
             const ch = channelMeta[msg.channel];
             const st = statusMeta[msg.status];
             return (
@@ -267,15 +296,30 @@ export const CommunicationHistoryScreen: React.FC = () => {
             );
           })}
 
-          {filtered.length === 0 && (
+          {data && messages.length === 0 && (
             <div className="bg-surface-container-lowest dark:bg-slate-900 rounded-2xl p-8 text-center text-sm text-outline">
-              Filtr shartlariga mos xabarlar topilmadi.
+              {summary?.total
+                ? 'Filtr shartlariga mos xabarlar topilmadi.'
+                : 'Oxirgi 30 kunda SMS yuborilmagan.'}
             </div>
           )}
         </section>
 
+        <Pager
+          info={
+            data && {
+              current_page: page,
+              total_pages: Math.ceil(data.total / PAGE_LIMIT),
+              total_items: data.total,
+              has_next: page * PAGE_LIMIT < data.total,
+            }
+          }
+          onPage={(next) => setPageState({ scope, page: next })}
+          disabled={isLoading}
+        />
+
         <div className="rounded-xl bg-surface-container-low dark:bg-slate-900/60 border border-surface-container dark:border-slate-800 p-3.5 text-xs text-outline dark:text-slate-400">
-          Oxirgi 30 kundagi eng so‘nggi 50 ta SMS ko‘rsatilgan. “Yuborildi” xabar operatorga topshirilganini
+          Oxirgi 30 kundagi SMSlar ko‘rsatiladi. “Yuborildi” xabar operatorga topshirilganini
           bildiradi.
         </div>
       </div>

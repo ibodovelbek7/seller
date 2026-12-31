@@ -1,3 +1,4 @@
+import { useLatestRequest } from '../hooks/useLatestRequest';
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { ErrorRetryBanner } from '../components/ApiStateNotice';
 import { AppShell } from '../components/AppShell';
@@ -65,13 +66,16 @@ export const ExpenseDetailScreen: React.FC = () => {
 
   const targetId = selectedExpenseId || cachedExpense?.id;
 
+  const requests = useLatestRequest();
   const loadDetailAndHistory = useCallback(async () => {
     const sid = store?.id;
     const numericId = Number(targetId);
     if (!sid || !Number.isFinite(numericId) || numericId <= 0) {
       setLoading(false);
+      requests.cancel();
       return;
     }
+    const { isLatest } = requests.start();
     setLoading(true);
     setError(null);
     try {
@@ -79,6 +83,7 @@ export const ExpenseDetailScreen: React.FC = () => {
         expensesApi.getExpenseDetail(sid, numericId),
         expensesApi.getExpenseHistory(sid, numericId, { page: historyPage, limit: 20 }),
       ]);
+      if (!isLatest()) return;
       setDetail(mapExpenseDtoToItem(detailDto, sid));
       setHistoryItems(historyRes.items || []);
       setHistoryPagination(historyRes.pagination || null);
@@ -86,9 +91,10 @@ export const ExpenseDetailScreen: React.FC = () => {
         void refreshExpenses(sid);
       }
     } catch (err) {
+      if (!isLatest()) return;
       setError(getReadableErrorMessage(err, 'Xarajat tafsilotlarini yuklab bo‘lmadi'));
     } finally {
-      setLoading(false);
+      if (isLatest()) setLoading(false);
     }
   }, [store?.id, targetId, historyPage, expenseCategories.length, refreshExpenses]);
 
@@ -96,7 +102,7 @@ export const ExpenseDetailScreen: React.FC = () => {
     void loadDetailAndHistory();
   }, [loadDetailAndHistory]);
 
-  const expense = detail || cachedExpense;
+  const expense = (detail?.id === targetId && detail) || cachedExpense;
 
   if (!loading && !expense) {
     return (

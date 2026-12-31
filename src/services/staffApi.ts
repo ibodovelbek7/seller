@@ -161,6 +161,8 @@ export interface StaffActivityLogsResponseDto {
     amount: number | null;
     ip_address: string | null;
     created_at: string;
+    staff_id?: number;
+    staff_name?: string | null;
   }>;
   pagination: {
     page: number;
@@ -168,6 +170,13 @@ export interface StaffActivityLogsResponseDto {
     total: number;
   };
 }
+
+export type StaffActivityQuery = {
+  staff_id?: number;
+  action_type: 'all' | 'pos' | 'warehouse' | 'order' | 'settings';
+  from_date?: string;
+  to_date?: string;
+};
 
 export const staffApi = {
   getStaffList(
@@ -373,20 +382,15 @@ export const staffApi = {
     });
   },
 
+  /** `staffId` berilmasa, hamma xodimning yozuvlari bitta vaqt tartibida keladi. */
   getActivityLogs(
     storeId: number | string,
-    staffId: number,
-    params?: {
-      action_type?: 'all' | 'pos' | 'warehouse' | 'order' | 'settings';
-      from_date?: string;
-      to_date?: string;
-      page?: number;
-      limit?: number;
-    }
+    query: StaffActivityQuery & { page: number; limit: number },
+    signal?: AbortSignal
   ): Promise<StaffActivityLogsResponseDto> {
-    return apiEnvelope<StaffActivityLogsResponseDto>(
-      `/api/v1/stores/${storeId}/staff/${staffId}/activity-logs`,
-      { query: params }
-    );
+    return apiEnvelope<StaffActivityLogsResponseDto>(`/api/v1/stores/${storeId}/staff-activity-logs`, {
+      query,
+      signal,
+    });
   },
 };

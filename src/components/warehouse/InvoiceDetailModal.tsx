@@ -1,3 +1,4 @@
+import { useLatestRequest } from '../../hooks/useLatestRequest';
 import React, { useCallback, useEffect, useState } from 'react';
 import { formatDateTime, formatSum } from '../../data/seedData';
 import { useApp } from '../../context/AppContext';
@@ -35,12 +36,15 @@ export const InvoiceDetailModal: React.FC<InvoiceDetailModalProps> = ({
   const [payNote, setPayNote] = useState('');
   const [submittingPay, setSubmittingPay] = useState(false);
 
+  const requests = useLatestRequest();
   const loadDetail = useCallback(async () => {
     if (!invoiceId || !storeId) return;
+    const { isLatest } = requests.start();
     setLoading(true);
     setError(null);
     try {
       const res = await warehouseApi.getInvoiceDetail(storeId, invoiceId);
+      if (!isLatest()) return;
       setDetail(res);
       if (res.remaining_debt > 0) {
         setPayAmount(String(res.remaining_debt));
@@ -48,17 +52,18 @@ export const InvoiceDetailModal: React.FC<InvoiceDetailModalProps> = ({
         setPayAmount('');
       }
     } catch (err) {
+      if (!isLatest()) return;
       setError(getReadableErrorMessage(err, 'Nakladnoy ma’lumotlarini yuklab bo‘lmadi'));
     } finally {
-      setLoading(false);
+      if (isLatest()) setLoading(false);
     }
   }, [invoiceId, storeId]);
 
   useEffect(() => {
+    setDetail(null);
     if (invoiceId) {
       void loadDetail();
     } else {
-      setDetail(null);
       setError(null);
     }
   }, [invoiceId, loadDetail]);

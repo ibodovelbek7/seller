@@ -1,3 +1,4 @@
+import { formatDateShort } from '../utils/dateFormat';
 import React, { useEffect, useState } from 'react';
 import { AppShell } from '../components/AppShell';
 import { useApp } from '../context/AppContext';
@@ -6,7 +7,6 @@ import { getReadableErrorMessage } from '../services/apiClient';
 import { staffApi, StaffDetailDto, StaffTelegramLinkDto } from '../services/staffApi';
 import { StaffRole } from '../types';
 import {
-  formatIsoDateShortUz,
   getPermissionLabelUz,
   mapSalaryTypeLabelUz,
 } from '../utils/staffHelpers';
@@ -100,7 +100,7 @@ export const StaffProfileScreen: React.FC = () => {
   const effectiveTelegramLinked = detail?.telegram_linked ?? member.telegramLinked ?? false;
   const effectiveSuspended = (detail?.status ? detail.status === 'suspended' : member.suspended) ?? false;
   const effectiveJoined = detail?.joined_at
-    ? formatIsoDateShortUz(detail.joined_at)
+    ? formatDateShort(detail.joined_at)
     : member.joinedLabel;
 
   const currentPayroll = payrollRecords.find((p) => p.staffId === member.id);
@@ -305,7 +305,7 @@ export const StaffProfileScreen: React.FC = () => {
               </div>
               <div className="text-[11px] text-sky-800 dark:text-sky-300 flex items-center justify-between">
                 <span>Kod: <strong className="font-mono">{tgLinkData.code}</strong></span>
-                <span>Muddati: {formatIsoDateShortUz(tgLinkData.expires_at)}</span>
+                <span>Muddati: {formatDateShort(tgLinkData.expires_at)}</span>
               </div>
             </div>
           )}

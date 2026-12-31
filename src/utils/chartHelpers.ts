@@ -1,5 +1,4 @@
 import { getTashkentTodayIso } from './expenseMeta';
-import type { PosSalesHistoryItemDto } from '../services/posApi';
 
 export interface DailyChartPoint {
   date: string;
@@ -236,110 +235,11 @@ export function buildAnalyticsQueryForPeriod(
   };
 }
 
-function extractTashkentDateKey(rawTimestamp: string | null | undefined): string | null {
-  if (!rawTimestamp) return null;
-  const trimmed = String(rawTimestamp).trim();
-  const hasExplicitTz = /(?:Z|[+-]\d{2}:\d{2})$/i.test(trimmed);
-  if (!hasExplicitTz && /^\d{4}-\d{2}-\d{2}/.test(trimmed)) {
-    return trimmed.slice(0, 10);
-  }
-  const parsed = new Date(trimmed);
-  if (Number.isNaN(parsed.getTime())) {
-    const fallbackMatch = /^(\d{4}-\d{2}-\d{2})/.exec(trimmed);
-    return fallbackMatch ? fallbackMatch[1] : null;
-  }
-  return getTashkentTodayIso(parsed);
-}
-
-/**
- * Merges per-sale POS payment method amounts (cash, card, debt, unallocated)
- * into `analytics.daily_chart`, while staying strictly reconciled with `pos_revenue`.
- */
-export function mergePosSalesIntoDailyChart(
-  dailyChart: DailyChartPoint[],
-  sales: PosSalesHistoryItemDto[]
-): DailyChartPoint[] {
-  if (!Array.isArray(dailyChart) || dailyChart.length === 0) return [];
-  if (!Array.isArray(sales) || sales.length === 0) return dailyChart;
-
-  const byDate = new Map<
-    string,
-    { cash: number; card: number; debt: number; unallocated: number }
-  >();
-
-  for (const sale of sales) {
-    if (!sale || sale.status === 'refunded') continue;
-    const dateKey = extractTashkentDateKey(sale.sold_at || sale.created_at);
-    if (!dateKey) continue;
-
-    const finalAmt = Math.max(0, Number(sale.final_amount ?? sale.total_amount ?? 0));
-    const netAmt = Math.max(
-      0,
-      Number(sale.net_amount ?? finalAmt - Number(sale.refunded_amount ?? 0))
-    );
-    const ratio =
-      finalAmt > 0 && sale.status === 'partially_refunded'
-        ? Math.min(1, netAmt / finalAmt)
-        : 1;
-
-    const cash = Math.max(0, Number(sale.cash_amount ?? 0) * ratio);
-    const card = Math.max(0, Number(sale.card_amount ?? 0) * ratio);
-    const debt = Math.max(0, Number(sale.debt_amount ?? 0) * ratio);
-    let unallocated = Math.max(0, Number(sale.unallocated_amount ?? 0) * ratio);
-
-    // Handle older POS sales that only populated payment_method without split columns
-    if (cash + card + debt + unallocated === 0 && netAmt > 0) {
-      const pm = String(sale.payment_method || '').toLowerCase();
-      if (pm === 'cash') {
-        const bucket = byDate.get(dateKey) ?? { cash: 0, card: 0, debt: 0, unallocated: 0 };
-        bucket.cash += netAmt;
-        byDate.set(dateKey, bucket);
-        continue;
-      } else if (pm === 'card') {
-        const bucket = byDate.get(dateKey) ?? { cash: 0, card: 0, debt: 0, unallocated: 0 };
-        bucket.card += netAmt;
-        byDate.set(dateKey, bucket);
-        continue;
-      } else if (pm === 'debt') {
-        const bucket = byDate.get(dateKey) ?? { cash: 0, card: 0, debt: 0, unallocated: 0 };
-        bucket.debt += netAmt;
-        byDate.set(dateKey, bucket);
-        continue;
-      } else {
-        unallocated = netAmt;
-      }
-    }
-
-    const bucket = byDate.get(dateKey) ?? { cash: 0, card: 0, debt: 0, unallocated: 0 };
-    bucket.cash += cash;
-    bucket.card += card;
-    bucket.debt += debt;
-    bucket.unallocated += unallocated;
-    byDate.set(dateKey, bucket);
-  }
-
-  return dailyChart.map((point) => {
-    const agg = byDate.get(point.date);
-    if (!agg) {
-      return point;
-    }
-
-    const cash = Math.round(agg.cash);
-    const card = Math.round(agg.card);
-    const debt = Math.round(agg.debt);
-    const splitSum = cash + card + debt + Math.round(agg.unallocated);
-    const residual = Math.max(0, Math.round(point.pos_revenue) - splitSum);
-    const unallocated = Math.round(agg.unallocated) + residual;
-
-    return {
-      ...point,
-      pos_cash: cash,
-      pos_card: card,
-      pos_debt_nasiya: debt,
-      pos_unallocated: unallocated,
-      has_payment_breakdown: true,
-    };
-  });
+/** Kassa tushumining to‘lov turlari bo‘yicha taqsimoti serverdan keladi; eski serverda bo‘lmasa faqat jami chiziladi. */
+export function withPaymentBreakdown(points: DailyChartPoint[]): DailyChartPoint[] {
+  return points.map((point) =>
+    point.pos_cash === undefined ? point : { ...point, has_payment_breakdown: true }
+  );
 }
 
 const SERIES_META: Record<

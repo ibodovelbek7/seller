@@ -79,6 +79,7 @@ export const AddDebtScreen: React.FC = () => {
 
   useEffect(() => {
     if (!pickerOpen || !store?.id) return;
+    let cancelled = false;
     const t = window.setTimeout(async () => {
       setPickerLoading(true);
       try {
@@ -86,8 +87,9 @@ export const AddDebtScreen: React.FC = () => {
           search: pickerSearch.trim() || undefined,
           limit: 30,
         });
-        setPickerList(res.items || []);
+        if (!cancelled) setPickerList(res.items || []);
       } catch {
+        if (cancelled) return;
         setPickerList(
           storeDebtors.map((d) => ({
             id: Number(d.id),
@@ -104,10 +106,13 @@ export const AddDebtScreen: React.FC = () => {
           }))
         );
       } finally {
-        setPickerLoading(false);
+        if (!cancelled) setPickerLoading(false);
       }
     }, 250);
-    return () => window.clearTimeout(t);
+    return () => {
+      cancelled = true;
+      window.clearTimeout(t);
+    };
   }, [pickerOpen, pickerSearch, store?.id, storeDebtors]);
 
   const currentRemaining =

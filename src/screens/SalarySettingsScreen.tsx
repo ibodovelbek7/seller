@@ -1,3 +1,4 @@
+import { formatDateShort } from '../utils/dateFormat';
 import React, { useEffect, useMemo, useState } from 'react';
 import { EmptyStateCard } from '../components/ApiStateNotice';
 import { AppShell } from '../components/AppShell';
@@ -6,7 +7,6 @@ import { formatSum } from '../data/seedData';
 import { staffApi } from '../services/staffApi';
 import {
   buildSalaryConfigPayload,
-  formatIsoDateShortUz,
   formatMonthLabelUz,
   getCurrentMonthFirstIso,
   getNextMonthFirstIso,
@@ -207,7 +207,7 @@ export const SalarySettingsScreen: React.FC = () => {
         salesPercent: payload.sales_percent,
         includeOnlineOrders: payload.include_online_orders,
         effectiveFromIso: payload.effective_from,
-        effectiveDateLabel: formatIsoDateShortUz(payload.effective_from),
+        effectiveDateLabel: formatDateShort(payload.effective_from),
         paymentDay: payload.payment_day,
         reason: reason.trim() || 'Maosh stavkasi yangilandi',
         onError: (msg) => {

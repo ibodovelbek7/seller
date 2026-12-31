@@ -1,3 +1,4 @@
+import { formatDateShort } from '../utils/dateFormat';
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { AppShell } from '../components/AppShell';
 import { CardGridSkeleton } from '../components/Skeleton';
@@ -10,7 +11,6 @@ import { getReadableErrorMessage } from '../services/apiClient';
 import { staffApi, StaffDetailDto, StaffTelegramLinkDto } from '../services/staffApi';
 import { StaffInvitation, StaffMember } from '../types';
 import {
-  formatIsoDateShortUz,
   formatMonthLabelUz,
   getPermissionLabelUz,
   mapSalaryTypeLabelUz,
@@ -206,7 +206,7 @@ export const StaffScreen: React.FC = () => {
   const effectiveSuspended =
     (detail?.status ? detail.status === 'suspended' : selectedMember?.suspended) ?? false;
   const effectiveJoined = detail?.joined_at
-    ? formatIsoDateShortUz(detail.joined_at)
+    ? formatDateShort(detail.joined_at)
     : selectedMember?.joinedLabel || '—';
 
   const handleToggleNotif = async (channel: 'push' | 'sms' | 'telegram') => {
@@ -790,7 +790,7 @@ export const StaffScreen: React.FC = () => {
                         <span>
                           Kod: <strong className="font-mono">{tgLinkData.code}</strong>
                         </span>
-                        <span>Muddati: {formatIsoDateShortUz(tgLinkData.expires_at)}</span>
+                        <span>Muddati: {formatDateShort(tgLinkData.expires_at)}</span>
                       </div>
                     </div>
                   )}

@@ -152,7 +152,7 @@ export const DebtDetailScreen: React.FC = () => {
   const remaining = Number(debt?.remaining_amount ?? 0);
   const original = Number(debt?.original_amount ?? 0);
   const paid = Number(debt?.paid_amount ?? 0);
-  const pct = original > 0 ? Math.min(100, Math.round((paid / original) * 100)) : 100;
+  const pct = original > 0 ? Math.min(100, Math.floor((paid / original) * 100)) : 0;
 
   return (
     <AppShell
@@ -401,10 +401,11 @@ export const DebtDetailScreen: React.FC = () => {
                 <button
                   type="button"
                   onClick={() =>
-                    sendDebtReminder({
+                    void sendDebtReminder({
                       storeId: store.id,
                       debtorId: debtorIdStr,
-                      docId: String(debt.id),
+                      remaining,
+                      dueDate: debt.due_date,
                       channel: 'sms',
                     })
                   }
@@ -416,10 +417,11 @@ export const DebtDetailScreen: React.FC = () => {
                 <button
                   type="button"
                   onClick={() =>
-                    sendDebtReminder({
+                    void sendDebtReminder({
                       storeId: store.id,
                       debtorId: debtorIdStr,
-                      docId: String(debt.id),
+                      remaining,
+                      dueDate: debt.due_date,
                       channel: 'telegram',
                     })
                   }

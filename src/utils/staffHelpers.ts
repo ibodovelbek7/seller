@@ -1,4 +1,5 @@
 import { PERMISSION_GROUPS } from '../data/seedData';
+import { formatDateShort, formatDateTime, parseBusinessTime } from './dateFormat';
 import { getTashkentTodayIso as businessDateIso } from './expenseMeta';
 import type {
   CustomRole,
@@ -119,8 +120,10 @@ export function getNextMonthFirstIso(todayIso: string = getTashkentTodayIso()): 
 
 export function extractIsoDateOnly(raw?: string | null): string {
   if (!raw) return '';
-  const match = /^(\d{4}-\d{2}-\d{2})/.exec(raw.trim());
-  if (match) return match[1];
+  const text = raw.trim();
+  if (/^\d{4}-\d{2}-\d{2}$/.test(text)) return text;
+  const at = parseBusinessTime(text);
+  if (text.length > 10 && !Number.isNaN(at.getTime())) return businessDateIso(at);
   const monthMatch = /^(\d{4}-\d{2})$/.exec(raw.trim());
   return monthMatch ? `${monthMatch[1]}-01` : '';
 }
@@ -226,22 +229,6 @@ export function buildSalaryConfigPayload(
   };
 }
 
-export function formatIsoDateShortUz(iso?: string | null): string {
-  if (!iso) return '—';
-  const d = new Date(iso);
-  if (Number.isNaN(d.getTime())) return iso;
-  return `${d.getDate()} ${UZ_MONTHS_SHORT[d.getMonth()] || ''}, ${d.getFullYear()}`;
-}
-
-export function formatIsoDateTimeUz(iso?: string | null): string {
-  if (!iso) return '—';
-  const d = new Date(iso);
-  if (Number.isNaN(d.getTime())) return iso;
-  const hh = String(d.getHours()).padStart(2, '0');
-  const mm = String(d.getMinutes()).padStart(2, '0');
-  return `${d.getDate()} ${UZ_MONTHS_SHORT[d.getMonth()] || ''}, ${hh}:${mm}`;
-}
-
 export function inferStaffRoleBucket(roleName?: string | null): StaffRole {
   const lower = (roleName || '').toLowerCase();
   if (lower.includes('menedj') || lower.includes('menej') || lower.includes('manag') || lower.includes('admin')) {
@@ -325,8 +312,8 @@ export function mapStaffListItemToMember(
     salaryType: dto.salary_type ?? null,
     monthlySalary: Number.isFinite(salaryNum) ? salaryNum : 0,
     paymentDay: dto.payment_day ?? null,
-    joinedLabel: formatIsoDateShortUz(dto.joined_at),
-    startDateLabel: formatIsoDateShortUz(dto.joined_at),
+    joinedLabel: formatDateShort(dto.joined_at),
+    startDateLabel: formatDateShort(dto.joined_at),
     permissions,
     permissionKeys: permissions,
     customRoleId: roleId != null ? String(roleId) : undefined,
@@ -359,9 +346,9 @@ export function mapInvitationDtoToModel(
     customTitle: roleTitle,
     monthlySalary: 0,
     paymentDay: 5,
-    startDateLabel: formatIsoDateShortUz(dto.created_at),
-    invitedAtLabel: formatIsoDateTimeUz(dto.created_at),
-    expiresAtLabel: formatIsoDateShortUz(dto.expires_at),
+    startDateLabel: formatDateShort(dto.created_at),
+    invitedAtLabel: formatDateTime(dto.created_at),
+    expiresAtLabel: formatDateShort(dto.expires_at),
     status: mapInvitationStatusFromBackend(dto.status),
     rawStatus: dto.status,
     permissionKeys: matchedRole?.permissionKeys || [],
@@ -407,8 +394,8 @@ export function normalizeStaffListResponse(
           customTitle: roleTitle,
           monthlySalary: 0,
           paymentDay: 5,
-          startDateLabel: formatIsoDateShortUz(item.invited_at),
-          invitedAtLabel: formatIsoDateTimeUz(item.invited_at),
+          startDateLabel: formatDateShort(item.invited_at),
+          invitedAtLabel: formatDateTime(item.invited_at),
           status: mapInvitationStatusFromBackend(item.invitation_status || 'pending_employee_acceptance'),
           rawStatus: item.invitation_status || 'pending_employee_acceptance',
           permissionKeys: matchedRole?.permissionKeys || [],
@@ -497,7 +484,6 @@ function classifyActivityAction(action: string): {
 export function mapActivityLogsToAuditEvents(
   dto: StaffActivityLogsResponseDto | null | undefined,
   storeId: string,
-  staffId: string,
   nowMs: number = Date.now()
 ): StaffAuditEvent[] {
   const items = Array.isArray(dto?.items) ? dto.items : [];
@@ -506,7 +492,7 @@ export function mapActivityLogsToAuditEvents(
 
   return items.map((item) => {
     const { category, badgeLabel } = classifyActivityAction(item.action);
-    const timestamp = Date.parse(item.created_at);
+    const timestamp = parseBusinessTime(item.created_at).getTime();
     const isoDay = Number.isFinite(timestamp) ? getTashkentTodayIso(timestamp) : '';
     const datePeriod: StaffAuditEvent['datePeriod'] =
       isoDay === todayStr ? 'today' : isoDay === yesterdayStr ? 'yesterday' : '7d';
@@ -519,15 +505,15 @@ export function mapActivityLogsToAuditEvents(
         ? `Kecha (${auditDateLabel})`
         : auditDateLabel;
 
-    const dt = new Date(item.created_at);
+    const dt = parseBusinessTime(item.created_at);
     const timeLabel = Number.isNaN(dt.getTime())
       ? item.created_at
       : dt.toLocaleTimeString('en-GB', { timeZone: 'Asia/Tashkent', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' });
 
     return {
-      id: `log-${staffId}-${item.log_id}`,
+      id: `log-${item.log_id}`,
       storeId,
-      staffId,
+      staffId: item.staff_id ? String(item.staff_id) : '',
       category,
       badgeLabel,
       referenceCode: `#LOG-${item.log_id}`,
@@ -540,6 +526,8 @@ export function mapActivityLogsToAuditEvents(
         item.amount != null && Number.isFinite(Number(item.amount))
           ? `${Math.round(Number(item.amount)).toString().replace(/\B(?=(\d{3})+(?!\d))/g, ' ')} so‘m`
           : undefined,
+      metaPrimaryLabel: item.staff_name ? 'Xodim' : undefined,
+      metaPrimaryValue: item.staff_name || undefined,
       deviceLabel: item.ip_address ? `IP: ${item.ip_address}` : undefined,
     };
   });

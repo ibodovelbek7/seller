@@ -1,4 +1,5 @@
-import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import { useLatestRequest } from '../hooks/useLatestRequest';
+import React, { useCallback, useEffect, useState } from 'react';
 import { AppShell } from '../components/AppShell';
 import { ReceiptActions } from '../components/ReceiptActions';
 import { ListRowSkeleton } from '../components/Skeleton';
@@ -34,12 +35,11 @@ export const PosTransactionDetailScreen: React.FC = () => {
   } = useApp();
 
   const store = stores.find((s) => s.id === selectedStoreId) || stores[0];
-  const fallbackTx = useMemo(
-    () =>
-      posTransactions.find((t) => t.id === selectedPosTransactionId) ||
-      posTransactions.find((t) => t.storeId === store.id) ||
-      posTransactions[0],
-    [posTransactions, selectedPosTransactionId, store.id]
+  // Tanlangan chek topilmasa boshqa chek yoki boshqa do‘kon cheki ko‘rsatilmaydi.
+  const fallbackTx = posTransactions.find((t) =>
+    selectedPosTransactionId
+      ? t.id === selectedPosTransactionId && t.storeId === store?.id
+      : t.storeId === store?.id
   );
 
   const saleNumericId = Number(selectedPosTransactionId || fallbackTx?.id || 0);
@@ -55,25 +55,31 @@ export const PosTransactionDetailScreen: React.FC = () => {
   const [submitting, setSubmitting] = useState(false);
   const [refundResult, setRefundResult] = useState<PosRefundResponseDto | null>(null);
 
+  const requests = useLatestRequest();
   const loadDetail = useCallback(async () => {
     if (!store?.id || !Number.isFinite(saleNumericId) || saleNumericId <= 0) {
       setLoading(false);
+      requests.cancel();
       return;
     }
+    const { isLatest } = requests.start();
     setLoading(true);
     setError(null);
     try {
       const res = await posApi.getSaleDetail(store.id, saleNumericId);
+      if (!isLatest()) return;
       setDetail(res);
       setRefundMethod(res.payment_method === 'card' ? 'card' : 'cash');
     } catch (err) {
+      if (!isLatest()) return;
       setError(err instanceof Error ? err.message : 'Chek tafsilotlarini yuklab bo‘lmadi');
     } finally {
-      setLoading(false);
+      if (isLatest()) setLoading(false);
     }
   }, [store?.id, saleNumericId]);
 
   useEffect(() => {
+    setDetail(null);
     void loadDetail();
   }, [loadDetail]);
 
