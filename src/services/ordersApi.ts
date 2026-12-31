@@ -53,6 +53,7 @@ export interface SellerOrderListItemDto {
   };
   available_actions: SellerOrderActionDto[];
   preparation_timer: string | null;
+  courier_not_found?: boolean;
   courier: {
     service: string;
     name: string | null;
@@ -105,6 +106,14 @@ export interface CommerceOrderDetailDto {
   order_note?: string | null;
   canceled_reason?: string | null;
   trip_id?: number | null;
+  trip_status?: string | null;
+  /** Do‘konga tegishli hisob: platforma to‘lovlari ham shu summadan yoziladi. */
+  store_settlement?: {
+    goods_amount: number;
+    platform_fee: number;
+    discount_amount: number;
+    net_amount: number;
+  } | null;
   courier?: {
     name?: string | null;
     phone?: string | null;

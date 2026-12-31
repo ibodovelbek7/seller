@@ -1,7 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import { AppShell } from '../components/AppShell';
 import { useApp } from '../context/AppContext';
-import { formatSum } from '../data/seedData';
 import { SmsChannel, SmsDeliveryStatus, SmsRecipientRole } from '../types';
 
 export const CommunicationHistoryScreen: React.FC = () => {
@@ -9,13 +8,11 @@ export const CommunicationHistoryScreen: React.FC = () => {
     smsMessages,
     smsRecipientFilter,
     setSmsRecipientFilter,
-    retrySmsMessage,
     navigate,
     showToast,
   } = useApp();
 
   const [query, setQuery] = useState(smsRecipientFilter || '');
-  const [channel, setChannel] = useState<'all' | SmsChannel>('all');
   const [statusFilter, setStatusFilter] = useState<'all' | SmsDeliveryStatus>('all');
   const [roleFilter, setRoleFilter] = useState<'all' | SmsRecipientRole>('all');
 
@@ -30,10 +27,9 @@ export const CommunicationHistoryScreen: React.FC = () => {
   const pendingCount = smsMessages.filter((m) => m.status === 'pending').length;
   const successRate = smsMessages.length
     ? Math.round((deliveredCount / smsMessages.length) * 100)
-    : 100;
+    : 0;
 
   const filtered = smsMessages.filter((m) => {
-    if (channel !== 'all' && m.channel !== channel) return false;
     if (statusFilter !== 'all' && m.status !== statusFilter) return false;
     if (roleFilter !== 'all' && m.recipientRole !== roleFilter) return false;
     const q = query.trim().toLowerCase();
@@ -67,11 +63,11 @@ export const CommunicationHistoryScreen: React.FC = () => {
 
   const statusMeta: Record<SmsDeliveryStatus, { label: string; badge: string }> = {
     delivered: {
-      label: 'Yetkazildi',
+      label: 'Yuborildi',
       badge: 'bg-emerald-100 text-emerald-700 dark:bg-emerald-950/60 dark:text-emerald-300',
     },
     failed: {
-      label: 'Yetkazilmadi',
+      label: 'Yuborilmadi',
       badge: 'bg-error-container text-on-error-container',
     },
     pending: {
@@ -81,7 +77,7 @@ export const CommunicationHistoryScreen: React.FC = () => {
   };
 
   return (
-    <AppShell mode="stack" title="Aloqa Tarixi (SMS & Bildirishnomalar)">
+    <AppShell mode="stack" title="Aloqa tarixi (SMS)">
       <div className="space-y-4 max-w-4xl mx-auto">
         {/* Live Delivery KPI Card */}
         <section className="bg-surface-container-lowest dark:bg-slate-900 rounded-2xl p-4 border border-surface-container dark:border-slate-800 shadow-xs space-y-3">
@@ -89,7 +85,7 @@ export const CommunicationHistoryScreen: React.FC = () => {
             <div className="flex items-center gap-2">
               <span className="w-2.5 h-2.5 rounded-full bg-emerald-500 animate-pulse" />
               <span className="text-sm font-bold text-on-surface dark:text-white">
-                Jonli yetkazib berish ko‘rsatkichi
+                Yuborilgan SMS ulushi
               </span>
             </div>
             <span className="text-sm font-extrabold text-primary tabular-nums">{successRate}%</span>
@@ -98,7 +94,7 @@ export const CommunicationHistoryScreen: React.FC = () => {
             <div
               className="bg-primary h-full"
               style={{
-                width: `${smsMessages.length ? (deliveredCount / smsMessages.length) * 100 : 100}%`,
+                width: `${smsMessages.length ? (deliveredCount / smsMessages.length) * 100 : 0}%`,
               }}
             />
             <div
@@ -115,7 +111,7 @@ export const CommunicationHistoryScreen: React.FC = () => {
             />
           </div>
           <div className="flex items-center justify-between text-[11px] text-outline dark:text-slate-400">
-            <span>Yetkazildi: {deliveredCount}</span>
+            <span>Yuborildi: {deliveredCount}</span>
             <span>Navbatda: {pendingCount}</span>
             <span className="text-error font-semibold">Xatolik: {failedCount}</span>
           </div>
@@ -167,35 +163,11 @@ export const CommunicationHistoryScreen: React.FC = () => {
           </div>
 
           <div className="flex items-center justify-between gap-2 flex-wrap">
-            <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar">
-              {(
-                [
-                  { id: 'all', label: 'Barchasi' },
-                  { id: 'sms', label: '💬 SMS' },
-                  { id: 'telegram', label: '✈️ Telegram' },
-                  { id: 'push', label: '🔔 Push' },
-                ] as { id: 'all' | SmsChannel; label: string }[]
-              ).map((ch) => (
-                <button
-                  key={ch.id}
-                  type="button"
-                  onClick={() => setChannel(ch.id)}
-                  className={`px-3 py-1.5 rounded-full text-xs font-bold cursor-pointer ${
-                    channel === ch.id
-                      ? 'bg-primary text-on-primary'
-                      : 'bg-surface-container-low dark:bg-slate-800 text-on-surface-variant dark:text-slate-300'
-                  }`}
-                >
-                  {ch.label}
-                </button>
-              ))}
-            </div>
-
             <div className="flex items-center gap-1.5">
               {(
                 [
                   { id: 'all', label: 'Hammasi' },
-                  { id: 'delivered', label: 'Yetkazildi' },
+                  { id: 'delivered', label: 'Yuborildi' },
                   { id: 'failed', label: 'Xatolik' },
                   { id: 'pending', label: 'Kutilmoqda' },
                 ] as { id: 'all' | SmsDeliveryStatus; label: string }[]
@@ -247,14 +219,6 @@ export const CommunicationHistoryScreen: React.FC = () => {
                     </div>
                   </div>
 
-                  <div className="text-right shrink-0">
-                    <div className="text-xs font-bold text-on-surface dark:text-white tabular-nums">
-                      {msg.cost > 0 ? `${formatSum(msg.cost)} so‘m` : 'Bepul'}
-                    </div>
-                    <div className="text-[11px] text-outline">
-                      {msg.segments} seg. · {msg.provider}
-                    </div>
-                  </div>
                 </div>
 
                 <p className="text-xs sm:text-sm text-on-surface-variant dark:text-slate-300 bg-surface-container-low/70 dark:bg-slate-800/70 rounded-xl p-3 leading-relaxed">
@@ -290,17 +254,6 @@ export const CommunicationHistoryScreen: React.FC = () => {
                       Nusxalash
                     </button>
 
-                    {msg.status === 'failed' && (
-                      <button
-                        type="button"
-                        onClick={() => retrySmsMessage(msg.id)}
-                        className="px-3 py-1.5 rounded-lg bg-error text-on-error text-xs font-bold flex items-center gap-1 cursor-pointer"
-                      >
-                        <span className="material-symbols-outlined text-[15px]">refresh</span>
-                        <span>Qayta yuborish</span>
-                      </button>
-                    )}
-
                     <button
                       type="button"
                       onClick={() => navigate('sms-detail', { smsId: msg.id })}
@@ -322,8 +275,8 @@ export const CommunicationHistoryScreen: React.FC = () => {
         </section>
 
         <div className="rounded-xl bg-surface-container-low dark:bg-slate-900/60 border border-surface-container dark:border-slate-800 p-3.5 text-xs text-outline dark:text-slate-400">
-          DLR (Delivery Report) ma’lumotlari Eskiz.uz va Telegram Bot API provayderlaridan real vaqt
-          rejimida qabul qilinadi.
+          Oxirgi 30 kundagi eng so‘nggi 50 ta SMS ko‘rsatilgan. “Yuborildi” xabar operatorga topshirilganini
+          bildiradi.
         </div>
       </div>
     </AppShell>

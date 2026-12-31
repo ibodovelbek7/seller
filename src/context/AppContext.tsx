@@ -1,5 +1,7 @@
 import React, { createContext, useCallback, useContext, useEffect, useReducer, useRef, useState } from 'react';
+import { maskPhone, SMS_ROLE_LABELS, smsRecipientRole, smsTypeLabel } from '../utils/smsLabels';
 import { formatDateShort, formatDateTime, formatSum } from '../data/seedData';
+import { formatTime } from '../utils/dateFormat';
 import {
   ApiClientError,
   apiConfig,
@@ -48,6 +50,7 @@ import { SupplierDto, warehouseApi, WarehouseInvoiceDto, WarehouseProductDto } f
 import { ApiSyncState, nasiyaPosReducer } from '../store/nasiyaPosStore';
 import {
   formatWorkingHoursSummary,
+  tashkentWeekdayIndex,
   mapWorkingHoursFromServer,
   mapWorkingHoursToServer,
   isTelegramLinked,
@@ -120,27 +123,20 @@ import {
   Product,
   ProductFilterState,
   RecurringExpense,
-  ReviewItem,
   RoleTemplateKey,
   SalaryChangeAudit,
   ScreenId,
-  SettlementRecord,
-  SmsBillingSettings,
   SmsCategory,
   SmsChannel,
   SmsMessage,
   SmsRecipientRole,
-  SmsTemplate,
-  SmsTransaction,
   StaffAuditEvent,
   StaffInvitation,
   StaffMember,
   StaffRole,
   Store,
-  StoreNotificationConfig,
   Supplier,
   TelegramBotState,
-  UnsettledOrder,
   WarehouseIntake,
   WarehouseItem,
   WarehouseOverviewSummary,
@@ -199,25 +195,6 @@ const EMPTY_OWNER_PROFILE: OwnerProfile = {
   documents: [],
 };
 
-const EMPTY_STORE_NOTIFICATIONS: StoreNotificationConfig = {
-  quietHoursEnabled: false,
-  quietHoursLabel: '—',
-  frequencyLabel: 'Darhol',
-  dailyLimit: 0,
-  smsBudgetThresholdPct: 0,
-  smsBudgetAmount: 0,
-  events: [],
-};
-
-const DEFAULT_SMS_BILLING_SETTINGS: SmsBillingSettings = {
-  balance: 0,
-  monthlyLimit: 500000,
-  ratePerSegment: 140,
-  autoTopUpEnabled: false,
-  autoTopUpThreshold: 50000,
-  autoTopUpAmount: 300000,
-  lowBalanceAlertThreshold: 50000,
-};
 
 const DEFAULT_TELEGRAM_BOT_STATE: TelegramBotState = {
   botUsername: '@OlibKelSellerBot',
@@ -514,6 +491,7 @@ function mapOrderListItemDto(dto: SellerOrderListItemDto): Order {
     address: dto.customer?.delivery_label || '',
     courierName: dto.courier?.name || dto.courier?.service || undefined,
     courierEta: dto.courier?.eta || undefined,
+    courierNotFound: Boolean(dto.courier_not_found),
     itemsSummary: dto.items_summary || '',
     itemCount: dto.total_items_count ?? 0,
     note: dto.customer_note || undefined,
@@ -677,7 +655,7 @@ function mapExpenseCategoryDto(dto: ExpenseCategoryDto): ExpenseCategoryItem {
     icon: dto.icon || 'receipt_long',
     colorHex,
     tone: hexToCategoryTone(colorHex),
-    isSystem: false,
+    isSystem: Boolean(dto.is_system),
     isArchived: false,
   };
 }
@@ -705,6 +683,7 @@ export function mapExpenseDtoToItem(dto: ExpenseDto, storeId: string): ExpenseIt
     isRecurring: dto.is_recurring,
     recurringId: dto.recurring_id ?? null,
     createdByName: dto.created_by || undefined,
+    staffName: dto.staff_name || undefined,
     createdById: dto.created_by_id ?? null,
     receiptUrl: dto.receipt_url ?? null,
     createdAtIso: dto.created_at,
@@ -865,8 +844,10 @@ function mapSmsLogToSmsMessage(
       : item.send_status?.toLowerCase() === 'failed'
       ? 'failed'
       : 'pending';
+  const role = smsRecipientRole(item.recipient_role, item.sms_category);
+  const purpose = smsTypeLabel(item.sms_type, item.sms_category);
   const cat: SmsMessage['category'] =
-    item.sms_category === 'debt'
+    item.sms_category?.includes('debt')
       ? 'debt'
       : item.sms_category?.includes('order')
       ? 'order'
@@ -877,16 +858,16 @@ function mapSmsLogToSmsMessage(
     storeId: String(item.store_id),
     externalId: `#SMS-${item.id}`,
     channel: 'sms',
-    provider: 'SMS Gateway',
-    recipientName: item.recipient_role || item.phone_number,
-    recipientRole: item.recipient_role === 'debtor' ? 'debtor' : item.recipient_role === 'worker' ? 'staff' : 'customer',
+    provider: 'SMS',
+    recipientName: SMS_ROLE_LABELS[role],
+    recipientRole: role,
     recipientPhone: item.phone_number,
-    maskedPhone: item.phone_number,
-    purposeTitle: item.sms_type || item.sms_category,
+    maskedPhone: maskPhone(item.phone_number),
+    purposeTitle: purpose,
     category: cat,
     referenceCode: item.order_id ? `#${item.order_id}` : undefined,
     body: item.message_text || '—',
-    templateName: item.sms_type || 'Tizim xabari',
+    templateName: purpose,
     encoding: 'UTF-8',
     charCount: (item.message_text || '').length,
     segments: 1,
@@ -974,8 +955,6 @@ interface AppContextValue {
   posOrderNote: string;
   posCheckoutDraft: PosCheckoutDraft;
   apiSync: ApiSyncState;
-  settlements: SettlementRecord[];
-  unsettledOrders: UnsettledOrder[];
   staffMembers: StaffMember[];
   staffInvitations: StaffInvitation[];
   customRoles: CustomRole[];
@@ -990,9 +969,7 @@ interface AppContextValue {
   payrollRecords: PayrollRecord[];
   salaryAuditLogs: SalaryChangeAudit[];
   staffAuditEvents: StaffAuditEvent[];
-  storeNotifications: StoreNotificationConfig;
   telegramBot: TelegramBotState;
-  reviews: ReviewItem[];
   warehouseItems: WarehouseItem[];
   suppliers: Supplier[];
   warehouseIntakes: WarehouseIntake[];
@@ -1000,9 +977,6 @@ interface AppContextValue {
   warehouseLoading: boolean;
   warehouseError: string | null;
   smsMessages: SmsMessage[];
-  smsBillingSettings: SmsBillingSettings;
-  smsTransactions: SmsTransaction[];
-  smsTemplates: SmsTemplate[];
   filters: ProductFilterState;
   quickStockProductId: string | null;
   filterSheetOpen: boolean;
@@ -1190,7 +1164,6 @@ interface AppContextValue {
   rejectStaffInvitation: (invitationId: string, reason?: string) => Promise<void>;
   cancelStaffInvitation: (invitationId: string) => Promise<void>;
   respondToStaffOffer: (invitationId: string, accepted: boolean) => Promise<void>;
-  replyToReview: (reviewId: string, replyText: string) => Promise<void>;
   addWarehouseItem: (
     item: Omit<WarehouseItem, 'id' | 'updatedAt'> & {
       costPrice?: number;
@@ -1253,23 +1226,6 @@ interface AppContextValue {
     amount: number;
     reason: string;
   }) => void;
-  topUpSmsBalance: (amount: number, method: string, description?: string) => void;
-  updateSmsBillingSettings: (updates: Partial<SmsBillingSettings>) => void;
-  sendSmsMessage: (payload: {
-    storeId: string;
-    channel: SmsChannel;
-    recipientName: string;
-    recipientRole: SmsRecipientRole;
-    recipientPhone: string;
-    purposeTitle: string;
-    category: SmsCategory;
-    body: string;
-    templateName?: string;
-  }) => void;
-  retrySmsMessage: (smsId: string) => void;
-  updateSmsTemplate: (templateId: string, updates: Partial<SmsTemplate>) => void;
-  addSmsTemplate: (template: Omit<SmsTemplate, 'id' | 'code'>) => SmsTemplate;
-  resetDemoData: () => void;
   updateStaffSalary: (params: {
     storeId?: string;
     staffId: string;
@@ -1283,7 +1239,6 @@ interface AppContextValue {
     reason: string;
     onError?: (message: string) => void;
   }) => Promise<boolean>;
-  requestSettlementPayout: (storeId: string, amount: number, bankAccount: string) => void;
   resendStaffInvitation: (invitationId: string) => Promise<void>;
   removeStaffMember: (staffId: string) => Promise<void>;
   saveStaffPermissions: (
@@ -1292,7 +1247,6 @@ interface AppContextValue {
     template: RoleTemplateKey,
     customRoleId?: string
   ) => Promise<void>;
-  updateStoreNotifications: (next: StoreNotificationConfig) => Promise<void>;
   refreshTelegramStatus: () => Promise<void>;
   verifyTelegramBot: () => Promise<void>;
   disconnectTelegramBot: () => Promise<void>;
@@ -1410,8 +1364,6 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   const [expenseFilters, setExpenseFilters] = useState<ExpenseFilterState>(DEFAULT_EXPENSE_FILTERS);
   const [expenseFilterOpen, setExpenseFilterOpen] = useState(false);
 
-  const [settlements, setSettlements] = useState<SettlementRecord[]>([]);
-  const [unsettledOrders, setUnsettledOrders] = useState<UnsettledOrder[]>([]);
   const [staffMembers, setStaffMembers] = useState<StaffMember[]>([]);
   const [staffInvitations, setStaffInvitations] = useState<StaffInvitation[]>([]);
   const [customRoles, setCustomRoles] = useState<CustomRole[]>([]);
@@ -1426,10 +1378,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   const [payrollRecords, setPayrollRecords] = useState<PayrollRecord[]>([]);
   const [salaryAuditLogs, setSalaryAuditLogs] = useState<SalaryChangeAudit[]>([]);
   const [staffAuditEvents, setStaffAuditEvents] = useState<StaffAuditEvent[]>([]);
-  const [storeNotifications, setStoreNotifications] =
-    useState<StoreNotificationConfig>(EMPTY_STORE_NOTIFICATIONS);
   const [telegramBot, setTelegramBot] = useState<TelegramBotState>(DEFAULT_TELEGRAM_BOT_STATE);
-  const [reviews, setReviews] = useState<ReviewItem[]>([]);
   const [warehouseItems, setWarehouseItems] = useState<WarehouseItem[]>([]);
   const [suppliers, setSuppliers] = useState<Supplier[]>([]);
   const [warehouseIntakes, setWarehouseIntakes] = useState<WarehouseIntake[]>([]);
@@ -1437,11 +1386,6 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   const [warehouseLoading, setWarehouseLoading] = useState<boolean>(false);
   const [warehouseError, setWarehouseError] = useState<string | null>(null);
   const [smsMessages, setSmsMessages] = useState<SmsMessage[]>([]);
-  const [smsBillingSettings, setSmsBillingSettings] = useState<SmsBillingSettings>(
-    DEFAULT_SMS_BILLING_SETTINGS
-  );
-  const [smsTransactions, setSmsTransactions] = useState<SmsTransaction[]>([]);
-  const [smsTemplates, setSmsTemplates] = useState<SmsTemplate[]>([]);
 
   const [filters, setFilters] = useState<ProductFilterState>(DEFAULT_FILTERS);
   const [quickStockProductId, setQuickStockProductId] = useState<string | null>(null);
@@ -1548,8 +1492,6 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     setExpenses([]);
     setExpenseCategories([]);
     setRecurringExpenses([]);
-    setSettlements([]);
-    setUnsettledOrders([]);
     setStaffMembers([]);
     setStaffInvitations([]);
     setCustomRoles([]);
@@ -1560,7 +1502,6 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     setPayrollError(null);
     setPayrollRecords([]);
     setStaffAuditEvents([]);
-    setReviews([]);
     setWarehouseItems([]);
     setSuppliers([]);
     setWarehouseIntakes([]);
@@ -2005,13 +1946,13 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
           setPosCatalog(synced.items);
           dispatchNasiyaPos({
             type: 'SYNC_SUCCESS',
-            timestamp: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
+            timestamp: formatTime(new Date()),
           });
           return synced.items;
         }
         dispatchNasiyaPos({
           type: 'SYNC_SUCCESS',
-          timestamp: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
+          timestamp: formatTime(new Date()),
         });
         return cached.items;
       } catch (err) {
@@ -2308,8 +2249,9 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   }, [isAuthenticated, selectedStoreId]);
 
   useEffect(() => {
+    // Holat, to‘lov va yetkazish matnlari serverda tarjima qilinadi: til almashsa qayta yuklanadi.
     if (isAuthenticated) void refreshOrders();
-  }, [isAuthenticated, refreshOrders]);
+  }, [isAuthenticated, refreshOrders, language]);
 
   // Buyurtmalarni jonli kuzatish: har o‘zgarishda ro‘yxat va ko‘rsatkichlar o‘zi yangilanadi
   const liveStoreIds = stores.map((s) => s.id).sort().join(',');
@@ -2557,7 +2499,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       const mapped = Array.isArray(savedRows) && savedRows.length > 0
         ? mapWorkingHoursFromServer(savedRows)
         : normalizedSchedule;
-      const summaryLabel = is247 ? '24/7' : formatWorkingHoursSummary(mapped);
+      const summaryLabel = is247 ? '24/7' : formatWorkingHoursSummary(mapped, tashkentWeekdayIndex());
       setStores((prev) =>
         prev.map((s) =>
           s.id === storeId
@@ -3594,24 +3536,6 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     }
   };
 
-  const replyToReview = async (reviewId: string, replyText: string) => {
-    if (!selectedStoreId) return;
-    try {
-      const res = await storesApi.replyToReview(selectedStoreId, Number(reviewId), replyText);
-      setReviews((prev) =>
-        prev.map((r) =>
-          r.id === reviewId
-            ? { ...r, reply: res.text, replyDateLabel: formatDateTime(res.replied_at) }
-            : r
-        )
-      );
-      showToast('Sharhga javob yuborildi', 'reply');
-    } catch (err) {
-      showToast(getReadableErrorMessage(err, 'Javob yuborib bo‘lmadi'), 'error');
-      throw err;
-    }
-  };
-
   const addWarehouseItem: AppContextValue['addWarehouseItem'] = async (item) => {
     const sid = item.storeId || selectedStoreId;
     if (!sid) return null;
@@ -4006,112 +3930,6 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     );
   };
 
-  const topUpSmsBalance: AppContextValue['topUpSmsBalance'] = (amount, method, description) => {
-    if (amount <= 0) return;
-    setSmsBillingSettings((prev) => ({
-      ...prev,
-      balance: prev.balance + amount,
-    }));
-    setSmsTransactions((prev) => [
-      {
-        id: `sms-tx-${Date.now()}`,
-        type: 'topup',
-        title: description || `Balans to‘ldirish (${method})`,
-        subtitle: `${method} · ${formatSum(amount)} so‘m kirim`,
-        amount,
-        dateLabel: formatDateTime(new Date().toISOString()),
-      },
-      ...prev,
-    ]);
-    showToast(`SMS balansi ${formatSum(amount)} so‘mga to‘ldirildi`, 'account_balance_wallet');
-  };
-
-  const updateSmsBillingSettings: AppContextValue['updateSmsBillingSettings'] = (updates) => {
-    setSmsBillingSettings((prev) => ({ ...prev, ...updates }));
-    showToast('SMS balans sozlamalari saqlandi', 'check_circle');
-  };
-
-  const sendSmsMessage: AppContextValue['sendSmsMessage'] = (payload) => {
-    const isUnicode = /[^\u0000-\u007F]/.test(payload.body.replace(/[‘’`]/g, "'"));
-    const perSeg = isUnicode ? 70 : 160;
-    const segments = Math.max(1, Math.ceil(Math.max(1, payload.body.length) / perSeg));
-    const cost = payload.channel === 'sms' ? segments * smsBillingSettings.ratePerSegment : 0;
-    const now = formatDateTime(new Date().toISOString());
-    const newMsg: SmsMessage = {
-      id: `sms-${Date.now()}`,
-      storeId: payload.storeId,
-      externalId: `MSG-${String(Date.now()).slice(-6)}`,
-      channel: payload.channel,
-      provider: payload.channel === 'sms' ? 'Eskiz.uz' : payload.channel === 'telegram' ? 'Telegram Bot' : 'Push',
-      recipientName: payload.recipientName,
-      recipientRole: payload.recipientRole,
-      recipientPhone: payload.recipientPhone,
-      maskedPhone: payload.recipientPhone,
-      purposeTitle: payload.purposeTitle,
-      category: payload.category,
-      body: payload.body,
-      templateName: payload.templateName || 'Tezkor xabar',
-      encoding: isUnicode ? 'Unicode (Kirill/UTF-16)' : 'GSM 7-bit (Lotin)',
-      charCount: payload.body.length,
-      segments,
-      cost,
-      status: 'delivered',
-      dlrCode: 'DELIVRD',
-      dateLabel: now,
-      deliveredAtLabel: now,
-      cashierName: ownerProfile.shortName || 'Egasi',
-      createdAt: Date.now(),
-    };
-    setSmsMessages((prev) => [newMsg, ...prev]);
-    if (cost > 0) {
-      setSmsBillingSettings((prev) => ({
-        ...prev,
-        balance: Math.max(0, prev.balance - cost),
-      }));
-    }
-    showToast(`${payload.recipientName}ga xabar yuborildi`, 'send');
-  };
-
-  const retrySmsMessage: AppContextValue['retrySmsMessage'] = (smsId) => {
-    setSmsMessages((prev) =>
-      prev.map((m) =>
-        m.id === smsId
-          ? {
-              ...m,
-              status: 'delivered',
-              dlrCode: 'DELIVRD',
-              errorReason: undefined,
-              deliveredAtLabel: formatDateTime(new Date().toISOString()),
-            }
-          : m
-      )
-    );
-    showToast('Xabar qayta yuborildi', 'refresh');
-  };
-
-  const updateSmsTemplate: AppContextValue['updateSmsTemplate'] = (templateId, updates) => {
-    setSmsTemplates((prev) =>
-      prev.map((t) => (t.id === templateId ? { ...t, ...updates } : t))
-    );
-    showToast('SMS shabloni yangilandi', 'check_circle');
-  };
-
-  const addSmsTemplate: AppContextValue['addSmsTemplate'] = (template) => {
-    const created: SmsTemplate = {
-      ...template,
-      id: `tmpl-${Date.now()}`,
-      code: `TMPL_${String(Date.now()).slice(-4)}`,
-    };
-    setSmsTemplates((prev) => [created, ...prev]);
-    showToast('Yangi SMS shabloni qo‘shildi', 'add_circle');
-    return created;
-  };
-
-  const resetDemoData: AppContextValue['resetDemoData'] = () => {
-    void refreshAllBootstrap();
-    showToast('Ma’lumotlar serverdan yangilanmoqda', 'refresh');
-  };
-
   const updateStaffSalary: AppContextValue['updateStaffSalary'] = async (params) => {
     const sid = params.storeId || selectedStoreId || storesRef.current[0]?.id;
     if (!sid) {
@@ -4162,27 +3980,6 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     }
   };
 
-  const requestSettlementPayout: AppContextValue['requestSettlementPayout'] = (
-    storeId,
-    amount,
-    bankAccount
-  ) => {
-    const newRecord: SettlementRecord = {
-      id: `stl-${Date.now()}`,
-      storeId,
-      referenceCode: `#STL-${String(Date.now()).slice(-5)}`,
-      periodLabel: formatDateShort(new Date().toISOString()),
-      grossAmount: amount,
-      commissionAmount: 0,
-      netAmount: amount,
-      status: 'pending',
-      bankAccount,
-      dateLabel: formatDateShort(new Date().toISOString()),
-    };
-    setSettlements((prev) => [newRecord, ...prev]);
-    showToast(`To‘lov so‘rovi yuborildi: ${formatSum(amount)} so‘m`, 'account_balance');
-  };
-
   const resendStaffInvitation: AppContextValue['resendStaffInvitation'] = async (invitationId) => {
     const inv = staffInvitations.find((i) => i.id === invitationId);
     showToast(
@@ -4223,26 +4020,6 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     } catch (err) {
       showToast(getReadableErrorMessage(err, 'Xodim rolini yangilab bo‘lmadi'), 'error');
     }
-  };
-
-  const updateStoreNotifications: AppContextValue['updateStoreNotifications'] = async (next) => {
-    setStoreNotifications(next);
-    const sid = selectedStoreId && !Number.isNaN(Number(selectedStoreId)) ? Number(selectedStoreId) : undefined;
-    try {
-      await profileNotificationsApi.updateNotificationPreferences(
-        {
-          push_enabled: true,
-          sound_enabled: !next.quietHoursEnabled,
-          telegram_enabled: telegramBot.linked,
-          category_channels: {},
-          muted_types: [],
-        },
-        sid
-      );
-    } catch {
-      // keep local state
-    }
-    showToast('Bildirishnoma qoidalari saqlandi', 'notifications_active');
   };
 
   const refreshTelegramStatus: AppContextValue['refreshTelegramStatus'] = useCallback(async () => {
@@ -4345,13 +4122,13 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
 
   const isSmsScreen =
     screen === 'sms-dashboard' || screen === 'sms-history' || screen === 'sms-recipients';
-  const isSettlementsScreen =
-    screen === 'settlements' || screen === 'settlement-detail' || screen === 'unsettled-orders';
   const needsTelegramStatus = screen === 'telegram-bot' || screen === 'store-notifications';
   const needsStoreDetail =
     screen === 'store-detail' ||
     screen === 'working-hours' ||
     screen === 'gallery';
+  // Do‘konlar ro‘yxati kelmaguncha tafsilotni yozadigan joy yo‘q.
+  const selectedStoreLoaded = stores.some((s) => s.id === selectedStoreId);
   const isStaffScreen =
     screen === 'staff' ||
     screen === 'staff-profile' ||
@@ -4421,34 +4198,6 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       });
   }, [isSmsScreen, selectedStoreId, isAuthenticated]);
 
-  // Also load settlements dashboard when settlements screens open
-  useEffect(() => {
-    if (!isSettlementsScreen || !selectedStoreId || !isAuthenticated || !apiConfig.getAccessToken()) {
-      return;
-    }
-    const year = Number(getTashkentTodayIso().slice(0, 4));
-    financeAnalyticsApi
-      .getSettlementsHistory(selectedStoreId, { year, month: 'all', page: 1, limit: 30 })
-      .then((hist) => {
-        setSettlements(
-          (hist.items || []).map((it) => ({
-            id: String(it.id),
-            storeId: selectedStoreId,
-            referenceCode: it.payout_number || `#STL-${it.id}`,
-            periodLabel: it.period_label,
-            grossAmount: it.gross_amount,
-            commissionAmount: it.platform_fee,
-            netAmount: it.net_paid_amount,
-            status:
-              it.status === 'paid' ? 'paid' : it.status === 'pending' ? 'pending' : 'processing',
-            bankAccount: it.bank_card_masked || 'Belgilanmagan',
-            dateLabel: formatDateShort(it.paid_at),
-          }))
-        );
-      })
-      .catch(() => {});
-  }, [isSettlementsScreen, selectedStoreId, isAuthenticated]);
-
   // Hydrate Telegram bot status when opening Telegram or Store Notifications screen
   useEffect(() => {
     if (needsTelegramStatus && isAuthenticated && apiConfig.getAccessToken()) {
@@ -4458,7 +4207,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
 
   // Hydrate real store detail & working hours when opening Store Detail / Working Hours / Gallery screens
   useEffect(() => {
-    if (!needsStoreDetail || !selectedStoreId || !isAuthenticated || !apiConfig.getAccessToken()) {
+    if (!needsStoreDetail || !selectedStoreLoaded || !isAuthenticated || !apiConfig.getAccessToken()) {
       return;
     }
 
@@ -4492,7 +4241,6 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
                     typeof st.reviews_count === 'number' ? st.reviews_count : s.reviewCount,
                   todayRevenue: sum?.today_revenue ?? s.todayRevenue,
                   nasiyaTotal: sum?.active_debt_total ?? s.nasiyaTotal,
-                  monthlyExpenses: sum?.today_expenses_total ?? s.monthlyExpenses,
                   staffCount: badges?.staff_count ?? s.staffCount,
                   gallery: Array.isArray(st.gallery)
                     ? st.gallery.map((g, idx) => ({
@@ -4509,12 +4257,31 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       })
       .catch(() => {});
 
+    if (screen === 'store-detail') {
+      // Yorliqdagi sonlar shu sahifaning o‘zida yuklanadi: yangilangandan keyin 0 bo‘lib qolmasin.
+      const patchStore = (patch: Partial<Store>) => {
+        if (cancelled) return;
+        setStores((prev) => prev.map((s) => (s.id === selectedStoreId ? { ...s, ...patch } : s)));
+      };
+      const year = Number(getTashkentTodayIso().slice(0, 4));
+      void refreshWarehouse(selectedStoreId);
+      void refreshPosState(selectedStoreId);
+      storesApi
+        .getStoreDetail(selectedStoreId, 'month')
+        .then((detail) => patchStore({ monthlyExpenses: detail.summary?.today_expenses_total ?? 0 }))
+        .catch(() => {});
+      financeAnalyticsApi
+        .getSettlements(selectedStoreId, year, 'all')
+        .then((dash) => patchStore({ pendingSettlement: dash.summary?.total_pending_amount ?? 0 }))
+        .catch(() => {});
+    }
+
     storesApi
       .getWorkingHours(selectedStoreId)
       .then((rows) => {
         if (cancelled || !Array.isArray(rows) || rows.length === 0) return;
         const mapped = mapWorkingHoursFromServer(rows);
-        const summary = formatWorkingHoursSummary(mapped);
+        const summary = formatWorkingHoursSummary(mapped, tashkentWeekdayIndex());
         setStores((prev) =>
           prev.map((s) =>
             s.id === selectedStoreId
@@ -4533,7 +4300,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     return () => {
       cancelled = true;
     };
-  }, [needsStoreDetail, selectedStoreId, isAuthenticated]);
+  }, [needsStoreDetail, screen, selectedStoreId, selectedStoreLoaded, isAuthenticated, refreshWarehouse, refreshPosState]);
 
   // Load staff, invitations, and roles when entering Staff workspace or switching store (independent of payrollMonth)
   useEffect(() => {
@@ -4643,8 +4410,6 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         posOrderNote,
         posCheckoutDraft,
         apiSync,
-        settlements,
-        unsettledOrders,
         staffMembers,
         staffInvitations,
         customRoles,
@@ -4659,9 +4424,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         payrollRecords,
         salaryAuditLogs,
         staffAuditEvents,
-        storeNotifications,
         telegramBot,
-        reviews,
         warehouseItems,
         suppliers,
         warehouseIntakes,
@@ -4669,9 +4432,6 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         warehouseLoading,
         warehouseError,
         smsMessages,
-        smsBillingSettings,
-        smsTransactions,
-        smsTemplates,
         filters,
         quickStockProductId,
         filterSheetOpen,
@@ -4755,7 +4515,6 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         rejectStaffInvitation,
         cancelStaffInvitation,
         respondToStaffOffer,
-        replyToReview,
         addWarehouseItem,
         updateWarehouseItem,
         deleteWarehouseItem,
@@ -4773,19 +4532,10 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         sendDebtReminder,
         recordRecurringExpensePayment,
         addPosCashMovement,
-        topUpSmsBalance,
-        updateSmsBillingSettings,
-        sendSmsMessage,
-        retrySmsMessage,
-        updateSmsTemplate,
-        addSmsTemplate,
-        resetDemoData,
         updateStaffSalary,
-        requestSettlementPayout,
         resendStaffInvitation,
         removeStaffMember,
         saveStaffPermissions,
-        updateStoreNotifications,
         refreshTelegramStatus,
         verifyTelegramBot,
         disconnectTelegramBot,

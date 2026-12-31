@@ -111,7 +111,7 @@ export const ExpenseObligationsScreen: React.FC = () => {
       { id: 'paid', label: 'To‘langan' },
     ];
     if (data?.summary.payrollVisible) {
-      tabs.push({ id: 'payroll', label: 'Oylik (Payroll)' });
+      tabs.push({ id: 'payroll', label: 'Ish haqi' });
       tabs.push({ id: 'recurring', label: 'Takroriy' });
     }
     return tabs;
@@ -252,7 +252,7 @@ export const ExpenseObligationsScreen: React.FC = () => {
                 <div className="bg-surface-container-low dark:bg-slate-900 rounded-2xl p-4 border border-surface-container/60 dark:border-slate-800 flex items-center justify-between gap-3">
                   <div>
                     <span className="text-[11px] font-bold uppercase tracking-wide text-outline">
-                      Xodimlar oyligi (Payroll)
+                      Xodimlar ish haqi
                     </span>
                     <div className="text-base font-extrabold mt-0.5 tabular-nums">
                       {formatSum(data.summary.payrollPaid)} / {formatSum(data.summary.payrollPlanned)} so‘m
@@ -266,7 +266,7 @@ export const ExpenseObligationsScreen: React.FC = () => {
                     onClick={() => navigate('payroll')}
                     className="h-8 px-3 rounded-xl bg-surface-container-lowest dark:bg-slate-800 text-xs font-bold text-primary cursor-pointer shrink-0"
                   >
-                    Payroll →
+                    Ish haqi →
                   </button>
                 </div>
 

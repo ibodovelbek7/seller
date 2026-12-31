@@ -9,7 +9,7 @@ import { isProductLowStock, isProductOutOfStock } from '../utils/productAnalytic
 type StoreFilterMode = 'all' | 'revenue' | 'rating' | 'orders';
 
 export const StoresScreen: React.FC = () => {
-  const { stores, products, navigate } = useApp();
+  const { stores, storesLoading, products, navigate } = useApp();
   const [searchQuery, setSearchQuery] = useState('');
   const [filterMode, setFilterMode] = useState<StoreFilterMode>('all');
   const [onlyOpen, setOnlyOpen] = useState(false);
@@ -245,7 +245,7 @@ export const StoresScreen: React.FC = () => {
               <span className="material-symbols-outlined text-[32px]">storefront</span>
             </div>
             <h4 className="text-base font-bold text-on-surface dark:text-white">
-              Hech qanday do‘kon topilmadi
+              {storesLoading && stores.length === 0 ? 'Do‘konlar yuklanmoqda...' : 'Hech qanday do‘kon topilmadi'}
             </h4>
             <p className="text-xs text-on-surface-variant dark:text-slate-400 max-w-xs mt-1">
               {stores.length ? 'Qidiruv yoki filtrlarni o‘zgartiring.' : 'Do‘konlaringiz shu yerda ko‘rinadi.'}

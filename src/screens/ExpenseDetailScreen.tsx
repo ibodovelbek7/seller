@@ -242,9 +242,9 @@ export const ExpenseDetailScreen: React.FC = () => {
           {payrollLockedError && (
             <div className="p-4 rounded-2xl bg-amber-50 dark:bg-amber-950/30 border border-amber-200 dark:border-amber-900/60 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
               <div className="text-xs text-amber-900 dark:text-amber-200 space-y-0.5">
-                <p className="font-bold">Payroll bilan bog‘langan xarajat</p>
+                <p className="font-bold">Ish haqi bilan bog‘langan xarajat</p>
                 <p>
-                  Ushbu xarajat xodim oyligi to‘lovidan yaratilgan. Uni faqat Xodimlar → Payroll
+                  Ushbu xarajat xodim oyligi to‘lovidan yaratilgan. Uni faqat Xodimlar → Ish haqi
                   bo‘limidan tahrirlash yoki bekor qilish mumkin.
                 </p>
               </div>
@@ -253,7 +253,7 @@ export const ExpenseDetailScreen: React.FC = () => {
                 onClick={() => navigate('payroll')}
                 className="h-9 px-3.5 rounded-xl bg-amber-600 text-white text-xs font-bold shrink-0 cursor-pointer"
               >
-                Payroll bo‘limiga o‘tish
+                Ish haqi bo‘limiga o‘tish
               </button>
             </div>
           )}
@@ -341,6 +341,12 @@ export const ExpenseDetailScreen: React.FC = () => {
               ))}
             </div>
 
+            {expense.staffName && (
+              <div className="text-sm">
+                <span className="text-xs text-outline block">Ish haqi oluvchi</span>
+                <strong>{expense.staffName}</strong>
+              </div>
+            )}
             {expense.note && (
               <div className="p-3.5 rounded-xl bg-surface-container-low dark:bg-slate-800/80">
                 <span className="text-[11px] font-semibold text-outline block mb-1">Izoh</span>

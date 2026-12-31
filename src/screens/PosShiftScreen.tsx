@@ -30,7 +30,7 @@ export const PosShiftScreen: React.FC = () => {
   const salesCount = Number(posCurrentShift?.sales_count ?? 0);
   const totalTurnover = cashRevenue + cardRevenue;
 
-  const [countedCashStr, setCountedCashStr] = useState<string>(String(expectedCash));
+  const [countedCashStr, setCountedCashStr] = useState<string>('');
   const [closeNote, setCloseNote] = useState<string>('');
   const [confirmCloseOpen, setConfirmCloseOpen] = useState(false);
   const [openModalOpen, setOpenModalOpen] = useState(false);
@@ -44,9 +44,10 @@ export const PosShiftScreen: React.FC = () => {
   }, [store?.id, refreshPosState]);
 
   useEffect(() => {
-    setCountedCashStr(String(expectedCash));
-  }, [expectedCash, posCurrentShift?.id]);
+    setCountedCashStr('');
+  }, [posCurrentShift?.id]);
 
+  const isCounted = countedCashStr.trim() !== '';
   const countedCash = Math.max(0, Number(countedCashStr.replace(/[^\d.]/g, '')) || 0);
   const discrepancy = Math.round((countedCash - expectedCash) * 100) / 100;
   const storeZReports = zReports.filter((z) => z.storeId === store.id);
@@ -67,7 +68,7 @@ export const PosShiftScreen: React.FC = () => {
   };
 
   const handleCloseShift = async () => {
-    if (submitting || !posCurrentShift?.is_open) return;
+    if (submitting || !posCurrentShift?.is_open || !isCounted) return;
     setSubmitting(true);
     try {
       const report = await closePosShiftWithZReport({
@@ -191,23 +192,23 @@ export const PosShiftScreen: React.FC = () => {
 
               <div className="divide-y divide-surface-container dark:divide-slate-800 text-xs">
                 <div className="py-2.5 flex items-center justify-between">
-                  <span className="text-outline">Boshlang‘ich qoldiq (opening_cash)</span>
+                  <span className="text-outline">Boshlang‘ich qoldiq</span>
                   <span className="font-bold tabular-nums">{formatSum(openingCash)} so‘m</span>
                 </div>
                 <div className="py-2.5 flex items-center justify-between">
-                  <span className="text-outline">Naqd savdo tushumi (cash_revenue)</span>
+                  <span className="text-outline">Naqd savdo tushumi</span>
                   <span className="font-bold text-emerald-600 tabular-nums">
                     +{formatSum(cashRevenue)} so‘m
                   </span>
                 </div>
                 <div className="py-2.5 flex items-center justify-between">
-                  <span className="text-outline">Naqd qaytarishlar (cash_refunds)</span>
+                  <span className="text-outline">Naqd qaytarishlar</span>
                   <span className="font-bold text-error tabular-nums">
                     -{formatSum(cashRefunds)} so‘m
                   </span>
                 </div>
                 <div className="pt-3 flex items-center justify-between text-sm font-extrabold">
-                  <span>Kutilayotgan naqd qoldiq (expected_cash)</span>
+                  <span>Kutilayotgan naqd qoldiq</span>
                   <span className="text-primary text-lg tabular-nums">
                     {formatSum(expectedCash)} so‘m
                   </span>
@@ -219,24 +220,19 @@ export const PosShiftScreen: React.FC = () => {
             <section className="rounded-2xl bg-surface-container-lowest dark:bg-slate-900 border border-surface-container dark:border-slate-800 p-5 shadow-xs space-y-3">
               <div className="flex items-center justify-between">
                 <label className="text-xs font-bold uppercase tracking-wider text-outline">
-                  Sanalgan haqiqiy naqd pul (actual_cash, so‘m)
+                  Sanalgan haqiqiy naqd pul (so‘m)
                 </label>
-                <button
-                  type="button"
-                  onClick={() => setCountedCashStr(String(expectedCash))}
-                  className="text-xs font-bold text-primary cursor-pointer"
-                >
-                  Tizim summasini qo‘yish
-                </button>
               </div>
               <input
                 type="number"
                 min={0}
                 value={countedCashStr}
+                placeholder="Kassadagi pulni sanab kiriting"
                 onChange={(e) => setCountedCashStr(e.target.value)}
                 className="w-full h-13 px-4 rounded-xl bg-surface-container-low dark:bg-slate-800 text-xl font-extrabold tabular-nums focus:outline-none focus:ring-2 focus:ring-primary"
               />
 
+              {isCounted ? (
               <div
                 className={`p-3.5 rounded-xl flex items-center justify-between text-xs font-bold ${
                   discrepancy === 0
@@ -262,10 +258,13 @@ export const PosShiftScreen: React.FC = () => {
                   {discrepancy > 0 ? `+${formatSum(discrepancy)}` : formatSum(discrepancy)} so‘m
                 </span>
               </div>
+              ) : (
+                <p className="text-xs text-outline">Farq pul sanab kiritilgandan keyin chiqadi.</p>
+              )}
 
               <div>
                 <label className="text-xs font-semibold block mb-1 text-outline">
-                  Smena yopish izohi (note, ixtiyoriy)
+                  Smena yopish izohi (ixtiyoriy)
                 </label>
                 <input
                   type="text"
@@ -293,13 +292,13 @@ export const PosShiftScreen: React.FC = () => {
                   </strong>
                 </div>
                 <div className="p-3 rounded-xl bg-surface-container-low dark:bg-slate-800">
-                  <span className="text-outline block">Karta savdo (card_revenue)</span>
+                  <span className="text-outline block">Karta savdo</span>
                   <strong className="text-sm tabular-nums mt-0.5 block">
                     {formatSum(cardRevenue)} so‘m
                   </strong>
                 </div>
                 <div className="p-3 rounded-xl bg-rose-50/70 dark:bg-rose-950/30">
-                  <span className="text-error block font-semibold">Karta qaytarishlar (card_refunds)</span>
+                  <span className="text-error block font-semibold">Karta qaytarishlar</span>
                   <strong className="text-sm text-error tabular-nums mt-0.5 block">
                     -{formatSum(cardRefunds)} so‘m
                   </strong>
@@ -402,11 +401,12 @@ export const PosShiftScreen: React.FC = () => {
           <div className="max-w-3xl mx-auto">
             <button
               type="button"
+              disabled={!isCounted}
               onClick={() => setConfirmCloseOpen(true)}
-              className="w-full h-12 rounded-xl bg-error text-on-error text-sm font-bold shadow-lg flex items-center justify-center gap-2 cursor-pointer"
+              className="disabled:opacity-60 w-full h-12 rounded-xl bg-error text-on-error text-sm font-bold shadow-lg flex items-center justify-center gap-2 cursor-pointer"
             >
               <span className="material-symbols-outlined text-[20px]">lock</span>
-              <span>Smenani yopish va Z-Hisobot chiqarish</span>
+              <span>{isCounted ? 'Smenani yopish va Z-hisobot chiqarish' : 'Avval naqd pulni sanab kiriting'}</span>
             </button>
           </div>
         </div>
@@ -431,7 +431,7 @@ export const PosShiftScreen: React.FC = () => {
             </div>
             <div>
               <label className="text-xs font-semibold block mb-1">
-                Kassadagi boshlang‘ich naqd pul (opening_cash, so‘m)
+                Kassadagi boshlang‘ich naqd pul (so‘m)
               </label>
               <input
                 type="number"

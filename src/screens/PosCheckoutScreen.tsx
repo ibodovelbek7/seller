@@ -3,6 +3,7 @@ import { AppShell } from '../components/AppShell';
 import { PosStepBar } from '../components/PosStepBar';
 import { useApp } from '../context/AppContext';
 import { formatSum } from '../data/seedData';
+import { roundQuantity } from '../utils/orderItems';
 import { PosCheckoutDraft } from '../types';
 
 export const PosCheckoutScreen: React.FC = () => {
@@ -24,7 +25,7 @@ export const PosCheckoutScreen: React.FC = () => {
   const subtotal = posCart.reduce((acc, item) => acc + item.qty * item.unitPrice, 0);
   const effectiveDiscount = Math.min(subtotal, Math.max(0, posDiscount));
   const finalTotal = Math.max(0, subtotal - effectiveDiscount);
-  const totalQty = posCart.reduce((acc, item) => acc + item.qty, 0);
+  const totalQty = roundQuantity(posCart.reduce((acc, item) => acc + item.qty, 0));
 
   const mixCash = Math.max(0, posCheckoutDraft.mixCashAmount || 0);
   const mixCard = Math.max(0, posCheckoutDraft.mixCardAmount || 0);

@@ -110,7 +110,7 @@ export const PayrollDashboardScreen: React.FC = () => {
 
   if (!store) {
     return (
-      <AppShell mode="stack" title="Ish Haqi (Payroll)">
+      <AppShell mode="stack" title="Ish haqi">
         <CardGridSkeleton count={4} />
       </AppShell>
     );
@@ -119,7 +119,7 @@ export const PayrollDashboardScreen: React.FC = () => {
   return (
     <AppShell
       mode="stack"
-      title="Ish Haqi (Payroll)"
+      title="Ish haqi"
       headerBadge={
         <span className="px-2.5 py-0.5 rounded-full bg-secondary-container text-on-secondary-container text-[11px] font-semibold">
           {store.branchId}
@@ -200,7 +200,7 @@ export const PayrollDashboardScreen: React.FC = () => {
                   {formatSum(totals.totalFund)}
                 </span>
                 <span className="text-sm font-semibold text-emerald-200">
-                  {payrollDashboard?.currency || 'UZS'}
+                  so‘m
                 </span>
               </div>
             </div>

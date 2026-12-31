@@ -155,6 +155,7 @@ export interface StoreAnalyticsDto {
     currency: string;
     profit_data_complete: boolean;
     missing_cost_lines_count: number;
+    missing_cost_products?: { product_id: number | null; name: string; lines: number }[];
   };
   revenue_by_source: {
     pos_cash: number;
@@ -175,6 +176,7 @@ export interface StoreAnalyticsDto {
     product_id: number;
     name: string | null;
     sold_quantity: number;
+    sale_unit?: string;
     total_revenue: number;
     profit: number | null;
   }>;

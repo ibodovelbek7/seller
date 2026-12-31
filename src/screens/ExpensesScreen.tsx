@@ -376,9 +376,14 @@ export const ExpensesScreen: React.FC = () => {
             <div className="text-sm font-bold text-on-surface dark:text-white tabular-nums">
               {formatSum(exp.amount)} <span className="text-[11px] font-normal">so‘m</span>
             </div>
+            {exp.staffName && (
+              <div className="text-[11px] font-semibold text-on-surface-variant dark:text-slate-300 mt-1 truncate max-w-[160px]">
+                Kimga: {exp.staffName}
+              </div>
+            )}
             {exp.createdByName && (
               <div className="text-[11px] text-outline mt-1 truncate max-w-[140px]">
-                {exp.createdByName}
+                Kiritdi: {exp.createdByName}
               </div>
             )}
           </div>
@@ -582,7 +587,7 @@ export const ExpensesScreen: React.FC = () => {
               <div className="text-3xl font-extrabold text-on-surface dark:text-white tracking-tight tabular-nums">
                 {formatSum(summary?.total_expense_amount ?? 0)}{' '}
                 <span className="text-sm font-medium text-outline">
-                  {summary?.currency || 'UZS'}
+                  so‘m
                 </span>
               </div>
               <div className="text-xs text-outline tabular-nums">

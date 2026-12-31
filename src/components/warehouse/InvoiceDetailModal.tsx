@@ -192,7 +192,7 @@ export const InvoiceDetailModal: React.FC<InvoiceDetailModalProps> = ({
                     Jami summa
                   </div>
                   <div className="mt-1 text-sm sm:text-base font-bold text-on-surface dark:text-white tabular-nums">
-                    {formatSum(detail.total_amount)} UZS
+                    {formatSum(detail.total_amount)} so‘m
                   </div>
                 </div>
                 <div className="p-3.5 rounded-xl bg-surface-container-low/70 dark:bg-slate-800/70 border border-outline-variant/30 dark:border-slate-700/60">
@@ -200,7 +200,7 @@ export const InvoiceDetailModal: React.FC<InvoiceDetailModalProps> = ({
                     To‘langan
                   </div>
                   <div className="mt-1 text-sm sm:text-base font-bold text-emerald-700 dark:text-emerald-400 tabular-nums">
-                    {formatSum(detail.paid_amount)} UZS
+                    {formatSum(detail.paid_amount)} so‘m
                   </div>
                 </div>
                 <div className="p-3.5 rounded-xl bg-surface-container-low/70 dark:bg-slate-800/70 border border-outline-variant/30 dark:border-slate-700/60">
@@ -214,7 +214,7 @@ export const InvoiceDetailModal: React.FC<InvoiceDetailModalProps> = ({
                         : 'text-on-surface dark:text-white'
                     }`}
                   >
-                    {formatSum(detail.remaining_debt)} UZS
+                    {formatSum(detail.remaining_debt)} so‘m
                   </div>
                 </div>
               </div>
@@ -247,14 +247,14 @@ export const InvoiceDetailModal: React.FC<InvoiceDetailModalProps> = ({
                             {item.name || `Mahsulot #${item.product_id ?? item.warehouse_item_id}`}
                           </div>
                           <div className="text-xs text-on-surface-variant dark:text-slate-400 tabular-nums mt-0.5">
-                            {item.quantity} × {formatSum(item.cost_price)} UZS
+                            {item.quantity} × {formatSum(item.cost_price)} so‘m
                             {item.selling_price
-                              ? ` · Sotuv: ${formatSum(item.selling_price)} UZS`
+                              ? ` · Sotuv: ${formatSum(item.selling_price)} so‘m`
                               : ''}
                           </div>
                         </div>
                         <div className="text-sm font-bold text-on-surface dark:text-white tabular-nums shrink-0">
-                          {formatSum(item.total)} UZS
+                          {formatSum(item.total)} so‘m
                         </div>
                       </div>
                     ))
@@ -288,7 +288,7 @@ export const InvoiceDetailModal: React.FC<InvoiceDetailModalProps> = ({
                           </div>
                         </div>
                         <div className="text-xs font-bold text-emerald-700 dark:text-emerald-400 tabular-nums shrink-0">
-                          +{formatSum(p.amount)} UZS
+                          +{formatSum(p.amount)} so‘m
                         </div>
                       </div>
                     ))}
@@ -311,14 +311,14 @@ export const InvoiceDetailModal: React.FC<InvoiceDetailModalProps> = ({
                       onClick={() => setPayAmount(String(detail.remaining_debt))}
                       className="text-xs font-semibold text-primary hover:underline cursor-pointer"
                     >
-                      To‘liq ({formatSum(detail.remaining_debt)} UZS)
+                      To‘liq ({formatSum(detail.remaining_debt)} so‘m)
                     </button>
                   </div>
 
                   <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                     <div>
                       <label className="block text-xs font-semibold text-on-surface-variant dark:text-slate-300 mb-1">
-                        To‘lov summasi (UZS) *
+                        To‘lov summasi (so‘m) *
                       </label>
                       <input
                         type="number"

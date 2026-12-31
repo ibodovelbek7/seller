@@ -69,11 +69,9 @@ import { SalaryPaymentHistoryScreen } from './screens/SalaryPaymentHistoryScreen
 import { SalarySettingsScreen } from './screens/SalarySettingsScreen';
 import { SettlementDetailScreen } from './screens/SettlementDetailScreen';
 import { SettlementsScreen } from './screens/SettlementsScreen';
-import { SmsBillingScreen } from './screens/SmsBillingScreen';
 import { SmsDashboardScreen } from './screens/SmsDashboardScreen';
 import { SmsDetailScreen } from './screens/SmsDetailScreen';
 import { SmsRecipientsScreen } from './screens/SmsRecipientsScreen';
-import { SmsTemplatesScreen } from './screens/SmsTemplatesScreen';
 import { StaffAuditScreen } from './screens/StaffAuditScreen';
 import { StaffInvitationScreen } from './screens/StaffInvitationScreen';
 import { StaffInviteScreen } from './screens/StaffInviteScreen';
@@ -111,8 +109,6 @@ const STORE_INDEPENDENT_SCREENS = new Set<ScreenId>([
   'change-password',
   'sms-history',
   'sms-detail',
-  'sms-templates',
-  'sms-billing',
   'sms-recipients',
   'telegram-bot',
   'staff-offer-preview',
@@ -239,10 +235,6 @@ const AppRouter: React.FC = () => {
         return <CommunicationHistoryScreen />;
       case 'sms-detail':
         return <SmsDetailScreen />;
-      case 'sms-templates':
-        return <SmsTemplatesScreen />;
-      case 'sms-billing':
-        return <SmsBillingScreen />;
       case 'staff-roles':
         return <StaffRolesScreen />;
       case 'custom-role-editor':

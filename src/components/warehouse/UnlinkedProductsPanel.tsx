@@ -665,7 +665,7 @@ export const UnlinkedProductsPanel: React.FC<UnlinkedProductsPanelProps> = ({
                           {item.name}
                         </h3>
                         <span className="text-xs font-bold text-on-surface dark:text-slate-200 tabular-nums">
-                          {formatSum(item.price)} UZS
+                          {formatSum(item.price)} so‘m
                         </span>
                       </div>
 

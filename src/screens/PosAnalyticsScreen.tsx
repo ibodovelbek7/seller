@@ -3,6 +3,8 @@ import { AppShell } from '../components/AppShell';
 import { CardGridSkeleton } from '../components/Skeleton';
 import { useApp } from '../context/AppContext';
 import { formatDateShort, formatSum } from '../data/seedData';
+import { MissingCostNotice } from '../components/MissingCostNotice';
+import { formatQuantityWithUnit } from '../utils/orderItems';
 import {
   financeAnalyticsApi,
   StoreAnalyticsDto,
@@ -137,6 +139,8 @@ export const PosAnalyticsScreen: React.FC = () => {
               </div>
             )}
 
+            <MissingCostNotice products={kpi?.missing_cost_products} />
+
             {/* 2x2 KPI Grid */}
             <section className="grid grid-cols-2 lg:grid-cols-4 gap-3">
               <div className="p-4 rounded-2xl bg-surface-container-lowest dark:bg-slate-900 border border-surface-container dark:border-slate-800">
@@ -149,7 +153,7 @@ export const PosAnalyticsScreen: React.FC = () => {
                 <div className="text-[11px] text-outline mt-0.5 tabular-nums">
                   {kpi?.revenue_growth_percent !== null && kpi?.revenue_growth_percent !== undefined
                     ? `${kpi.revenue_growth_percent >= 0 ? '+' : ''}${kpi.revenue_growth_percent.toFixed(1)}% o‘sish`
-                    : `${kpi?.currency || 'UZS'}`}
+                    : 'so‘m'}
                 </div>
               </div>
 
@@ -171,7 +175,11 @@ export const PosAnalyticsScreen: React.FC = () => {
                 <span className="text-[11px] font-bold uppercase tracking-wider text-outline">
                   Sof foyda
                 </span>
-                <div className="text-xl font-extrabold text-emerald-600 dark:text-emerald-400 mt-1 tabular-nums">
+                <div
+                  className={`text-xl font-extrabold mt-1 tabular-nums ${
+                    (kpi?.net_profit ?? 0) < 0 ? 'text-error' : 'text-emerald-600 dark:text-emerald-400'
+                  }`}
+                >
                   {kpi?.net_profit !== null && kpi?.net_profit !== undefined
                     ? formatSum(kpi.net_profit)
                     : '—'}
@@ -307,7 +315,7 @@ export const PosAnalyticsScreen: React.FC = () => {
                               {p.name || `Mahsulot #${p.product_id}`}
                             </div>
                             <div className="text-[11px] text-outline tabular-nums">
-                              {p.sold_quantity} dona sotildi
+                              {formatQuantityWithUnit(p.sold_quantity, p.sale_unit)} sotildi
                             </div>
                           </div>
                         </div>

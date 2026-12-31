@@ -164,7 +164,7 @@ export const DebtCalendarScreen: React.FC = () => {
       lines.push(`UID:debt-${store.id}-${compactDate}@olibkel.app`);
       lines.push(`DTSTART;VALUE=DATE:${compactDate}`);
       lines.push(
-        `SUMMARY:Nasiya tushumi: ${formatSum(d.expected_amount)} ${calendarData?.currency || 'UZS'}`
+        `SUMMARY:Nasiya tushumi: ${formatSum(d.expected_amount)} so‘m`
       );
       lines.push(
         `DESCRIPTION:${d.debtors_count} ta qarzdor, ${d.debts_count} ta qarz hujjati (${store.name})`

@@ -1,369 +1,230 @@
-import React, { useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import { EmptyStateCard, ErrorRetryBanner } from '../components/ApiStateNotice';
 import { AppShell } from '../components/AppShell';
+import { ListRowSkeleton } from '../components/Skeleton';
 import { useApp } from '../context/AppContext';
-import { formatSum } from '../data/seedData';
-import { UnsettledOrder } from '../types';
+import { formatDateTime, formatSum } from '../data/seedData';
+import { getReadableErrorMessage } from '../services/apiClient';
+import { financeAnalyticsApi, type UnsettledOrdersDto } from '../services/financeAnalyticsApi';
+import { downloadCsv } from '../utils/settlementLabels';
+import { getTashkentTodayIso } from '../utils/staffHelpers';
 
-type UnsettledFilter = 'all' | 'delivered' | 'accepted' | 'high';
+type UnsettledItem = UnsettledOrdersDto['items'][number];
+
+const PAGE_LIMIT = 100;
+
+/** Server yil bo‘yicha beradi: yil boshida o‘tgan yilgi qarz ham ko‘rinib tursin. */
+async function loadUnsettled(storeId: string): Promise<UnsettledItem[]> {
+  const year = Number(getTashkentTodayIso().slice(0, 4));
+  const loadYear = async (target: number) => {
+    const items: UnsettledItem[] = [];
+    for (let page = 1; ; page += 1) {
+      const res = await financeAnalyticsApi.getUnsettledOrders(storeId, {
+        year: target,
+        month: 'all',
+        page,
+        limit: PAGE_LIMIT,
+      });
+      items.push(...res.items);
+      if (!res.pagination.has_next) return items;
+    }
+  };
+  const [current, previous] = await Promise.all([loadYear(year), loadYear(year - 1)]);
+  return [...current, ...previous];
+}
 
 export const UnsettledOrdersScreen: React.FC = () => {
-  const { stores, selectedStoreId, unsettledOrders, goBack, showToast } = useApp();
+  const { stores, selectedStoreId, navigate, showToast } = useApp();
   const store = stores.find((s) => s.id === selectedStoreId) || stores[0];
+  const storeId = store?.id;
 
+  const [items, setItems] = useState<UnsettledItem[] | null>(null);
+  const [error, setError] = useState<string | null>(null);
   const [query, setQuery] = useState('');
-  const [filter, setFilter] = useState<UnsettledFilter>('all');
+  const [byAmount, setByAmount] = useState(false);
+  const [attempt, setAttempt] = useState(0);
+  const retry = useCallback(() => setAttempt((n) => n + 1), []);
 
-  const storeOrders = useMemo(
-    () => unsettledOrders.filter((o) => o.storeId === store.id),
-    [unsettledOrders, store.id]
-  );
-
-  const filteredOrders = useMemo(() => {
-    const q = query.trim().toLowerCase();
-    let list = storeOrders.filter((o) => {
-      if (filter === 'delivered' && o.status !== 'delivered') return false;
-      if (filter === 'accepted' && o.status !== 'accepted' && o.status !== 'delivering') {
-        return false;
-      }
-      if (!q) return true;
-      return (
-        o.orderNumber.toLowerCase().includes(q) || o.customerName.toLowerCase().includes(q)
-      );
-    });
-    if (filter === 'high') {
-      list = [...list].sort((a, b) => b.netAmount - a.netAmount);
-    }
-    return list;
-  }, [storeOrders, filter, query]);
-
-  const grossTotal = storeOrders.reduce((acc, o) => acc + o.grossAmount, 0);
-  const commissionTotal = storeOrders.reduce((acc, o) => acc + o.commissionAmount, 0);
-  const logisticsTotal = storeOrders.reduce((acc, o) => acc + o.logisticsFee, 0);
-  const netTotal = storeOrders.reduce((acc, o) => acc + o.netAmount, 0);
-
-  const deliveredCount = storeOrders.filter((o) => o.status === 'delivered').length;
-  const acceptedCount = storeOrders.filter(
-    (o) => o.status === 'accepted' || o.status === 'delivering'
-  ).length;
-
-  const statusBadge = (status: UnsettledOrder['status']) => {
-    if (status === 'delivered') {
-      return {
-        label: 'Yetkazildi',
-        cls: 'bg-[#ECFDF5] text-[#047857] dark:bg-emerald-950/60 dark:text-emerald-300',
-      };
-    }
-    if (status === 'delivering') {
-      return {
-        label: 'Yetkazilmoqda',
-        cls: 'bg-[#EFF6FF] text-[#1D4ED8] dark:bg-blue-950/60 dark:text-blue-300',
-      };
-    }
-    return {
-      label: 'Mijoz qabul qildi',
-      cls: 'bg-secondary-container text-on-secondary-container',
+  useEffect(() => {
+    if (!storeId) return;
+    let active = true;
+    setItems(null);
+    setError(null);
+    loadUnsettled(storeId)
+      .then((rows) => {
+        if (active) setItems(rows);
+      })
+      .catch((err) => {
+        if (active) setError(getReadableErrorMessage(err, 'Kutilayotgan buyurtmalarni yuklab bo‘lmadi'));
+      });
+    return () => {
+      active = false;
     };
+  }, [storeId, attempt]);
+
+  const visible = useMemo(() => {
+    const q = query.trim().toLowerCase();
+    const rows = (items ?? []).filter((o) => !q || o.order_number.toLowerCase().includes(q));
+    return byAmount ? [...rows].sort((a, b) => b.net_payable_amount - a.net_payable_amount) : rows;
+  }, [items, query, byAmount]);
+
+  if (!store) {
+    return (
+      <AppShell mode="stack" title="Kutilayotgan to‘lovlar">
+        <EmptyStateCard
+          icon="storefront"
+          title="Do‘kon topilmadi"
+          description="Kutilayotgan to‘lovlarni ko‘rish uchun do‘kon tanlang."
+          actionLabel="Do‘konlar ro‘yxati"
+          onAction={() => navigate('stores')}
+        />
+      </AppShell>
+    );
+  }
+
+  const all = items ?? [];
+  const gross = all.reduce((sum, o) => sum + o.order_amount, 0);
+  const fee = all.reduce((sum, o) => sum + o.platform_fee, 0);
+  const paid = all.reduce((sum, o) => sum + o.paid_amount, 0);
+  const payable = all.reduce((sum, o) => sum + o.net_payable_amount, 0);
+
+  const handleDownload = () => {
+    downloadCsv(`kutilayotgan-buyurtmalar-${store.slug || store.id}.csv`, [
+      ['Buyurtma', 'Yakunlangan vaqti', 'Mahsulotlar summasi', 'Platforma haqi', 'To‘langan', 'Do‘konga qoldiq'],
+      ...visible.map((o) => [
+        o.order_number,
+        formatDateTime(o.completed_at),
+        o.order_amount,
+        o.platform_fee,
+        o.paid_amount,
+        o.net_payable_amount,
+      ]),
+    ]);
+    showToast('Hisobot yuklab olindi', 'download');
   };
 
-  const handleDownloadCsv = () => {
-    const header = 'Buyurtma,Sana,Mijoz,Holat,Brutto,Komissiya,Sof Tushum\n';
-    const rows = filteredOrders
-      .map(
-        (o) =>
-          `${o.orderNumber},"${o.dateLabel}","${o.customerName}",${o.status},${o.grossAmount},${o.commissionAmount},${o.netAmount}`
-      )
-      .join('\n');
-    const blob = new Blob([header + rows], { type: 'text/csv;charset=utf-8' });
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement('a');
-    a.href = url;
-    a.download = `kutilayotgan-buyurtmalar-${store.slug}.csv`;
-    a.click();
-    URL.revokeObjectURL(url);
-    showToast('Sverka hisoboti yuklab olindi', 'download');
-  };
+  const cells = [
+    { label: 'Mahsulotlar summasi', value: gross, sign: '' },
+    { label: 'Platforma xizmat haqi', value: fee, sign: '-' },
+    { label: 'Qisman to‘langan', value: paid, sign: '-' },
+  ];
 
   return (
     <AppShell
       mode="stack"
-      title="Kutilayotgan Buyurtmalar"
+      title="Kutilayotgan to‘lovlar"
+      subtitle={store.name}
       headerBadge={
-        <span className="px-2.5 py-1 rounded-full bg-amber-100 text-amber-800 text-[11px] font-bold">
-          {storeOrders.length} ta
-        </span>
+        items && (
+          <span className="px-2.5 py-1 rounded-full bg-amber-100 text-amber-800 text-[11px] font-bold">
+            {items.length} ta
+          </span>
+        )
       }
     >
       <div className="flex flex-col gap-4 pb-10 max-w-3xl mx-auto">
-        {/* Payout Hero / Operational Summary */}
-        <div className="bg-gradient-to-br from-[#FEF3C7] to-[#FDE68A] text-[#78350F] rounded-2xl p-5 shadow-sm relative overflow-hidden">
-          <div className="absolute -right-4 -bottom-6 opacity-15 pointer-events-none select-none text-[#B45309]">
-            <span className="material-symbols-outlined material-symbols-filled text-[120px]">
-              account_balance_wallet
-            </span>
-          </div>
-
-          <div className="relative z-10 flex flex-col gap-1.5">
-            <div className="flex items-center justify-between">
-              <div className="flex items-center gap-1.5">
-                <span className="w-2 h-2 rounded-full bg-[#B45309] animate-pulse" />
-                <span className="text-[11px] uppercase tracking-wider text-[#92400E] font-bold">
-                  Mablag‘lar holati
-                </span>
+        {error ? (
+          <ErrorRetryBanner message={error} onRetry={retry} />
+        ) : !items ? (
+          <ListRowSkeleton rows={5} />
+        ) : items.length === 0 ? (
+          <EmptyStateCard
+            icon="task_alt"
+            title="Kutilayotgan to‘lov yo‘q"
+            description="Yakunlangan barcha buyurtmalar bo‘yicha platforma to‘lovi amalga oshirilgan."
+          />
+        ) : (
+          <>
+            <section className="bg-surface-container-lowest dark:bg-slate-900 rounded-2xl p-5 border border-amber-500/30 space-y-3">
+              <div>
+                <div className="text-xs font-semibold text-amber-700 dark:text-amber-400">
+                  Platforma do‘konga to‘lashi kerak
+                </div>
+                <div className="mt-1 text-3xl font-bold text-on-surface dark:text-white tabular-nums">
+                  {formatSum(payable)} <span className="text-base font-semibold">so‘m</span>
+                </div>
+                <p className="mt-1 text-xs text-on-surface-variant dark:text-slate-400">
+                  Yetkazilgan {items.length} ta buyurtma. Yetkazib berish puli bu hisobga kirmaydi. To‘lov
+                  sanasini OlibKel ma’muriyati belgilaydi.
+                </p>
               </div>
-              <span className="bg-[#FFFBEB] text-[#B45309] text-[11px] px-2.5 py-0.5 rounded-full font-bold shadow-xs">
-                Yig‘ilmoqda
-              </span>
-            </div>
-
-            <p className="text-xs font-semibold text-[#78350F] mt-1">
-              {store.name} · Platformadan kutilayotgan tushum
-            </p>
-            <div className="text-3xl font-bold text-[#78350F] tracking-tight tabular-nums">
-              {formatSum(netTotal || store.pendingSettlement)}{' '}
-              <span className="text-base font-semibold text-[#92400E]">so‘m</span>
-            </div>
-            <p className="text-xs text-[#92400E]">
-              {storeOrders.length} ta yakunlangan buyurtma • Hisob-kitob davri: Joriy hafta
-            </p>
-
-            <div className="mt-2 bg-white/90 backdrop-blur-sm rounded-xl p-3 flex items-center gap-3 shadow-xs">
-              <div className="w-8 h-8 rounded-full bg-[#FEF3C7] flex items-center justify-center text-[#B45309] shrink-0">
-                <span className="material-symbols-outlined text-[18px]">event_repeat</span>
-              </div>
-              <div className="min-w-0">
-                <span className="text-[10px] text-[#92400E] block uppercase tracking-wider font-semibold">
-                  Rejalashtirilgan o‘tkazma
-                </span>
-                <span className="text-xs text-[#78350F] font-bold truncate block">
-                  Dushanba, soat 12:00 gacha
-                </span>
-              </div>
-            </div>
-          </div>
-        </div>
-
-        {/* Search & Horizontal Chip Filters */}
-        <div className="flex flex-col gap-2.5">
-          <div className="relative w-full">
-            <span className="material-symbols-outlined text-[20px] text-outline absolute left-3.5 top-1/2 -translate-y-1/2">
-              search
-            </span>
-            <input
-              type="search"
-              value={query}
-              onChange={(e) => setQuery(e.target.value)}
-              placeholder="Buyurtma ID (#OK-...) yoki mijoz..."
-              className="w-full h-12 pl-11 pr-4 bg-surface-container-lowest dark:bg-slate-900 text-on-surface dark:text-white text-sm rounded-xl shadow-sm border border-surface-container/60 dark:border-slate-800 outline-none focus:ring-2 focus:ring-primary/25"
-            />
-          </div>
-
-          <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar py-0.5">
-            {(
-              [
-                { key: 'all', label: `Barchasi (${storeOrders.length})` },
-                { key: 'delivered', label: `Yetkazildi (${deliveredCount})` },
-                { key: 'accepted', label: `Qabul/Yo‘lda (${acceptedCount})` },
-                { key: 'high', label: 'Yuqori summa', icon: 'arrow_downward' },
-              ] as { key: UnsettledFilter; label: string; icon?: string }[]
-            ).map((chip) => {
-              const active = filter === chip.key;
-              return (
-                <button
-                  key={chip.key}
-                  type="button"
-                  onClick={() => setFilter(chip.key)}
-                  className={`shrink-0 px-3.5 py-1.5 rounded-full text-xs font-semibold flex items-center gap-1 cursor-pointer transition-all ${
-                    active
-                      ? 'bg-primary text-on-primary shadow-xs'
-                      : 'bg-surface-container-lowest dark:bg-slate-900 text-on-surface-variant dark:text-slate-300 shadow-xs'
-                  }`}
-                >
-                  {chip.icon && (
-                    <span className="material-symbols-outlined text-[15px]">{chip.icon}</span>
-                  )}
-                  <span>{chip.label}</span>
-                </button>
-              );
-            })}
-          </div>
-        </div>
-
-        {/* Financial Flow Breakdown Bento Grid */}
-        <div className="bg-surface-container-lowest dark:bg-slate-900 rounded-2xl p-4 shadow-sm border border-surface-container/60 dark:border-slate-800 flex flex-col gap-3">
-          <div className="flex items-center justify-between">
-            <span className="text-sm font-bold text-on-surface dark:text-white">
-              Kirim va ushlanmalar balansi
-            </span>
-            <span className="text-xs text-primary font-semibold">Tafsiliy audit</span>
-          </div>
-
-          <div className="grid grid-cols-3 gap-2">
-            <div className="bg-surface-container-low dark:bg-slate-800 rounded-xl p-2.5 flex flex-col">
-              <span className="text-[11px] font-semibold text-on-surface-variant dark:text-slate-400">
-                Brutto summa
-              </span>
-              <span className="text-sm font-bold text-on-surface dark:text-white mt-1 tabular-nums">
-                {formatSum(grossTotal)}
-              </span>
-              <span className="text-[10px] text-outline">so‘m</span>
-            </div>
-            <div className="bg-surface-container-low dark:bg-slate-800 rounded-xl p-2.5 flex flex-col">
-              <span className="text-[11px] font-semibold text-[#B45309]">Komissiya (10%)</span>
-              <span className="text-sm font-bold text-error mt-1 tabular-nums">
-                -{formatSum(commissionTotal)}
-              </span>
-              <span className="text-[10px] text-outline">so‘m</span>
-            </div>
-            <div className="bg-surface-container-low dark:bg-slate-800 rounded-xl p-2.5 flex flex-col">
-              <span className="text-[11px] font-semibold text-on-surface-variant dark:text-slate-400">
-                Logistika
-              </span>
-              <span className="text-sm font-bold text-error mt-1 tabular-nums">
-                -{formatSum(logisticsTotal)}
-              </span>
-              <span className="text-[10px] text-outline">so‘m</span>
-            </div>
-          </div>
-
-          <div className="bg-secondary-container/50 dark:bg-emerald-950/50 rounded-xl p-3 flex items-center justify-between">
-            <div className="flex items-center gap-2">
-              <span className="material-symbols-outlined material-symbols-filled text-secondary text-[20px]">
-                payments
-              </span>
-              <span className="text-xs font-semibold text-on-secondary-container dark:text-emerald-300">
-                Do‘konga o‘tuvchi netto:
-              </span>
-            </div>
-            <span className="text-base font-bold text-primary dark:text-emerald-400 tabular-nums">
-              {formatSum(netTotal)} so‘m
-            </span>
-          </div>
-        </div>
-
-        {/* Unsettled Orders List */}
-        <div className="flex flex-col gap-2.5">
-          <div className="flex items-center justify-between">
-            <h2 className="text-sm font-bold text-on-surface dark:text-white">
-              Buyurtmalar ro‘yxati ({filteredOrders.length})
-            </h2>
-            <span className="text-xs text-outline">Real vaqt rejimida</span>
-          </div>
-
-          {filteredOrders.map((order) => {
-            const badge = statusBadge(order.status);
-            return (
-              <div
-                key={order.id}
-                className="bg-surface-container-lowest dark:bg-slate-900 rounded-2xl p-4 shadow-sm border border-surface-container/60 dark:border-slate-800 flex flex-col gap-2.5"
-              >
-                <div className="flex items-start justify-between gap-2">
-                  <div>
-                    <div className="flex items-center gap-1.5">
-                      <span className="text-sm font-bold text-on-surface dark:text-white">
-                        {order.orderNumber}
-                      </span>
-                      <span className="text-outline">•</span>
-                      <span className="text-xs text-outline">{order.dateLabel}</span>
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
+                {cells.map((cell) => (
+                  <div key={cell.label} className="bg-surface-container-low dark:bg-slate-800 rounded-xl p-3">
+                    <div className="text-[11px] text-on-surface-variant dark:text-slate-400">{cell.label}</div>
+                    <div className="mt-1 text-sm font-bold text-on-surface dark:text-white tabular-nums">
+                      {cell.value > 0 ? cell.sign : ''}
+                      {formatSum(cell.value)} so‘m
                     </div>
-                    <p className="text-xs text-on-surface-variant dark:text-slate-400 mt-0.5">
-                      Mijoz:{' '}
-                      <span className="font-semibold text-on-surface dark:text-white">
-                        {order.customerName}
-                      </span>
-                    </p>
                   </div>
-                  <span className={`text-[11px] px-2.5 py-1 rounded-full font-semibold shrink-0 ${badge.cls}`}>
-                    {badge.label}
-                  </span>
-                </div>
-
-                <div className="bg-surface-container-low dark:bg-slate-800 rounded-xl p-3 flex items-center justify-between">
-                  <div className="flex flex-col">
-                    <span className="text-[10px] text-outline">Buyurtma</span>
-                    <span className="text-xs font-semibold text-on-surface dark:text-white tabular-nums">
-                      {formatSum(order.grossAmount)} so‘m
-                    </span>
-                  </div>
-                  <div className="flex flex-col items-center">
-                    <span className="text-[10px] text-outline">Komissiya</span>
-                    <span className="text-xs font-medium text-error tabular-nums">
-                      -{formatSum(order.commissionAmount)} so‘m
-                    </span>
-                  </div>
-                  <div className="flex flex-col items-end">
-                    <span className="text-[10px] text-outline">Sof tushum</span>
-                    <span className="text-sm font-bold text-primary dark:text-emerald-400 tabular-nums">
-                      {formatSum(order.netAmount)} so‘m
-                    </span>
-                  </div>
-                </div>
-
-                <div className="flex items-center justify-between pt-0.5">
-                  <div
-                    className={`flex items-center gap-1 px-2.5 py-1 rounded-md text-[11px] font-semibold ${
-                      order.auditStatus === 'audit'
-                        ? 'text-[#4338CA] bg-[#EEF2FF] dark:bg-indigo-950/60 dark:text-indigo-300'
-                        : 'text-[#B45309] bg-[#FEF3C7] dark:bg-amber-950/60 dark:text-amber-300'
-                    }`}
-                  >
-                    <span className="material-symbols-outlined text-[14px]">
-                      {order.auditStatus === 'audit' ? 'verified_user' : 'schedule'}
-                    </span>
-                    <span>{order.scheduledPayoutLabel}</span>
-                  </div>
-                  <span className="text-[11px] text-outline font-medium">
-                    Hisob-kitob navbatida
-                  </span>
-                </div>
+                ))}
               </div>
-            );
-          })}
+            </section>
 
-          {filteredOrders.length === 0 && (
-            <div className="p-8 rounded-2xl bg-surface-container-lowest dark:bg-slate-900 text-center text-xs text-outline">
-              Ushbu filtr bo‘yicha kutilayotgan buyurtmalar topilmadi.
+            <div className="flex gap-2">
+              <input
+                type="search"
+                value={query}
+                onChange={(e) => setQuery(e.target.value)}
+                placeholder="Buyurtma raqami"
+                aria-label="Buyurtma raqami bo‘yicha qidirish"
+                className="flex-1 min-w-0 h-11 px-4 bg-surface-container-lowest dark:bg-slate-900 text-on-surface dark:text-white text-sm rounded-xl border border-surface-container dark:border-slate-800 outline-none focus:ring-2 focus:ring-primary/25"
+              />
+              <button
+                type="button"
+                aria-pressed={byAmount}
+                onClick={() => setByAmount((v) => !v)}
+                className={`h-11 px-4 rounded-xl text-xs font-semibold shrink-0 cursor-pointer ${
+                  byAmount
+                    ? 'bg-primary text-on-primary'
+                    : 'bg-surface-container-lowest dark:bg-slate-900 text-on-surface dark:text-white border border-surface-container dark:border-slate-800'
+                }`}
+              >
+                Yuqori summa
+              </button>
             </div>
-          )}
-        </div>
 
-        {/* Payout Protection & Guarantee Note */}
-        <div className="bg-surface-container-low dark:bg-slate-800/80 rounded-2xl p-4 flex gap-3 items-start">
-          <div className="w-9 h-9 rounded-full bg-secondary-container flex items-center justify-center text-secondary shrink-0 mt-0.5">
-            <span className="material-symbols-outlined material-symbols-filled text-[20px]">
-              security
-            </span>
-          </div>
-          <div className="flex flex-col gap-1">
-            <span className="text-sm font-bold text-on-surface dark:text-white">
-              Kafolatlangan o‘tkazma qoidasi
-            </span>
-            <p className="text-xs text-on-surface-variant dark:text-slate-400 leading-relaxed">
-              Mijoz to‘lovi OlibKel tomonidan xavfsiz qabul qilingan. Mahsulot mijozga
-              yetkazilgan va da&apos;vo muddati (24 soat) o‘tgach, ushbu buyurtmalar avtomatik
-              tarzda eng yaqin dushanba kungi to‘lov paketiga qo‘shiladi.
-            </p>
-          </div>
-        </div>
+            <div className="flex flex-col gap-2.5">
+              {visible.map((o) => (
+                <button
+                  key={o.order_id}
+                  type="button"
+                  onClick={() => navigate('order-detail', { storeId: store.id, orderId: String(o.order_id) })}
+                  className="text-left bg-surface-container-lowest dark:bg-slate-900 rounded-2xl p-4 border border-surface-container/60 dark:border-slate-800 flex items-center justify-between gap-3 cursor-pointer"
+                >
+                  <div className="min-w-0">
+                    <div className="text-sm font-bold text-on-surface dark:text-white">{o.order_number}</div>
+                    <div className="mt-0.5 text-xs text-on-surface-variant dark:text-slate-400">
+                      {formatDateTime(o.completed_at)}
+                    </div>
+                    <div className="mt-0.5 text-xs text-on-surface-variant dark:text-slate-400 tabular-nums">
+                      {formatSum(o.order_amount)}
+                      {o.platform_fee > 0 && `, platforma haqi ${formatSum(o.platform_fee)}`}
+                      {o.paid_amount > 0 && `, to‘langan ${formatSum(o.paid_amount)}`}
+                    </div>
+                  </div>
+                  <div className="text-sm font-bold text-primary dark:text-emerald-400 tabular-nums shrink-0">
+                    {formatSum(o.net_payable_amount)} so‘m
+                  </div>
+                </button>
+              ))}
+              {visible.length === 0 && (
+                <div className="p-6 text-center text-xs text-on-surface-variant dark:text-slate-400">
+                  Bu raqam bilan buyurtma topilmadi.
+                </div>
+              )}
+            </div>
 
-        {/* Bottom Actions */}
-        <div className="flex flex-col gap-2.5">
-          <button
-            type="button"
-            onClick={handleDownloadCsv}
-            className="w-full h-12 bg-primary hover:bg-primary-container text-on-primary text-sm font-bold rounded-xl shadow-sm flex items-center justify-center gap-2 active:scale-[0.98] transition-all cursor-pointer"
-          >
-            <span className="material-symbols-outlined text-[20px]">download</span>
-            <span>Sverka hisobotini yuklab olish (.csv)</span>
-          </button>
-          <button
-            type="button"
-            onClick={goBack}
-            className="w-full h-12 bg-surface-container-lowest dark:bg-slate-900 hover:bg-surface-container text-on-surface dark:text-white border border-surface-container/60 dark:border-slate-800 text-sm font-semibold rounded-xl shadow-xs flex items-center justify-center gap-2 active:scale-[0.98] transition-all cursor-pointer"
-          >
-            <span className="material-symbols-outlined text-[20px]">arrow_back</span>
-            <span>Moliya bosh sahifasiga qaytish</span>
-          </button>
-        </div>
+            <button
+              type="button"
+              onClick={handleDownload}
+              className="w-full h-12 bg-primary text-on-primary text-sm font-bold rounded-xl flex items-center justify-center gap-2 cursor-pointer"
+            >
+              <span className="material-symbols-outlined text-[20px]">download</span>
+              <span>Hisobotni yuklab olish (CSV)</span>
+            </button>
+          </>
+        )}
       </div>
     </AppShell>
   );

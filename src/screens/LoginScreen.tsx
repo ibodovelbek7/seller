@@ -1,4 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react';
+import { PRIVACY_URL, SUPPORT_PHONE, SUPPORT_PHONE_HREF, TERMS_URL } from '../utils/support';
 import { SafeImage } from '../components/SafeImage';
 import { useApp } from '../context/AppContext';
 import { BRAND_LOGO_URL } from '../data/seedData';
@@ -14,7 +15,7 @@ export const LoginScreen: React.FC = () => {
   const [phone, setPhone] = useState('');
   const [password, setPassword] = useState('');
   const [showPwd, setShowPwd] = useState(false);
-  const [agreed, setAgreed] = useState(true);
+  const [agreed, setAgreed] = useState(false);
   const [langMenuOpen, setLangMenuOpen] = useState(false);
   const [errorMsg, setErrorMsg] = useState('');
   const [submitting, setSubmitting] = useState(false);
@@ -248,7 +249,7 @@ export const LoginScreen: React.FC = () => {
         </div>
 
         <div className="relative z-10 text-xs text-on-primary/75">
-          OlibKel Merchant Ekotizimi · Qo‘llab-quvvatlash: +998 71 200 00 00
+          OlibKel Merchant Ekotizimi · Qo‘llab-quvvatlash: {SUPPORT_PHONE}
         </div>
       </div>
 
@@ -499,21 +500,23 @@ export const LoginScreen: React.FC = () => {
                   htmlFor="terms-checkbox"
                   className="text-xs text-on-surface-variant dark:text-slate-400 select-none leading-relaxed cursor-pointer"
                 >
-                  <button
-                    type="button"
-                    onClick={() => showToast('Foydalanish shartlari: OlibKel Merchant v2.4', 'description')}
+                  <a
+                    href={TERMS_URL}
+                    target="_blank"
+                    rel="noreferrer"
                     className="underline text-on-surface dark:text-slate-200 font-medium hover:text-primary cursor-pointer"
                   >
                     Foydalanish shartlariga
-                  </button>{' '}
+                  </a>{' '}
                   va{' '}
-                  <button
-                    type="button"
-                    onClick={() => showToast('Maxfiylik siyosati himoyalangan', 'verified_user')}
+                  <a
+                    href={PRIVACY_URL}
+                    target="_blank"
+                    rel="noreferrer"
                     className="underline text-on-surface dark:text-slate-200 font-medium hover:text-primary cursor-pointer"
                   >
                     Maxfiylik siyosatiga
-                  </button>{' '}
+                  </a>{' '}
                   roziman
                 </label>
               </div>
@@ -562,11 +565,11 @@ export const LoginScreen: React.FC = () => {
                 Qo‘llab-quvvatlash:
               </span>
               <a
-                href="tel:+998712000000"
+                href={SUPPORT_PHONE_HREF}
                 className="inline-flex items-center gap-1.5 text-sm font-semibold text-primary hover:underline"
               >
                 <span className="material-symbols-outlined text-[18px]">call</span>
-                <span>+998 71 200 00 00</span>
+                <span>{SUPPORT_PHONE}</span>
               </a>
             </div>
           </div>

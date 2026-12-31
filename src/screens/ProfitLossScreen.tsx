@@ -146,7 +146,7 @@ export const ProfitLossScreen: React.FC = () => {
   const handleExportCsv = () => {
     if (!summary) return;
     const rows: string[][] = [
-      ['Modda', 'Summa (UZS)'],
+      ['Modda', 'Summa (so‘m)'],
       ...summary.sections.map((s) => [s.label, s.amount !== null ? String(s.amount) : 'To‘liq emas']),
     ];
     if (lines.items.length > 0) {
@@ -297,7 +297,7 @@ export const ProfitLossScreen: React.FC = () => {
               <div className="bg-surface-container-lowest dark:bg-slate-900 rounded-2xl p-4 border border-emerald-500/30">
                 <div className="flex items-center justify-between">
                   <span className="text-xs font-medium text-emerald-700 dark:text-emerald-400">
-                    Sof foyda (Net P&amp;L)
+                    Sof foyda 
                   </span>
                   {summary.marginPercent !== null && (
                     <span className="text-[11px] font-bold px-2 py-0.5 rounded-md bg-emerald-500/10 text-emerald-700 dark:text-emerald-400 tabular-nums">
@@ -346,7 +346,7 @@ export const ProfitLossScreen: React.FC = () => {
             {/* Statement Breakdown */}
             <section className="bg-surface-container-lowest dark:bg-slate-900 rounded-2xl p-5 border border-surface-container/80 dark:border-slate-800 space-y-3">
               <h3 className="text-sm font-bold text-on-surface dark:text-white">
-                P&amp;L moddalar kesimi
+                Moddalar kesimi
               </h3>
               <div className="divide-y divide-surface-container dark:divide-slate-800">
                 {summary.sections.map((row, idx) => {
@@ -395,7 +395,7 @@ export const ProfitLossScreen: React.FC = () => {
               <div className="flex items-center justify-between gap-2">
                 <div>
                   <h3 className="text-sm font-bold text-on-surface dark:text-white">
-                    Batafsil P&amp;L qatorlari
+                    Batafsil qatorlar
                   </h3>
                   <p className="text-xs text-on-surface-variant dark:text-slate-400 tabular-nums">
                     Jami {lines.total} ta yozuv

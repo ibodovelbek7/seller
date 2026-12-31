@@ -193,7 +193,7 @@ export const ExpenseCategoriesScreen: React.FC = () => {
             </div>
           </div>
           <div className="text-xs text-outline tabular-nums">
-            Jami {expenseCategories.length} ta kategoriya (8 ta asosiy + maxsus)
+            Jami {expenseCategories.length} ta kategoriya 
           </div>
         </div>
 
@@ -261,8 +261,8 @@ export const ExpenseCategoriesScreen: React.FC = () => {
                         <h3 className="text-sm font-bold text-on-surface dark:text-white truncate">
                           {cat.name}
                         </h3>
-                        <p className="text-xs text-outline tabular-nums mt-0.5">
-                          ID #{cat.id} · {cat.colorHex}
+                        <p className="text-[11px] text-outline mt-0.5">
+                          {cat.isSystem ? 'Asosiy kategoriya' : 'Maxsus kategoriya'}
                         </p>
                       </div>
                     </div>
@@ -276,6 +276,7 @@ export const ExpenseCategoriesScreen: React.FC = () => {
                       >
                         <span className="material-symbols-outlined text-[17px]">edit</span>
                       </button>
+                      {!cat.isSystem && (
                       <button
                         type="button"
                         onClick={() => setDeleteTarget(cat)}
@@ -284,6 +285,7 @@ export const ExpenseCategoriesScreen: React.FC = () => {
                       >
                         <span className="material-symbols-outlined text-[17px]">delete</span>
                       </button>
+                      )}
                     </div>
                   </div>
 

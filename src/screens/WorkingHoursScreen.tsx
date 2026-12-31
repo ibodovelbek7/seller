@@ -59,13 +59,14 @@ export const WorkingHoursScreen: React.FC = () => {
     }
   };
 
+  const source = days.find((d) => d.isOpen) ?? days[0];
   const handleCopyAll = () => {
     setIs247(false);
     setIsModified(true);
     setDays((prev) =>
-      prev.map((d) => ({ ...d, isOpen: true, openTime: '09:00', closeTime: '23:00' }))
+      prev.map((d) => ({ ...d, isOpen: true, openTime: source.openTime, closeTime: source.closeTime }))
     );
-    showToast('Barcha kunlarga 09:00 - 23:00 nusxalandi', 'content_copy');
+    showToast(`Barcha kunlarga ${source.openTime} - ${source.closeTime} qo‘yildi`, 'content_copy');
   };
 
   const toggleDay = (key: string) => {
@@ -179,7 +180,7 @@ export const WorkingHoursScreen: React.FC = () => {
             className="w-full py-2.5 px-4 rounded-lg bg-secondary-fixed text-on-secondary-fixed text-xs font-semibold flex items-center justify-center gap-1.5 active:scale-[0.98] transition-all shadow-sm cursor-pointer"
           >
             <span className="material-symbols-outlined text-[18px]">content_copy</span>
-            <span>Barcha kunlarga nusxalash (09:00 - 23:00)</span>
+            <span>{source.label} vaqtini barcha kunlarga qo‘yish ({source.openTime} - {source.closeTime})</span>
           </button>
 
           {/* Operational Notice */}

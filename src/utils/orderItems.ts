@@ -13,10 +13,20 @@ export interface OrderLine {
 
 const UNIT_LABELS: Record<string, string> = { piece: 'dona', kg: 'kg', liter: 'l' };
 
+/** Kasr miqdorlar yig‘indisidagi 0.30000000000000004 xatosini tozalaydi. */
+export function roundQuantity(value: number): number {
+  return Math.round(value * 1000) / 1000;
+}
+
 /** 1.1 → "1.1", 2 → "2", 0.30000000000000004 → "0.3" */
 export function formatQuantity(value: number | null | undefined): string {
   const number = Number(value ?? 0);
   return Number.isFinite(number) ? String(Math.round(number * 1000) / 1000) : '0';
+}
+
+/** 1.2 kg, 3 dona */
+export function formatQuantityWithUnit(value: number | null | undefined, saleUnit?: string | null): string {
+  return `${formatQuantity(value)} ${UNIT_LABELS[saleUnit || 'piece'] ?? saleUnit}`;
 }
 
 export function mapOrderLines(items: CommerceOrderDetailDto['items']): OrderLine[] {

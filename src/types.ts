@@ -34,8 +34,6 @@ export type ScreenId =
   | 'sms-recipients'
   | 'sms-history'
   | 'sms-detail'
-  | 'sms-templates'
-  | 'sms-billing'
   | 'staff-roles'
   | 'custom-role-editor'
   | 'salary-settings'
@@ -217,6 +215,8 @@ export interface Order {
   address: string;
   courierName?: string;
   courierEta?: string;
+  /** Haydovchi topilmagan, buyurtma kuryersiz turibdi. */
+  courierNotFound?: boolean;
   itemsSummary: string;
   itemCount: number;
   note?: string;
@@ -516,6 +516,8 @@ export interface ExpenseItem {
   isRecurring?: boolean;
   recurringId?: number | null;
   createdByName?: string;
+  /** Ish haqi kimga berilgani. */
+  staffName?: string;
   createdById?: number | null;
   createdByRole?: string;
   receiptUrl?: string | null;
@@ -568,21 +570,6 @@ export interface ExpenseFilterState {
   recurringFilter: 'all' | 'one_time' | 'recurring';
   createdBy: string;
   sortBy: 'newest' | 'oldest' | 'amount_desc' | 'amount_asc';
-}
-
-export type SettlementStatus = 'paid' | 'processing' | 'pending';
-
-export interface SettlementRecord {
-  id: string;
-  storeId: string;
-  referenceCode: string;
-  periodLabel: string;
-  grossAmount: number;
-  commissionAmount: number;
-  netAmount: number;
-  status: SettlementStatus;
-  bankAccount: string;
-  dateLabel: string;
 }
 
 export type StaffRole = 'manager' | 'cashier' | 'chef' | 'packer';
@@ -653,19 +640,6 @@ export interface StaffMember {
   lastActiveLabel?: string;
   activeShiftPos?: string;
   shiftElapsedLabel?: string;
-}
-
-export interface ReviewItem {
-  id: string;
-  storeId: string;
-  orderNumber: string;
-  author: string;
-  rating: number;
-  dateLabel: string;
-  comment: string;
-  itemsPurchased: string;
-  reply?: string;
-  replyDateLabel?: string;
 }
 
 export type WarehouseUnit = 'Dona' | 'Kg' | 'Litr' | 'Blok';
@@ -789,32 +763,6 @@ export interface OwnerProfile {
   documents: OwnerDocument[];
 }
 
-export interface SettlementOrderItem {
-  id: string;
-  orderNumber: string;
-  dateLabel: string;
-  customerName: string;
-  itemsSummary: string;
-  grossAmount: number;
-  commissionAmount: number;
-  netAmount: number;
-}
-
-export interface UnsettledOrder {
-  id: string;
-  storeId: string;
-  orderNumber: string;
-  dateLabel: string;
-  customerName: string;
-  status: 'delivering' | 'delivered' | 'accepted';
-  auditStatus: 'scheduled' | 'audit';
-  grossAmount: number;
-  commissionAmount: number;
-  logisticsFee: number;
-  netAmount: number;
-  scheduledPayoutLabel: string;
-}
-
 export type SmsChannel = 'sms' | 'telegram' | 'push';
 export type SmsDeliveryStatus = 'delivered' | 'failed' | 'pending';
 export type SmsRecipientRole = 'debtor' | 'customer' | 'staff' | 'owner';
@@ -847,37 +795,6 @@ export interface SmsMessage {
   deliveredAtLabel: string;
   cashierName: string;
   createdAt: number;
-}
-
-export interface SmsTemplate {
-  id: string;
-  code: string;
-  title: string;
-  category: SmsCategory;
-  triggerLabel: string;
-  recipientLabel: string;
-  language: Language;
-  isActive: boolean;
-  body: string;
-}
-
-export interface SmsTransaction {
-  id: string;
-  type: 'topup' | 'usage';
-  title: string;
-  subtitle: string;
-  amount: number;
-  dateLabel: string;
-}
-
-export interface SmsBillingSettings {
-  balance: number;
-  monthlyLimit: number;
-  ratePerSegment: number;
-  autoTopUpEnabled: boolean;
-  autoTopUpThreshold: number;
-  autoTopUpAmount: number;
-  lowBalanceAlertThreshold: number;
 }
 
 export interface PermissionItemDef {
@@ -979,34 +896,6 @@ export interface StaffAuditEvent {
   diffLabel?: string;
   metaPrimaryLabel?: string;
   metaPrimaryValue?: string;
-}
-
-export type NotificationAudience = 'owner' | 'staff' | 'debtors' | 'customers';
-
-export interface StoreNotificationEvent {
-  id: string;
-  audience: NotificationAudience;
-  title: string;
-  targetRoleBadge: string;
-  icon: string;
-  iconTone: 'primary' | 'tertiary' | 'secondary' | 'danger';
-  enabled: boolean;
-  channels: {
-    push: boolean;
-    telegram: boolean;
-    sms: boolean;
-  };
-  previewText: string;
-}
-
-export interface StoreNotificationConfig {
-  quietHoursEnabled: boolean;
-  quietHoursLabel: string;
-  frequencyLabel: string;
-  dailyLimit: number;
-  smsBudgetThresholdPct: number;
-  smsBudgetAmount: number;
-  events: StoreNotificationEvent[];
 }
 
 export interface TelegramBotState {

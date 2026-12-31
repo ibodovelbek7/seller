@@ -131,7 +131,7 @@ export const StoreFinancialOverviewScreen: React.FC = () => {
   const handleExportCsv = () => {
     if (!overview) return;
     const rows = [
-      ['Ko‘rsatkich', 'Qiymat (UZS)'],
+      ['Ko‘rsatkich', 'Qiymat (so‘m)'],
       ['Davr', periodLabel],
       ['Jami daromad (tannarxgacha)', String(overview.revenue_before_cost)],
       ['POS kassa sof savdo', String(overview.pos.net_sales_amount)],
@@ -302,7 +302,7 @@ export const StoreFinancialOverviewScreen: React.FC = () => {
                       {overview.net_profit !== null ? formatSum(overview.net_profit) : 'To‘liq emas'}
                     </div>
                     <div className="text-[10px] text-emerald-200/80 mt-0.5">
-                      {overview.profit_data_complete ? 'COGS hisoblangan' : 'Tannarx yetishmaydi'}
+                      {overview.profit_data_complete ? 'Tannarx ayirilgan' : 'Tannarx yetishmaydi'}
                     </div>
                   </div>
                 </div>
@@ -507,7 +507,7 @@ export const StoreFinancialOverviewScreen: React.FC = () => {
                   </span>
                   <div>
                     <div className="text-sm font-bold text-on-surface dark:text-white">
-                      Foyda va Zarar (P&amp;L)
+                      Foyda va zarar
                     </div>
                     <div className="text-xs text-on-surface-variant dark:text-slate-400">
                       Batafsil daromad va tannarx qatorlari

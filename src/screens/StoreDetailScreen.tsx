@@ -4,6 +4,7 @@ import { AppShell } from '../components/AppShell';
 import { SafeImage } from '../components/SafeImage';
 import { useApp } from '../context/AppContext';
 import { formatSum } from '../data/seedData';
+import { tashkentWeekdayIndex } from '../utils/apiMappers';
 import { isProductLowStock, isProductOutOfStock } from '../utils/productAnalyticsHelpers';
 
 const UZ_WEEKDAYS = [
@@ -64,9 +65,9 @@ export const StoreDetailScreen: React.FC = () => {
       : store.activeProductsCount ?? 0;
   const totalProductsBadge =
     storeProducts.length > 0 ? storeProducts.length : store.activeProductsCount ?? 0;
-  const isShiftOpen = posShiftOpen[store.id] ?? true;
+  const isShiftOpen = posShiftOpen[store.id] ?? false;
 
-  const todayIdx = (new Date().getDay() + 6) % 7;
+  const todayIdx = tashkentWeekdayIndex();
   const todayName = UZ_WEEKDAYS[todayIdx] || 'Bugun';
   const workingHoursList = Array.isArray(store.workingHours) ? store.workingHours : [];
   const todaySchedule = workingHoursList[todayIdx] || workingHoursList[0];
@@ -286,7 +287,7 @@ export const StoreDetailScreen: React.FC = () => {
               <span className="material-symbols-outlined text-[16px] text-primary">credit_card</span>
               <span>Nasiya va Qarzlar</span>
               <span className="px-1.5 py-0.5 rounded-full bg-secondary-container text-on-secondary-container font-semibold text-[10px]">
-                {((store.nasiyaTotal || 0) / 1000000).toFixed(1)}M
+                {formatSum(store.nasiyaTotal)} so‘m
               </span>
             </button>
             <button
@@ -335,7 +336,7 @@ export const StoreDetailScreen: React.FC = () => {
               <span className="material-symbols-outlined text-[16px] text-emerald-600">
                 receipt_long
               </span>
-              <span>P&amp;L Hisobot</span>
+              <span>Foyda va zarar</span>
             </button>
             <button
               type="button"
@@ -442,7 +443,7 @@ export const StoreDetailScreen: React.FC = () => {
                 <p className="text-xs text-on-surface-variant dark:text-slate-400">Buyurtmalar</p>
                 <p className="text-lg font-bold text-on-surface dark:text-white mt-0.5 tabular-nums">
                   {store.todayOrdersCount}{' '}
-                  <span className="text-xs font-normal text-on-surface-variant">ta umumiy</span>
+                  <span className="text-xs font-normal text-on-surface-variant">ta bugun</span>
                 </p>
               </div>
             </button>
@@ -454,7 +455,7 @@ export const StoreDetailScreen: React.FC = () => {
             >
               <div className="flex items-center justify-between">
                 <span className="w-8 h-8 rounded-lg bg-surface-container-high dark:bg-slate-800 flex items-center justify-center text-primary">
-                  <span className="material-symbols-outlined text-[19px]">lunch_dining</span>
+                  <span className="material-symbols-outlined text-[19px]">inventory_2</span>
                 </span>
                 <span className="text-[11px] px-2 py-0.5 rounded-md bg-error-container text-on-error-container font-semibold">
                   {outOfStockCount} ta tugagan
@@ -559,7 +560,7 @@ export const StoreDetailScreen: React.FC = () => {
                   </span>
                 </div>
                 <p className="text-xs text-on-surface-variant dark:text-slate-400 mt-0.5 leading-snug">
-                  Tushumlar, o‘rtacha chek va P&amp;L tahlili
+                  Tushum, o‘rtacha chek va foyda tahlili
                 </p>
               </div>
             </button>
@@ -602,7 +603,7 @@ export const StoreDetailScreen: React.FC = () => {
                   <span className="material-symbols-outlined text-[20px]">payments</span>
                 </span>
                 <span className="text-[11px] px-1.5 py-0.5 rounded-md bg-amber-100 text-amber-800 font-semibold">
-                  Shu oy: {((store.monthlyExpenses || 0) / 1000000).toFixed(1)}M
+                  Shu oy: {formatSum(store.monthlyExpenses)} so‘m
                 </span>
               </div>
               <div className="mt-3">
@@ -630,7 +631,7 @@ export const StoreDetailScreen: React.FC = () => {
                   <span className="material-symbols-outlined text-[20px]">account_balance</span>
                 </span>
                 <span className="text-[11px] px-1.5 py-0.5 rounded-md bg-surface-container dark:bg-slate-800 text-on-surface dark:text-slate-200 font-semibold">
-                  Kutilayotgan: {((store.pendingSettlement || 0) / 1000000).toFixed(1)}M
+                  Kutilayotgan: {formatSum(store.pendingSettlement)} so‘m
                 </span>
               </div>
               <div className="mt-3">
@@ -643,7 +644,7 @@ export const StoreDetailScreen: React.FC = () => {
                   </span>
                 </div>
                 <p className="text-xs text-on-surface-variant dark:text-slate-400 mt-0.5 leading-snug">
-                  Settlement hisob-kitoblari va tushumlar kelishi
+                  Platformadan keladigan va kelgan to‘lovlar
                 </p>
               </div>
             </button>
@@ -671,7 +672,7 @@ export const StoreDetailScreen: React.FC = () => {
                   </span>
                 </div>
                 <p className="text-xs text-on-surface-variant dark:text-slate-400 mt-0.5 leading-snug">
-                  Sotuvdagi taomlar, narxlar va qoldiq nazorati
+                  Sotuvdagi mahsulotlar, narxlar va qoldiq nazorati
                 </p>
               </div>
             </button>
@@ -724,7 +725,7 @@ export const StoreDetailScreen: React.FC = () => {
                   </span>
                 </span>
                 <span className="text-[11px] px-1.5 py-0.5 rounded-md bg-secondary-container/60 text-primary font-semibold">
-                  P&amp;L
+                  Foyda
                 </span>
               </div>
               <div className="mt-3">
@@ -765,7 +766,7 @@ export const StoreDetailScreen: React.FC = () => {
                   </span>
                 </div>
                 <p className="text-xs text-on-surface-variant dark:text-slate-400 mt-0.5 leading-snug">
-                  SMS sarfi, shablonlar, aloqa tarixi va balans
+                  Yuborilgan SMS xabarlar va sarfi
                 </p>
               </div>
             </button>
@@ -808,7 +809,7 @@ export const StoreDetailScreen: React.FC = () => {
                   <span className="material-symbols-outlined text-[20px]">payments</span>
                 </span>
                 <span className="text-[11px] px-1.5 py-0.5 rounded-md bg-secondary-container/70 text-primary font-semibold">
-                  Payroll
+                  Ish haqi
                 </span>
               </div>
               <div className="mt-3">
@@ -995,7 +996,7 @@ export const StoreDetailScreen: React.FC = () => {
                   </p>
                 </div>
                 <p className="text-sm text-on-surface dark:text-slate-200 pl-6 leading-relaxed">
-                  {store.description || 'Do‘kon tavsifi kiritilmagan'}
+                  {store.description?.replace(/\*\*|__/g, '') || 'Do‘kon tavsifi kiritilmagan'}
                 </p>
               </div>
             </div>
@@ -1059,7 +1060,7 @@ export const StoreDetailScreen: React.FC = () => {
                 className="w-full h-12 bg-primary hover:bg-primary-container text-on-primary rounded-xl text-sm font-semibold flex items-center justify-center gap-2 shadow-sm active:scale-[0.98] transition-all cursor-pointer"
               >
                 <span className="material-symbols-outlined text-[20px]">add_circle</span>
-                <span>Yangi taom yoki mahsulot qo‘shish</span>
+                <span>Yangi mahsulot qo‘shish</span>
               </button>
 
               <button

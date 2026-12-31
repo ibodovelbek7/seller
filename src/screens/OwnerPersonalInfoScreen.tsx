@@ -10,7 +10,7 @@ export const OwnerPersonalInfoScreen: React.FC = () => {
   const [form, setForm] = useState({ ...ownerProfile });
   const [uploadModalOpen, setUploadModalOpen] = useState(false);
   const [newDocTitle, setNewDocTitle] = useState('');
-  const [newDocSubtitle, setNewDocSubtitle] = useState('OneID / DSQ orqali tekshiriladi');
+  const [newDocSubtitle, setNewDocSubtitle] = useState('');
 
   const avatarInputRef = useRef<HTMLInputElement | null>(null);
   const docInputRef = useRef<HTMLInputElement | null>(null);
@@ -185,15 +185,12 @@ export const OwnerPersonalInfoScreen: React.FC = () => {
           <div className="mt-4 flex items-center justify-between gap-2 rounded-xl bg-secondary-container/30 dark:bg-emerald-950/40 px-3.5 py-2">
             <div className="flex items-center gap-1.5 min-w-0">
               <span className="material-symbols-outlined material-symbols-filled text-primary text-[18px] shrink-0">
-                verified_user
+                {ownerProfile.inn ? 'verified_user' : 'info'}
               </span>
               <span className="text-xs font-semibold text-on-secondary-container dark:text-emerald-300 truncate">
-                Tasdiqlangan Merchant (Verified Business)
+                {ownerProfile.inn ? 'Yuridik ma’lumotlar kiritilgan' : 'STIR kiritilmagan'}
               </span>
             </div>
-            <span className="text-[11px] px-2.5 py-0.5 rounded-full bg-surface-container-lowest dark:bg-slate-800 text-primary dark:text-emerald-400 font-bold shadow-xs shrink-0">
-              OneID
-            </span>
           </div>
         </div>
 
@@ -592,7 +589,7 @@ export const OwnerPersonalInfoScreen: React.FC = () => {
           </div>
         </section>
 
-        {/* 5. Tasdiqlangan Hujjatlar (OneID Integration) */}
+        {/* 5. Tasdiqlangan Hujjatlar */}
         <section className="flex flex-col rounded-2xl bg-surface-container-lowest dark:bg-slate-900 p-4 sm:p-5 shadow-sm border border-surface-container/60 dark:border-slate-800">
           <div className="flex items-center justify-between pb-3 mb-3 border-b border-surface-container-high/60 dark:border-slate-800">
             <div className="flex items-center gap-2.5">
@@ -600,7 +597,7 @@ export const OwnerPersonalInfoScreen: React.FC = () => {
                 <span className="material-symbols-outlined text-[18px]">folder_shared</span>
               </div>
               <h2 className="text-base font-bold text-on-surface dark:text-white">
-                Tasdiqlangan Hujjatlar
+                Hujjatlar
               </h2>
             </div>
             <span className="text-xs font-medium text-on-surface-variant dark:text-slate-400">

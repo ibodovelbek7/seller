@@ -2,9 +2,11 @@ import React, { useCallback, useEffect, useState } from 'react';
 import { EmptyStateCard, ErrorRetryBanner } from '../components/ApiStateNotice';
 import { AppShell } from '../components/AppShell';
 import { DailyFinanceChart } from '../components/DailyFinanceChart';
+import { MissingCostNotice } from '../components/MissingCostNotice';
 import { KpiRowSkeleton, ListRowSkeleton } from '../components/Skeleton';
 import { useApp } from '../context/AppContext';
 import { formatSum } from '../data/seedData';
+import { formatQuantityWithUnit } from '../utils/orderItems';
 import { getReadableErrorMessage } from '../services/apiClient';
 import { financeAnalyticsApi, StoreAnalyticsDto } from '../services/financeAnalyticsApi';
 import { enrichDailyChartWithPosPayments } from '../services/financeChartLoader';
@@ -77,6 +79,11 @@ export const StoreAnalyticsScreen: React.FC = () => {
   }
 
   const peakHours = data?.hourly_peak_hours ?? [];
+  // Server 24 soatning hammasini beradi: savdo bo‘lgan eng tig‘iz soatlar ko‘rsatiladi.
+  const busiestHours = [...peakHours]
+    .filter((h) => h.orders_count > 0)
+    .sort((a, b) => b.orders_count - a.orders_count || a.hour.localeCompare(b.hour))
+    .slice(0, 8);
   const maxPeakOrders = Math.max(1, ...peakHours.map((h) => h.orders_count));
 
   const revSource = data?.revenue_by_source;
@@ -174,7 +181,7 @@ export const StoreAnalyticsScreen: React.FC = () => {
                   {formatSum(data.kpi.total_revenue)}
                 </div>
                 <div className="mt-1 text-[11px] text-on-surface-variant dark:text-slate-400">
-                  {data.kpi.currency}
+                  so‘m. Kassa savdosi va yetkazilgan buyurtmalar, yetkazib berish pulisiz
                 </div>
               </div>
 
@@ -201,7 +208,7 @@ export const StoreAnalyticsScreen: React.FC = () => {
                 </div>
                 <div className="mt-1 text-[11px] text-on-surface-variant dark:text-slate-400">
                   {data.kpi.profit_data_complete
-                    ? 'COGS hisoblangan'
+                    ? 'Tannarx va xarajatlar ayirilgan'
                     : `${data.kpi.missing_cost_lines_count} ta qator tannarxsiz`}
                 </div>
               </div>
@@ -227,17 +234,19 @@ export const StoreAnalyticsScreen: React.FC = () => {
                   {formatSum(data.kpi.total_expenses)}
                 </div>
                 <div className="mt-1 text-[11px] text-on-surface-variant dark:text-slate-400 tabular-nums">
-                  Platforma komissiyasi: {formatSum(data.kpi.platform_fee)}
+                  Platforma xizmat haqi: {formatSum(data.kpi.platform_fee)}
                 </div>
               </div>
             </section>
+
+            <MissingCostNotice products={data.kpi.missing_cost_products} />
 
             {/* Daily Chart & Revenue Sources */}
             <div className="grid grid-cols-1 lg:grid-cols-12 gap-4">
               <div className="lg:col-span-7">
                 <DailyFinanceChart
                   data={dailyChart}
-                  currency={data.kpi.currency}
+                  currency="so‘m"
                   title="Kunlik to‘lovlar grafigi"
                   emptyText="Ushbu davr uchun kunlik savdo yozuvlari yo‘q."
                 />
@@ -299,7 +308,7 @@ export const StoreAnalyticsScreen: React.FC = () => {
                               {prod.name || `Mahsulot #${prod.product_id}`}
                             </div>
                             <div className="text-xs text-on-surface-variant dark:text-slate-400 tabular-nums">
-                              {prod.sold_quantity} dona sotilgan
+                              {formatQuantityWithUnit(prod.sold_quantity, prod.sale_unit)} sotilgan
                             </div>
                           </div>
                         </div>
@@ -307,8 +316,18 @@ export const StoreAnalyticsScreen: React.FC = () => {
                           <div className="text-sm font-bold text-on-surface dark:text-white">
                             {formatSum(prod.total_revenue)}
                           </div>
-                          <div className="text-[11px] text-emerald-600 dark:text-emerald-400">
-                            {prod.profit !== null ? `Foyda: ${formatSum(prod.profit)}` : 'Tannarxsiz'}
+                          <div
+                            className={`text-[11px] ${
+                              prod.profit === null
+                                ? 'text-outline'
+                                : prod.profit < 0
+                                ? 'text-error font-bold'
+                                : 'text-emerald-600 dark:text-emerald-400'
+                            }`}
+                          >
+                            {prod.profit === null
+                              ? 'Tannarxsiz'
+                              : `${prod.profit < 0 ? 'Zarar' : 'Foyda'}: ${formatSum(Math.abs(prod.profit))}`}
                           </div>
                         </div>
                       </div>
@@ -321,14 +340,14 @@ export const StoreAnalyticsScreen: React.FC = () => {
                 <h3 className="text-sm font-bold text-on-surface dark:text-white">
                   Tig‘iz savdo soatlari
                 </h3>
-                {peakHours.length === 0 ? (
+                {busiestHours.length === 0 ? (
                   <div className="py-8 text-center text-xs text-on-surface-variant dark:text-slate-400">
                     Soatlik savdo ma’lumoti hali shakllanmagan.
                   </div>
                 ) : (
                   <div className="space-y-2.5">
-                    {peakHours.slice(0, 8).map((slot) => {
-                      const pct = Math.max(8, Math.round((slot.orders_count / maxPeakOrders) * 100));
+                    {busiestHours.map((slot) => {
+                      const pct = Math.round((slot.orders_count / maxPeakOrders) * 100);
                       return (
                         <div key={slot.hour} className="space-y-1">
                           <div className="flex items-center justify-between text-xs tabular-nums">

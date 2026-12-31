@@ -12,7 +12,7 @@ import { warehouseApi, WarehouseInvoiceDto, WarehouseOverviewDto } from '../serv
 import { WarehouseIntake, WarehouseItem } from '../types';
 import { formatPaymentMethodLabel, getInvoiceStatusMeta } from '../utils/warehouseHelpers';
 
-type WarehouseTab = 'invoices' | 'all' | 'low' | 'unlinked';
+type WarehouseTab = 'invoices' | 'all' | 'low' | 'no-product' | 'unlinked';
 type InvoiceStatusFilter = 'all' | 'paid' | 'partially_paid' | 'unpaid';
 
 function mapOverviewInvoiceToIntake(dto: WarehouseInvoiceDto, storeId: string): WarehouseIntake {
@@ -117,6 +117,11 @@ export const WarehouseScreen: React.FC = () => {
     [storeItems]
   );
 
+  const itemsWithoutProduct = useMemo(
+    () => storeItems.filter((item) => !item.linkedProductIds?.length),
+    [storeItems]
+  );
+
   const hasCustomInvoiceFilters =
     activeTab === 'invoices' &&
     (search.trim() !== '' ||
@@ -176,6 +181,7 @@ export const WarehouseScreen: React.FC = () => {
     return storeItems
       .filter((item) => {
         if (activeTab === 'low' && item.quantity > item.minQuantity) return false;
+        if (activeTab === 'no-product' && item.linkedProductIds?.length) return false;
         if (!q) return true;
         return (
           item.name.toLowerCase().includes(q) ||
@@ -316,7 +322,7 @@ export const WarehouseScreen: React.FC = () => {
                 Ombor qiymati
               </div>
               <div className="mt-2 text-lg sm:text-xl font-bold text-on-surface dark:text-white tabular-nums truncate">
-                {formatSum(activeSummary?.totalStockValue ?? 0)} {activeSummary?.currency || 'UZS'}
+                {formatSum(activeSummary?.totalStockValue ?? 0)} so‘m
               </div>
               <div className="mt-1 text-xs text-on-surface-variant dark:text-slate-400 tabular-nums">
                 {storeItems.length} xil ombor elementi
@@ -329,7 +335,7 @@ export const WarehouseScreen: React.FC = () => {
               </div>
               <div className="mt-2 text-lg sm:text-xl font-bold text-on-surface dark:text-white tabular-nums truncate">
                 {formatSum(activeSummary?.totalInvoicesAmount ?? 0)}{' '}
-                {activeSummary?.currency || 'UZS'}
+                so‘m
               </div>
               <div className="mt-1 text-xs text-emerald-700 dark:text-emerald-400 tabular-nums">
                 To‘langan:{' '}
@@ -362,7 +368,7 @@ export const WarehouseScreen: React.FC = () => {
                 }`}
               >
                 {formatSum(activeSummary?.totalSupplierDebt ?? 0)}{' '}
-                {activeSummary?.currency || 'UZS'}
+                so‘m
               </div>
               <div className="mt-1 text-xs text-on-surface-variant dark:text-slate-400">
                 To‘lanmagan nakladnoylar
@@ -426,7 +432,8 @@ export const WarehouseScreen: React.FC = () => {
                 { id: 'invoices', label: `Nakladnoylar (${pagination?.total_items ?? storeIntakes.length})` },
                 { id: 'all', label: `Ombor elementlari (${storeItems.length})` },
                 { id: 'low', label: `Kam qolgan (${lowStockItems.length})` },
-                { id: 'unlinked', label: `Bog‘lanmaganlar (${unlinkedTotal})` },
+                { id: 'no-product', label: `Mahsuloti yo‘q (${itemsWithoutProduct.length})` },
+                { id: 'unlinked', label: `Omborsiz mahsulotlar (${unlinkedTotal})` },
               ] as { id: WarehouseTab; label: string }[]
             ).map((tab) => {
               const active = activeTab === tab.id;
@@ -670,7 +677,7 @@ export const WarehouseScreen: React.FC = () => {
                         <div className="flex items-center justify-between sm:justify-end gap-4 shrink-0">
                           <div className="text-left sm:text-right tabular-nums">
                             <div className="text-sm font-bold text-on-surface dark:text-white">
-                              {formatSum(intake.totalAmount)} UZS
+                              {formatSum(intake.totalAmount)} so‘m
                             </div>
                             <div className="text-xs text-on-surface-variant dark:text-slate-400">
                               To‘landi: {formatSum(intake.paidAmount)}
@@ -813,7 +820,7 @@ export const WarehouseScreen: React.FC = () => {
                             {item.lastUnitPrice !== undefined && item.lastUnitPrice > 0 && (
                               <>
                                 <span aria-hidden="true">·</span>
-                                <span>Tannarx: {formatSum(item.lastUnitPrice)} UZS</span>
+                                <span>Tannarx: {formatSum(item.lastUnitPrice)} so‘m</span>
                               </>
                             )}
                             {item.barcode && (

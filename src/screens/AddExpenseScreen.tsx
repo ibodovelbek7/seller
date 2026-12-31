@@ -82,7 +82,7 @@ export const AddExpenseScreen: React.FC = () => {
   const handleToggleRecurring = () => {
     if (!isRecurring && salarySelected) {
       showToast(
-        'Ish haqi takroriy shablon bo‘la olmaydi: oylik Xodimlar → Payroll bo‘limida to‘lanadi',
+        'Ish haqi takroriy shablon bo‘la olmaydi: oylik Xodimlar → Ish haqi bo‘limida to‘lanadi',
         'warning'
       );
       return;
@@ -309,7 +309,7 @@ export const AddExpenseScreen: React.FC = () => {
           <section className="lg:col-span-6 p-4 rounded-2xl bg-surface-container-lowest dark:bg-slate-900 border border-surface-container/60 dark:border-slate-800 flex flex-col justify-between gap-3">
             <div className="flex items-center justify-between">
               <span className="text-sm font-bold text-on-surface dark:text-white">
-                Summa (UZS) *
+                Summa (so‘m) *
               </span>
               <span className="text-xs font-bold text-primary tabular-nums">
                 {formatSum(numericAmount)} so‘m
@@ -415,7 +415,7 @@ export const AddExpenseScreen: React.FC = () => {
             {salarySelected && (
               <div className="p-3 rounded-xl bg-amber-50 dark:bg-amber-950/30 border border-amber-200 dark:border-amber-900/60 text-xs text-amber-800 dark:text-amber-300">
                 Ish haqi kategoriyasi uchun takroriy shablon yaratib bo‘lmaydi — xodim oyligi
-                Xodimlar → Payroll bo‘limidan boshqariladi.
+                Xodimlar → Ish haqi bo‘limidan boshqariladi.
               </div>
             )}
 

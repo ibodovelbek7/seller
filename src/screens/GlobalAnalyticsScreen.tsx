@@ -99,7 +99,7 @@ export const GlobalAnalyticsScreen: React.FC = () => {
                   {formatSum(data.overall_kpi.total_revenue ?? 0)}
                 </div>
                 <div className="mt-1 text-[11px] text-on-surface-variant dark:text-slate-400">
-                  {data.overall_kpi.total_stores ?? 0} ta do‘kon • {data.overall_kpi.currency || 'UZS'}
+                  {data.overall_kpi.total_stores ?? 0} ta do‘kon • so‘m
                 </div>
               </div>
 

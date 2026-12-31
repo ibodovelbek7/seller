@@ -252,7 +252,7 @@ export const QrCodeScreen: React.FC = () => {
                     Stollar ustiga joylashtiring
                   </h4>
                   <p className="text-xs text-on-surface-variant dark:text-slate-400 mt-0.5">
-                    Stol ustiga stiker qilib yopishtiring — ofitsiantni kutmasdan menyu ochiladi.
+                    Peshtaxta yoki kirish eshigiga yopishtiring, mijoz skanerlasa do‘kon sahifasi ochiladi.
                   </p>
                 </div>
               </div>

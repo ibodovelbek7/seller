@@ -6,6 +6,7 @@ import { formatSum } from '../data/seedData';
 import { getReadableErrorMessage } from '../services/apiClient';
 import { ordersApi, type CommerceOrderDetailDto } from '../services/ordersApi';
 import { OrderStatus } from '../types';
+import { courierState, dialablePhone } from '../utils/orderCourier';
 import { mapOrderLines, parseItemsSummary } from '../utils/orderItems';
 
 const STEPS: { status: OrderStatus; label: string; icon: string }[] = [
@@ -17,8 +18,8 @@ const STEPS: { status: OrderStatus; label: string; icon: string }[] = [
 ];
 
 const REJECT_PRESETS = [
-  'Masalliq tugaganligi sababli rad etildi',
-  'Oshxona juda band (kutish vaqti 60+ daq)',
+  'Mahsulot tugagan',
+  'Hozir buyurtma juda ko‘p, vaqtida tayyorlab bo‘lmaydi',
   'Mijoz bilan bog‘lanib bo‘lmadi',
   'Do‘kon yopilishi arafasida',
 ];
@@ -105,8 +106,13 @@ export const OrderDetailScreen: React.FC = () => {
 
   const currentStepIndex = STEPS.findIndex((s) => s.status === order.status);
   const isCancelled = order.status === 'cancelled';
-  const platformFee = Math.round(order.totalAmount * 0.08);
-  const netStoreIncome = Math.max(0, order.totalAmount - platformFee);
+  const settlement = currentDetail?.store_settlement;
+  const courier = courierState(order);
+  const callPhone = dialablePhone(
+    currentDetail?.recipient_phone,
+    currentDetail?.customer_phone,
+    order.customerPhone
+  );
 
   const badgeStyle: Record<OrderStatus, string> = {
     pending: 'bg-amber-100 text-amber-800 dark:bg-amber-900/50 dark:text-amber-300',
@@ -327,7 +333,7 @@ export const OrderDetailScreen: React.FC = () => {
                   <span>Yetkazib berish xizmati</span>
                   <span className="font-semibold tabular-nums">
                     {order.deliveryType !== 'delivery'
-                      ? 'Bepul (Samovivoz)'
+                      ? 'Olib ketish, bepul'
                       : currentDetail
                       ? `${formatSum(currentDetail.delivering_fee)} so‘m`
                       : '—'}
@@ -349,21 +355,31 @@ export const OrderDetailScreen: React.FC = () => {
                     </span>
                   </div>
                 )}
-                <div className="flex items-center justify-between text-on-surface-variant dark:text-slate-300">
-                  <span>Platforma xizmat haqi (8%)</span>
-                  <span className="font-semibold text-error tabular-nums">
-                    -{formatSum(platformFee)} so‘m
-                  </span>
-                </div>
                 <div className="h-px bg-surface-container dark:bg-slate-800 my-1" />
                 <div className="flex items-center justify-between text-sm font-bold text-on-surface dark:text-white">
                   <span>Jami mijoz to‘lovi</span>
                   <span className="tabular-nums">{formatSum(order.totalAmount)} so‘m</span>
                 </div>
-                <div className="flex items-center justify-between text-sm font-bold text-primary dark:text-emerald-400">
-                  <span>Do‘konga sof tushum</span>
-                  <span className="tabular-nums">{formatSum(netStoreIncome)} so‘m</span>
-                </div>
+                {settlement && !isCancelled && (
+                  <>
+                    <div className="h-px bg-surface-container dark:bg-slate-800 my-1" />
+                    <div className="flex items-center justify-between text-on-surface-variant dark:text-slate-300">
+                      <span>Platforma xizmat haqi</span>
+                      <span className="font-semibold tabular-nums">
+                        {settlement.platform_fee > 0
+                          ? `-${formatSum(settlement.platform_fee)} so‘m`
+                          : 'olinmaydi'}
+                      </span>
+                    </div>
+                    <div className="flex items-center justify-between text-sm font-bold text-primary dark:text-emerald-400">
+                      <span>Do‘konga tegadigan summa</span>
+                      <span className="tabular-nums">{formatSum(settlement.net_amount)} so‘m</span>
+                    </div>
+                    <p className="text-[11px] text-outline">
+                      Yetkazib berish puli do‘konga tegmaydi, mahsulot tannarxi ayirilmagan.
+                    </p>
+                  </>
+                )}
               </div>
             </div>
           </div>
@@ -391,12 +407,15 @@ export const OrderDetailScreen: React.FC = () => {
                     <div className="text-xs text-outline tabular-nums">{order.customerPhone}</div>
                   </div>
                 </div>
+                {callPhone && (
                 <a
-                  href={`tel:${(order.customerPhone || '').replace(/\s/g, '')}`}
+                  href={`tel:${callPhone}`}
+                  aria-label="Mijozga qo‘ng‘iroq qilish"
                   className="w-10 h-10 rounded-xl bg-primary text-on-primary flex items-center justify-center shrink-0 active:scale-95 transition-transform"
                 >
                   <span className="material-symbols-outlined text-[19px]">call</span>
                 </a>
+                )}
               </div>
 
               <div className="flex items-start gap-2.5 text-xs text-on-surface-variant dark:text-slate-300">
@@ -405,7 +424,7 @@ export const OrderDetailScreen: React.FC = () => {
                 </span>
                 <div>
                   <div className="font-semibold text-on-surface dark:text-white">
-                    {order.deliveryType === 'pickup' ? 'Samovivoz (Olib ketish)' : 'Yetkazib berish manzili'}
+                    {order.deliveryType === 'pickup' ? 'Mijoz o‘zi olib ketadi' : 'Yetkazib berish manzili'}
                   </div>
                   <p className="mt-0.5 leading-relaxed">{order.address}</p>
                 </div>
@@ -419,24 +438,27 @@ export const OrderDetailScreen: React.FC = () => {
                   <h3 className="text-sm font-bold text-on-surface dark:text-white">
                     Kuryer ma’lumoti
                   </h3>
-                  <span className="px-2 py-0.5 rounded-md bg-purple-100 dark:bg-purple-950/60 text-purple-800 dark:text-purple-200 text-[11px] font-semibold">
-                    {order.courierName || 'Tayinlanmoqda'}
-                  </span>
                 </div>
-                <div className="flex items-center gap-3 p-3 rounded-xl bg-surface-container-low dark:bg-slate-800">
+                <div
+                  className={`flex items-center gap-3 p-3 rounded-xl ${
+                    courier.notFound
+                      ? 'bg-amber-50 dark:bg-amber-950/40 border border-amber-300 dark:border-amber-800'
+                      : 'bg-surface-container-low dark:bg-slate-800'
+                  }`}
+                >
                   <div className="w-10 h-10 rounded-xl bg-purple-100 dark:bg-purple-900/50 text-purple-700 dark:text-purple-300 flex items-center justify-center shrink-0">
                     <span className="material-symbols-outlined text-[21px]">local_shipping</span>
                   </div>
                   <div className="min-w-0">
                     <div className="text-xs font-bold text-on-surface dark:text-white">
-                      {order.courierName || 'OlibKel Kuryer xizmati'}
+                      {courier.title}
                     </div>
                     <div className="text-xs text-on-surface-variant dark:text-slate-400">
-                      {order.courierEta || 'Buyurtma tasdiqlangandan so‘ng kuryer biriktiriladi'}
+                      {courier.text}
                     </div>
                   </div>
                 </div>
-                {(order.status === 'ready' || order.status === 'delivering') && (
+                {(courier.notFound || order.status === 'ready' || order.status === 'delivering') && (
                   <button
                     type="button"
                     disabled={retryingDelivery}

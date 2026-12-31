@@ -4,7 +4,8 @@ import { EmptyStateCard, ErrorRetryBanner } from '../components/ApiStateNotice';
 import { AppShell } from '../components/AppShell';
 import { KpiRowSkeleton, ListRowSkeleton } from '../components/Skeleton';
 import { useApp } from '../context/AppContext';
-import { formatSum } from '../data/seedData';
+import { formatDateShort, formatDateTime, formatSum } from '../data/seedData';
+import { payoutMethodLabel, payoutStatusLabel } from '../utils/settlementLabels';
 import { getReadableErrorMessage } from '../services/apiClient';
 import {
   financeAnalyticsApi,
@@ -222,7 +223,7 @@ export const SettlementsScreen: React.FC = () => {
                   {formatSum(dashboard.summary.total_orders_amount)}
                 </div>
                 <div className="mt-1 text-[11px] text-on-surface-variant dark:text-slate-400">
-                  {dashboard.summary.currency} • {dashboard.summary.paid_orders_count + dashboard.summary.unsettled_orders_count} ta buyurtma
+                  so‘m, yetkazib berishsiz • {dashboard.summary.paid_orders_count + dashboard.summary.unsettled_orders_count} ta buyurtma
                 </div>
               </div>
 
@@ -257,7 +258,7 @@ export const SettlementsScreen: React.FC = () => {
                 <div className="mt-1 text-[11px] text-on-surface-variant dark:text-slate-400 tabular-nums">
                   {dashboard.summary.unsettled_orders_count} ta buyurtma
                   {unsettled?.summary?.next_payout_date
-                    ? ` • Keyingi to‘lov: ${unsettled.summary.next_payout_date}`
+                    ? ` • Keyingi to‘lov: ${formatDateShort(unsettled.summary.next_payout_date)}`
                     : ''}
                 </div>
               </div>
@@ -350,11 +351,12 @@ export const SettlementsScreen: React.FC = () => {
                             {item.payout_number}
                           </span>
                           <span className="text-[11px] font-semibold px-2 py-0.5 rounded-md bg-emerald-500/10 text-emerald-700 dark:text-emerald-400">
-                            {item.status}
+                            {payoutStatusLabel(item.status)}
                           </span>
                         </div>
                         <div className="mt-0.5 text-xs text-on-surface-variant dark:text-slate-400">
-                          {item.period_label} • {item.orders_count} ta buyurtma • {item.payment_method}
+                          {item.period_label ? `${item.period_label} • ` : ''}
+                          {item.orders_count} ta buyurtma • {payoutMethodLabel(item.payment_method)}
                           {item.bank_card_masked ? ` (${item.bank_card_masked})` : ''}
                         </div>
                       </div>
@@ -363,7 +365,7 @@ export const SettlementsScreen: React.FC = () => {
                           {formatSum(item.net_paid_amount)}
                         </div>
                         <div className="text-[11px] text-on-surface-variant dark:text-slate-400">
-                          Komissiya: {formatSum(item.platform_fee)} • {item.paid_at}
+                          Platforma haqi: {formatSum(item.platform_fee)} • {formatDateTime(item.paid_at)}
                         </div>
                       </div>
                     </button>

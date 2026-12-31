@@ -1,6 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import { AppShell } from '../components/AppShell';
 import { SafeImage } from '../components/SafeImage';
+import { formatSum } from '../data/seedData';
 import { useApp } from '../context/AppContext';
 import { warehouseApi } from '../services/warehouseApi';
 import { WarehouseUnit } from '../types';
@@ -305,7 +306,7 @@ export const WarehouseProductScreen: React.FC = () => {
                 htmlFor="warehouse-cost-price"
                 className="block text-xs font-semibold text-on-surface-variant dark:text-slate-300 mb-1.5"
               >
-                Tannarx (UZS) <span className="text-error">*</span>
+                Tannarx (so‘m) <span className="text-error">*</span>
               </label>
               <input
                 id="warehouse-cost-price"
@@ -324,7 +325,7 @@ export const WarehouseProductScreen: React.FC = () => {
                 htmlFor="warehouse-selling-price"
                 className="block text-xs font-semibold text-on-surface-variant dark:text-slate-300 mb-1.5"
               >
-                Sotuv narxi (UZS) {!isEditing && <span className="text-error">*</span>}
+                Sotuv narxi (so‘m) {!isEditing && <span className="text-error">*</span>}
               </label>
               <input
                 id="warehouse-selling-price"
@@ -339,6 +340,12 @@ export const WarehouseProductScreen: React.FC = () => {
               />
             </div>
           </div>
+          {Number(costPrice) > 0 && Number(sellingPrice) > 0 && Number(costPrice) > Number(sellingPrice) && (
+            <p role="alert" className="p-3 rounded-xl bg-amber-50 dark:bg-amber-950/40 text-xs font-semibold text-amber-900 dark:text-amber-200">
+              Tannarx sotuv narxidan baland: har bir birlikda {formatSum(Number(costPrice) - Number(sellingPrice))} so‘m
+              zarar. Narxni tekshiring.
+            </p>
+          )}
 
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
             <div>

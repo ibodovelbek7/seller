@@ -5,6 +5,7 @@ import { SafeImage } from '../components/SafeImage';
 import { CardGridSkeleton } from '../components/Skeleton';
 import { useApp } from '../context/AppContext';
 import { formatSum } from '../data/seedData';
+import { roundQuantity } from '../utils/orderItems';
 import { ApiClientError, getReadableErrorMessage, resolveMediaUrl } from '../services/apiClient';
 import { posApi, PosSyncProductDto } from '../services/posApi';
 
@@ -217,7 +218,7 @@ export const PosScreen: React.FC = () => {
     ? posCurrentShift?.sales_count ?? 0
     : posSalesSummary?.total_sales_count ?? storeReceipts.length;
 
-  const cartItemCount = posCart.reduce((acc, item) => acc + item.qty, 0);
+  const cartItemCount = roundQuantity(posCart.reduce((acc, item) => acc + item.qty, 0));
   const cartSubtotal = posCart.reduce((acc, item) => acc + item.qty * item.unitPrice, 0);
   const cartTotal = Math.max(0, cartSubtotal - Math.min(cartSubtotal, posDiscount));
 
@@ -286,7 +287,11 @@ export const PosScreen: React.FC = () => {
 
   const handleCloseShiftSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    const numeric = Number((actualCashStr || '0').replace(/\D/g, ''));
+    if (!actualCashStr.trim()) {
+      showToast('Kassadagi naqd pulni sanab kiriting', 'error');
+      return;
+    }
+    const numeric = Number(actualCashStr.replace(/\D/g, ''));
     setShiftBusy(true);
     const report = await closePosShiftWithZReport({
       storeId: store.id,
@@ -396,7 +401,7 @@ export const PosScreen: React.FC = () => {
                 <button
                   type="button"
                   onClick={() => {
-                    setActualCashStr(String(posCurrentShift?.expected_cash ?? 0));
+                    setActualCashStr('');
                     setCloseShiftModal(true);
                   }}
                   className="h-9 px-3.5 rounded-xl bg-error-container text-error text-xs font-bold cursor-pointer whitespace-nowrap shrink-0"

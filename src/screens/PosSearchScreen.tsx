@@ -5,6 +5,7 @@ import { SafeImage } from '../components/SafeImage';
 import { ListRowSkeleton } from '../components/Skeleton';
 import { useApp } from '../context/AppContext';
 import { formatSum } from '../data/seedData';
+import { roundQuantity } from '../utils/orderItems';
 import { ApiClientError, getReadableErrorMessage, resolveMediaUrl } from '../services/apiClient';
 import { posApi, PosSyncProductDto } from '../services/posApi';
 
@@ -171,7 +172,7 @@ export const PosSearchScreen: React.FC = () => {
     return list;
   }, [serverItems, posCatalog, products, productMetaMap, store.id, query, filter]);
 
-  const cartItemCount = posCart.reduce((acc, item) => acc + item.qty, 0);
+  const cartItemCount = roundQuantity(posCart.reduce((acc, item) => acc + item.qty, 0));
   const cartSubtotal = posCart.reduce((acc, item) => acc + item.qty * item.unitPrice, 0);
   const cartTotal = Math.max(0, cartSubtotal - Math.min(cartSubtotal, posDiscount));
 

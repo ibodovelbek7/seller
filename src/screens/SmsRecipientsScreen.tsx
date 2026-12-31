@@ -5,7 +5,7 @@ import { formatSum } from '../data/seedData';
 import { SmsRecipientRole } from '../types';
 
 export const SmsRecipientsScreen: React.FC = () => {
-  const { smsMessages, nasiyaRecords, navigate } = useApp();
+  const { smsMessages, navigate } = useApp();
   const [search, setSearch] = useState('');
   const [roleFilter, setRoleFilter] = useState<'all' | SmsRecipientRole>('all');
 
@@ -19,15 +19,13 @@ export const SmsRecipientsScreen: React.FC = () => {
         maskedPhone: string;
         totalCount: number;
         deliveredCount: number;
-        segments: number;
-        totalCost: number;
         categories: Record<string, number>;
         lastDate: string;
       }
     >();
 
     for (const msg of smsMessages) {
-      const key = `${msg.recipientName}-${msg.recipientRole}`;
+      const key = `${msg.recipientPhone}-${msg.recipientRole}`;
       const existing = map.get(key);
       if (!existing) {
         map.set(key, {
@@ -37,21 +35,17 @@ export const SmsRecipientsScreen: React.FC = () => {
           maskedPhone: msg.maskedPhone,
           totalCount: 1,
           deliveredCount: msg.status === 'delivered' ? 1 : 0,
-          segments: msg.segments,
-          totalCost: msg.cost,
           categories: { [msg.purposeTitle]: 1 },
           lastDate: msg.dateLabel,
         });
       } else {
         existing.totalCount += 1;
         if (msg.status === 'delivered') existing.deliveredCount += 1;
-        existing.segments += msg.segments;
-        existing.totalCost += msg.cost;
         existing.categories[msg.purposeTitle] = (existing.categories[msg.purposeTitle] || 0) + 1;
       }
     }
 
-    return Array.from(map.values()).sort((a, b) => b.totalCost - a.totalCost || b.totalCount - a.totalCount);
+    return Array.from(map.values()).sort((a, b) => b.totalCount - a.totalCount);
   }, [smsMessages]);
 
   const filtered = recipients.filter((r) => {
@@ -62,7 +56,7 @@ export const SmsRecipientsScreen: React.FC = () => {
     return matchesRole && matchesQuery;
   });
 
-  const totalSpend = recipients.reduce((a, r) => a + r.totalCost, 0);
+  const totalMessages = filtered.reduce((a, r) => a + r.totalCount, 0);
 
   const roleLabels: Record<SmsRecipientRole, { label: string; badge: string }> = {
     debtor: { label: 'Qarzdor', badge: 'bg-rose-100 text-rose-700 dark:bg-rose-950/60 dark:text-rose-300' },
@@ -72,7 +66,7 @@ export const SmsRecipientsScreen: React.FC = () => {
   };
 
   return (
-    <AppShell mode="stack" title="SMS Tahlili: Qabul qiluvchilar">
+    <AppShell mode="stack" title="SMS qabul qiluvchilar">
       <div className="space-y-4 max-w-4xl mx-auto">
         {/* Search & Role Tabs */}
         <div className="bg-surface-container-lowest dark:bg-slate-900 rounded-2xl p-4 border border-surface-container dark:border-slate-800 shadow-xs space-y-3">
@@ -84,7 +78,7 @@ export const SmsRecipientsScreen: React.FC = () => {
               type="text"
               value={search}
               onChange={(e) => setSearch(e.target.value)}
-              placeholder="Ism yoki telefon raqami bo‘yicha qidirish..."
+              placeholder="Rol yoki telefon raqami bo‘yicha qidirish..."
               className="w-full h-11 pl-10 pr-4 rounded-xl bg-surface-container-low dark:bg-slate-800 text-sm text-on-surface dark:text-white focus:outline-none focus:ring-2 focus:ring-primary"
             />
           </div>
@@ -119,7 +113,7 @@ export const SmsRecipientsScreen: React.FC = () => {
         <div className="rounded-xl bg-surface-container-low dark:bg-slate-900/70 border border-surface-container dark:border-slate-800 px-3.5 py-2.5 flex items-center gap-2.5 text-xs text-on-surface-variant dark:text-slate-300">
           <span className="material-symbols-outlined text-[18px] text-primary shrink-0">lock</span>
           <span>
-            Maxfiylik siyosati: telefon raqamlar maskalangan ko‘rinishda (+998 90 ••• 12 34) aks ettiriladi.
+            Maxfiylik siyosati: telefon raqamlar yashirilgan holda ko‘rsatiladi (+998 90 ••• 12 34).
           </span>
         </div>
 
@@ -128,7 +122,7 @@ export const SmsRecipientsScreen: React.FC = () => {
           <div>
             <div className="text-xs text-white/80">Tanlangan guruh bo‘yicha jami aloqa</div>
             <div className="text-xl font-extrabold mt-0.5 tabular-nums">
-              {filtered.length} ta kontakt · {formatSum(totalSpend)} so‘m
+              {filtered.length} ta raqam · {formatSum(totalMessages)} ta SMS
             </div>
           </div>
           <button
@@ -144,15 +138,6 @@ export const SmsRecipientsScreen: React.FC = () => {
         <div className="space-y-3">
           {filtered.map((rec) => {
             const deliveryPct = Math.round((rec.deliveredCount / Math.max(1, rec.totalCount)) * 100);
-            const matchedDebt =
-              rec.role === 'debtor'
-                ? nasiyaRecords.find((n) =>
-                    n.customerName.toLowerCase().includes(rec.name.split(' ')[0].toLowerCase())
-                  )
-                : undefined;
-            const remainingDebt = matchedDebt
-              ? Math.max(0, matchedDebt.totalDebt - matchedDebt.paidAmount)
-              : 0;
             const initials = rec.name
               .split(' ')
               .slice(0, 2)
@@ -182,11 +167,6 @@ export const SmsRecipientsScreen: React.FC = () => {
                         >
                           {roleLabels[rec.role].label}
                         </span>
-                        {remainingDebt > 0 && (
-                          <span className="px-2 py-0.5 rounded-full bg-amber-100 text-amber-800 dark:bg-amber-950/60 dark:text-amber-300 text-[10px] font-bold tabular-nums">
-                            Qarz: {formatSum(remainingDebt)} so‘m
-                          </span>
-                        )}
                       </div>
                       <p className="text-xs text-outline dark:text-slate-400 font-mono mt-0.5">
                         {rec.maskedPhone} · Oxirgi: {rec.lastDate}
@@ -196,10 +176,7 @@ export const SmsRecipientsScreen: React.FC = () => {
 
                   <div className="text-right shrink-0">
                     <div className="text-sm font-extrabold text-on-surface dark:text-white tabular-nums">
-                      {formatSum(rec.totalCost)} so‘m
-                    </div>
-                    <div className="text-[11px] text-outline">
-                      {rec.totalCount} ta xabar ({rec.segments} seg.)
+                      {rec.totalCount} ta SMS
                     </div>
                   </div>
                 </div>
@@ -207,7 +184,7 @@ export const SmsRecipientsScreen: React.FC = () => {
                 {/* Delivery rate bar */}
                 <div className="space-y-1">
                   <div className="flex items-center justify-between text-[11px]">
-                    <span className="text-outline dark:text-slate-400">Yetkazilish ko‘rsatkichi</span>
+                    <span className="text-outline dark:text-slate-400">Yuborilgan SMS ulushi</span>
                     <span
                       className={`font-bold ${
                         deliveryPct === 100 ? 'text-primary' : 'text-amber-600'
@@ -240,7 +217,7 @@ export const SmsRecipientsScreen: React.FC = () => {
                   <button
                     type="button"
                     onClick={() =>
-                      navigate('sms-history', { smsRecipientFilter: rec.name })
+                      navigate('sms-history', { smsRecipientFilter: rec.maskedPhone })
                     }
                     className="px-3 py-1.5 rounded-xl bg-secondary-container/70 hover:bg-secondary-container text-on-secondary-container text-xs font-bold flex items-center gap-1 cursor-pointer"
                   >

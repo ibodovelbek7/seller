@@ -4,6 +4,7 @@ import { AppShell } from '../components/AppShell';
 import { ListRowSkeleton } from '../components/Skeleton';
 import { useApp } from '../context/AppContext';
 import { formatDateTime, formatSum } from '../data/seedData';
+import { formatQuantity } from '../utils/orderItems';
 import {
   posApi,
   PosSalesHistoryItemDto,
@@ -109,7 +110,7 @@ export const PosHistoryScreen: React.FC = () => {
   const splitDenom = Math.max(1, cashAmount + cardAmount + debtAmount);
   const cashPct = Math.round((cashAmount / splitDenom) * 100);
   const cardPct = Math.round((cardAmount / splitDenom) * 100);
-  const debtPct = Math.max(0, 100 - cashPct - cardPct);
+  const debtPct = debtAmount > 0 ? Math.max(0, 100 - cashPct - cardPct) : 0;
 
   const handleDownloadCsv = () => {
     if (items.length === 0) {
@@ -299,7 +300,7 @@ export const PosHistoryScreen: React.FC = () => {
         <section className="rounded-2xl bg-surface-container-lowest dark:bg-slate-900 border border-surface-container dark:border-slate-800 p-5 shadow-xs space-y-4">
           <div className="flex items-center justify-between gap-2">
             <span className="text-[11px] font-bold uppercase tracking-wider text-outline">
-              Jami savdo aylanmasi ({summary?.currency || 'UZS'})
+              Jami savdo
             </span>
             <span className="px-2.5 py-0.5 rounded-full bg-primary/10 text-primary text-xs font-bold tabular-nums">
               {summary?.total_sales_count ?? items.length} ta chek
@@ -316,7 +317,7 @@ export const PosHistoryScreen: React.FC = () => {
             <div className="flex items-center gap-3 text-xs">
               {refundedAmount > 0 && (
                 <span className="text-error font-bold tabular-nums">
-                  Vozvrat: -{formatSum(refundedAmount)}
+                  Qaytarilgan: -{formatSum(refundedAmount)}
                 </span>
               )}
               <span className="px-2.5 py-1 rounded-xl bg-emerald-50 dark:bg-emerald-950/40 text-emerald-700 dark:text-emerald-300 font-bold tabular-nums">
@@ -508,7 +509,7 @@ export const PosHistoryScreen: React.FC = () => {
 
                   <div className="p-2.5 rounded-xl bg-surface-container-low dark:bg-slate-800/80 text-xs space-y-1.5">
                     <div className="flex items-center justify-between gap-2">
-                      <span className="font-semibold">{tx.items_count} xil tovar</span>
+                      <span className="font-semibold">{formatQuantity(tx.items_count)} dona tovar</span>
                       <span className="font-bold text-on-surface dark:text-white">
                         {mapPosPaymentMethodLabelUz(tx.payment_method)}
                       </span>

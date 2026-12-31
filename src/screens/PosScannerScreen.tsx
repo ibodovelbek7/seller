@@ -5,6 +5,7 @@ import { PosStepBar } from '../components/PosStepBar';
 import { SafeImage } from '../components/SafeImage';
 import { useApp } from '../context/AppContext';
 import { formatSum } from '../data/seedData';
+import { roundQuantity } from '../utils/orderItems';
 import { ApiClientError, getReadableErrorMessage, resolveMediaUrl } from '../services/apiClient';
 import { posApi } from '../services/posApi';
 
@@ -60,7 +61,7 @@ export const PosScannerScreen: React.FC = () => {
   // Product ids, most recently scanned first.
   const [scanOrder, setScanOrder] = useState<string[]>([]);
 
-  const cartItemCount = posCart.reduce((acc, item) => acc + item.qty, 0);
+  const cartItemCount = roundQuantity(posCart.reduce((acc, item) => acc + item.qty, 0));
   const cartSubtotal = posCart.reduce((acc, item) => acc + item.qty * item.unitPrice, 0);
   const cartTotal = Math.max(0, cartSubtotal - Math.min(cartSubtotal, posDiscount));
 

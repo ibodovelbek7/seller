@@ -4,6 +4,7 @@ import { PosStepBar } from '../components/PosStepBar';
 import { SafeImage } from '../components/SafeImage';
 import { useApp } from '../context/AppContext';
 import { formatSum } from '../data/seedData';
+import { roundQuantity } from '../utils/orderItems';
 
 export const PosCartScreen: React.FC = () => {
   const {
@@ -29,7 +30,7 @@ export const PosCartScreen: React.FC = () => {
   const subtotal = posCart.reduce((acc, item) => acc + item.qty * item.unitPrice, 0);
   const effectiveDiscount = Math.min(subtotal, Math.max(0, posDiscount));
   const finalTotal = Math.max(0, subtotal - effectiveDiscount);
-  const totalQty = posCart.reduce((acc, item) => acc + item.qty, 0);
+  const totalQty = roundQuantity(posCart.reduce((acc, item) => acc + item.qty, 0));
 
   const applyPresetDiscount = (amount: number) => {
     const capped = Math.min(subtotal, amount);

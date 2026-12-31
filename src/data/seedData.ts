@@ -19,29 +19,7 @@ export function formatNumber(value: number | null | undefined): string {
   return value.toLocaleString('uz-UZ').replace(/,/g, ' ');
 }
 
-export function formatDateShort(isoOrStr: string | null | undefined): string {
-  if (!isoOrStr) return '—';
-  const parsed = new Date(isoOrStr);
-  if (Number.isNaN(parsed.getTime())) return isoOrStr;
-  return parsed.toLocaleDateString('uz-UZ', {
-    timeZone: 'Asia/Tashkent',
-    day: '2-digit',
-    month: 'short',
-    year: 'numeric',
-  });
-}
-
-export function formatDateTime(isoOrStr: string | null | undefined): string {
-  if (!isoOrStr) return '—';
-  const parsed = new Date(isoOrStr);
-  if (Number.isNaN(parsed.getTime())) return isoOrStr;
-  return parsed.toLocaleString('uz-UZ', {
-    day: '2-digit',
-    month: 'short',
-    hour: '2-digit',
-    minute: '2-digit',
-  });
-}
+export { formatDateShort, formatDateTime } from '../utils/dateFormat';
 
 /**
  * Canonical 29 backend RBAC permission keys matching /api/v1/stores/{storeId}/roles

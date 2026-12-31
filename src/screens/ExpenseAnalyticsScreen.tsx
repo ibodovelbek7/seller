@@ -3,7 +3,7 @@ import { EmptyStateCard, ErrorRetryBanner } from '../components/ApiStateNotice';
 import { AppShell } from '../components/AppShell';
 import { KpiRowSkeleton, ListRowSkeleton } from '../components/Skeleton';
 import { mapExpenseDtoToItem, useApp } from '../context/AppContext';
-import { formatSum } from '../data/seedData';
+import { formatDateShort, formatSum } from '../data/seedData';
 import { getReadableErrorMessage } from '../services/apiClient';
 import {
   ExpenseAnalyticsDto,
@@ -192,10 +192,13 @@ export const ExpenseAnalyticsScreen: React.FC = () => {
   }, [periodExpenses, expenseCategories]);
 
   const monthlyStats = useMemo(() => {
-    const maxVal = Math.max(...months.map((m) => m.total_amount), 1);
+    // Chizmada oxirgi 6 oy turadi: o‘rtacha ham shu oylardan, xarajatsiz oylarsiz.
+    const shown = months.slice(-6);
+    const spent = shown.filter((m) => m.total_amount > 0);
+    const maxVal = Math.max(...shown.map((m) => m.total_amount), 1);
     const avgVal =
-      months.length > 0
-        ? Math.round(months.reduce((acc, m) => acc + m.total_amount, 0) / months.length)
+      spent.length > 0
+        ? Math.round(spent.reduce((acc, m) => acc + m.total_amount, 0) / spent.length)
         : 0;
     return { maxVal, avgVal };
   }, [months]);
@@ -288,7 +291,7 @@ export const ExpenseAnalyticsScreen: React.FC = () => {
       mode="stack"
       title="Xarajatlar Analitikasi"
       subtitle={
-        analytics ? `${store.name} · ${analytics.from} — ${analytics.to}` : store.name
+        analytics ? `${store.name} · ${formatDateShort(analytics.from)} — ${formatDateShort(analytics.to)}` : store.name
       }
       rightAction={
         <div className="flex items-center gap-1.5">
@@ -403,7 +406,9 @@ export const ExpenseAnalyticsScreen: React.FC = () => {
                   </div>
                   <div className="flex flex-wrap items-center gap-2 text-xs text-outline mt-1.5 tabular-nums">
                     <span>
-                      Oldingi davr ({analytics.previous_from} — {analytics.previous_to})
+                      Oldingi davr ({formatDateShort(analytics.previous_from)} — {formatDateShort(analytics.previous_to)})
+                      {analytics.previous_total_amount !== undefined &&
+                        `: ${formatSum(analytics.previous_total_amount)} so‘m`}
                     </span>
                     {diffPct !== null && diffPct !== undefined && (
                       <span
@@ -499,12 +504,12 @@ export const ExpenseAnalyticsScreen: React.FC = () => {
                       Kunlik xarajat dinamikasi
                     </h3>
                     <p className="text-xs text-outline">
-                      {analytics.from} — {analytics.to}
+                      {formatDateShort(analytics.from)} — {formatDateShort(analytics.to)}
                     </p>
                   </div>
                   {activeDayPoint && (
                     <div className="px-2.5 py-1 rounded-lg bg-surface-container-low dark:bg-slate-800 text-xs font-bold text-primary tabular-nums">
-                      {activeDayPoint.date}: {formatSum(activeDayPoint.amount)} so‘m
+                      {formatDateShort(activeDayPoint.date)}: {formatSum(activeDayPoint.amount)} so‘m
                     </div>
                   )}
                 </div>
@@ -657,10 +662,10 @@ export const ExpenseAnalyticsScreen: React.FC = () => {
                           activeMonth &&
                           activeMonth.year === m.year &&
                           activeMonth.month === m.month;
-                        const heightPct = Math.max(
-                          14,
-                          Math.round((m.total_amount / monthlyStats.maxVal) * 84)
-                        );
+                        const heightPct =
+                          m.total_amount > 0
+                            ? Math.max(4, Math.round((m.total_amount / monthlyStats.maxVal) * 84))
+                            : 0;
                         return (
                           <button
                             key={key}

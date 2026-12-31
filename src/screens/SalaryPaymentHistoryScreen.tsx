@@ -2,13 +2,10 @@ import React, { useEffect, useState } from 'react';
 import { EmptyStateCard, ErrorRetryBanner } from '../components/ApiStateNotice';
 import { AppShell } from '../components/AppShell';
 import { useApp } from '../context/AppContext';
+import { formatDateShort } from '../data/seedData';
 import { getReadableErrorMessage } from '../services/apiClient';
 import { StaffSalaryExpensesDto, staffApi } from '../services/staffApi';
 
-const paymentDate = new Intl.DateTimeFormat('uz-UZ', {
-  dateStyle: 'medium',
-  timeZone: 'UTC',
-});
 const paymentAmount = new Intl.NumberFormat('uz-UZ', { maximumFractionDigits: 2 });
 
 export const SalaryPaymentHistoryScreen: React.FC = () => {
@@ -65,7 +62,7 @@ export const SalaryPaymentHistoryScreen: React.FC = () => {
               <li key={payment.id} className="p-4 space-y-2">
                 <div className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1">
                   <time dateTime={payment.expense_date} className="text-xs text-outline dark:text-slate-400">
-                    {paymentDate.format(new Date(payment.expense_date))}
+                    {formatDateShort(payment.expense_date)}
                   </time>
                   <strong className="text-base tabular-nums text-on-surface dark:text-white">
                     {paymentAmount.format(payment.amount)} so‘m

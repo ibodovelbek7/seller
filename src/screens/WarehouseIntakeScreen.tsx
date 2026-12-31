@@ -572,7 +572,7 @@ export const WarehouseIntakeScreen: React.FC = () => {
                     </span>
                     <div className="flex items-center gap-3">
                       <span className="text-xs font-bold text-primary tabular-nums">
-                        Qator jami: {formatSum(lineTotal)} UZS
+                        Qator jami: {formatSum(lineTotal)} so‘m
                       </span>
                       {lines.length > 1 && (
                         <button
@@ -628,7 +628,7 @@ export const WarehouseIntakeScreen: React.FC = () => {
 
                     <div className="sm:col-span-3">
                       <label className="block text-[11px] font-semibold text-on-surface-variant dark:text-slate-400 mb-1">
-                        Kelish narxi (UZS) *
+                        Kelish narxi (so‘m) *
                       </label>
                       <input
                         type="number"
@@ -673,7 +673,7 @@ export const WarehouseIntakeScreen: React.FC = () => {
               Nakladnoy umumiy summasi
             </span>
             <span className="text-xl sm:text-2xl font-bold text-primary dark:text-emerald-400 tabular-nums">
-              {formatSum(totals.totalAmount)} UZS
+              {formatSum(totals.totalAmount)} so‘m
             </span>
           </div>
 
@@ -684,7 +684,7 @@ export const WarehouseIntakeScreen: React.FC = () => {
                   htmlFor="paid-input"
                   className="text-xs font-semibold text-on-surface-variant dark:text-slate-300"
                 >
-                  Hozir to‘langan summa (UZS) *
+                  Hozir to‘langan summa (so‘m) *
                 </label>
                 <div className="flex items-center gap-2 text-xs">
                   <button
@@ -751,7 +751,7 @@ export const WarehouseIntakeScreen: React.FC = () => {
                   : 'text-error'
               }`}
             >
-              {formatSum(totals.remainingDebt)} UZS
+              {formatSum(totals.remainingDebt)} so‘m
             </span>
           </div>
         </section>

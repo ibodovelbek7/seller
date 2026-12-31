@@ -23,6 +23,7 @@ export interface ExpenseCategoryDto {
   name: string;
   icon: string;
   color: string;
+  is_system?: boolean;
 }
 
 export interface ExpenseDto {
@@ -36,6 +37,7 @@ export interface ExpenseDto {
   recurring_id: number | null;
   created_by: string;
   created_by_id: number;
+  staff_name?: string | null;
   note: string | null;
   receipt_url: string | null;
   created_at: string;
@@ -102,6 +104,7 @@ export interface ExpenseAnalyticsDto {
   currency: string;
   total_amount: number;
   previous_period_diff_percent: number | null;
+  previous_total_amount?: number;
   by_category: Array<{
     category_id: number;
     name: string;

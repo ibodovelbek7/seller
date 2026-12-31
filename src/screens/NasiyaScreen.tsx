@@ -151,7 +151,7 @@ export const NasiyaScreen: React.FC = () => {
   return (
     <AppShell
       mode="stack"
-      title="Qarzdorlar Dashboard"
+      title="Qarzdorlar"
       headerBadge={
         <span className="px-2.5 py-1 rounded-full bg-secondary-container text-on-secondary-container text-[11px] font-bold">
           {store.branchId}
@@ -434,7 +434,13 @@ export const NasiyaScreen: React.FC = () => {
 
                       <div className="text-right shrink-0">
                         <div className="text-[11px] text-outline">
-                          Muddat: {d.nearest_due_date ? formatDateShort(d.nearest_due_date) : '—'}
+                          {d.nearest_due_date ? (
+                            <>Muddat: {formatDateShort(d.nearest_due_date)}</>
+                          ) : remaining > 0 ? (
+                            <span className="font-bold text-amber-700 dark:text-amber-300">Muddat belgilanmagan</span>
+                          ) : (
+                            'Muddat: —'
+                          )}
                         </div>
                         <div className={`text-base font-extrabold tabular-nums ${tone.amountCls}`}>
                           {formatSum(remaining)} so‘m

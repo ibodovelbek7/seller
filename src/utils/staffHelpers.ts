@@ -1,3 +1,4 @@
+import { PERMISSION_GROUPS } from '../data/seedData';
 import { getTashkentTodayIso as businessDateIso } from './expenseMeta';
 import type {
   CustomRole,
@@ -550,6 +551,7 @@ const PERMISSION_GROUP_LABELS: Record<string, { title: string; subtitle: string;
   products: { title: 'Mahsulotlar', subtitle: 'Katalog, narxlar va qoldiqlar', icon: 'inventory_2' },
   warehouse: { title: 'Ombor', subtitle: 'Ombor zaxiralari va nakladnoylar', icon: 'warehouse' },
   staff: { title: 'Xodimlar', subtitle: 'Jamoa, takliflar va rollar boshqaruvi', icon: 'groups' },
+  debts: { title: 'Nasiya', subtitle: 'Qarzdorlar va to‘lovlar', icon: 'credit_card' },
   payroll: { title: 'Maoshlar', subtitle: 'Oylik hisob-kitob va to‘lovlar', icon: 'payments' },
   expenses: { title: 'Xarajatlar', subtitle: 'Filial xarajatlari va toifalar', icon: 'account_balance_wallet' },
   debtors: { title: 'Nasiya va qarzdorlar', subtitle: 'Qarz yozish va undirish', icon: 'credit_score' },
@@ -604,6 +606,8 @@ export function getPermissionGroupMetaUz(group: string): {
 
 export function getPermissionLabelUz(permKey: string): string {
   if (PERMISSION_KEY_LABELS[permKey]) return PERMISSION_KEY_LABELS[permKey];
+  const known = PERMISSION_GROUPS.flatMap((group) => group.items).find((p) => p.key === permKey);
+  if (known) return known.title;
   const parts = permKey.split('.');
   if (parts.length === 2) {
     const actionMap: Record<string, string> = {

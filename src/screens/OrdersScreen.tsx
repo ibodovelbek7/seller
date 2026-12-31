@@ -1,5 +1,6 @@
 import React, { useMemo, useState } from 'react';
 import { AppShell } from '../components/AppShell';
+import { CardGridSkeleton } from '../components/Skeleton';
 import { useApp } from '../context/AppContext';
 import { formatSum } from '../data/seedData';
 import { Order, OrderStatus } from '../types';
@@ -56,14 +57,24 @@ const STATUS_META: Record<
 };
 
 const REJECT_PRESETS = [
-  'Masalliq tugaganligi sababli rad etildi',
-  'Oshxona juda band (kutish vaqti 60+ daq)',
+  'Mahsulot tugagan',
+  'Hozir buyurtma juda ko‘p, vaqtida tayyorlab bo‘lmaydi',
   'Mijoz bilan bog‘lanib bo‘lmadi',
   'Do‘kon yopilishi arafasida',
 ];
 
+const PAGE_SIZE = 20;
+
+function tashkentDay(iso: string): string {
+  const time = Date.parse(iso);
+  return Number.isNaN(time) ? '' : new Date(time + 5 * 60 * 60 * 1000).toISOString().slice(0, 10);
+}
+
 export const OrdersScreen: React.FC = () => {
-  const { stores, orders, updateOrderStatus, navigate, showToast } = useApp();
+  const { stores, orders, ordersLoading, updateOrderStatus, navigate, showToast } = useApp();
+  const [dateFrom, setDateFrom] = useState('');
+  const [dateTo, setDateTo] = useState('');
+  const [visibleCount, setVisibleCount] = useState(PAGE_SIZE);
 
   const [storeFilter, setStoreFilter] = useState<string>('all');
   const [storeMenuOpen, setStoreMenuOpen] = useState(false);
@@ -75,10 +86,16 @@ export const OrdersScreen: React.FC = () => {
   const [rejectOrderTarget, setRejectOrderTarget] = useState<Order | null>(null);
   const [rejectReason, setRejectReason] = useState(REJECT_PRESETS[0]);
 
-  const storeScopedOrders = useMemo(() => {
-    if (storeFilter === 'all') return orders;
-    return orders.filter((o) => o.storeId === storeFilter);
-  }, [orders, storeFilter]);
+  const storeScopedOrders = useMemo(
+    () =>
+      orders.filter((o) => {
+        if (storeFilter !== 'all' && o.storeId !== storeFilter) return false;
+        if (!dateFrom && !dateTo) return true;
+        const day = o.createdAt ? tashkentDay(o.createdAt) : '';
+        return Boolean(day) && (!dateFrom || day >= dateFrom) && (!dateTo || day <= dateTo);
+      }),
+    [orders, storeFilter, dateFrom, dateTo]
+  );
 
   const counts = useMemo(() => {
     return {
@@ -372,7 +389,45 @@ export const OrdersScreen: React.FC = () => {
         </div>
 
         {/* Orders Grid / Queue */}
-        {filteredOrders.length === 0 ? (
+        <div className="flex flex-wrap items-center gap-2 text-xs">
+          <label className="flex items-center gap-1.5">
+            <span className="text-outline">Sanadan</span>
+            <input
+              type="date"
+              value={dateFrom}
+              max={dateTo || undefined}
+              onChange={(e) => setDateFrom(e.target.value)}
+              className="h-9 px-2.5 rounded-xl bg-surface-container-lowest dark:bg-slate-900 border border-surface-container dark:border-slate-800"
+            />
+          </label>
+          <label className="flex items-center gap-1.5">
+            <span className="text-outline">gacha</span>
+            <input
+              type="date"
+              value={dateTo}
+              min={dateFrom || undefined}
+              onChange={(e) => setDateTo(e.target.value)}
+              className="h-9 px-2.5 rounded-xl bg-surface-container-lowest dark:bg-slate-900 border border-surface-container dark:border-slate-800"
+            />
+          </label>
+          {(dateFrom || dateTo) && (
+            <button
+              type="button"
+              onClick={() => {
+                setDateFrom('');
+                setDateTo('');
+              }}
+              className="h-9 px-3 rounded-xl bg-surface-container dark:bg-slate-800 font-semibold cursor-pointer"
+            >
+              Sanani tozalash
+            </button>
+          )}
+          {orders.length >= 100 && <span className="text-outline">Oxirgi 100 ta buyurtma ichida</span>}
+        </div>
+
+        {ordersLoading && orders.length === 0 ? (
+          <CardGridSkeleton count={4} />
+        ) : filteredOrders.length === 0 ? (
           <div className="bg-surface-container-lowest dark:bg-slate-900 rounded-2xl p-8 text-center shadow-sm flex flex-col items-center gap-3">
             <div className="w-14 h-14 rounded-full bg-surface-container dark:bg-slate-800 flex items-center justify-center text-outline">
               <span className="material-symbols-outlined text-[28px]">receipt_long</span>
@@ -392,6 +447,8 @@ export const OrdersScreen: React.FC = () => {
                 setSearch('');
                 setDeliveryFilter('all');
                 setStoreFilter('all');
+                setDateFrom('');
+                setDateTo('');
               }}
               className="px-4 py-2 rounded-xl bg-surface-container dark:bg-slate-800 text-on-surface dark:text-slate-100 text-xs font-semibold cursor-pointer"
             >
@@ -400,7 +457,7 @@ export const OrdersScreen: React.FC = () => {
           </div>
         ) : (
           <div className="grid grid-cols-1 lg:grid-cols-2 gap-3.5">
-            {filteredOrders.map((order) => {
+            {filteredOrders.slice(0, visibleCount).map((order) => {
               const meta = STATUS_META[order.status];
               return (
                 <div
@@ -521,6 +578,10 @@ export const OrdersScreen: React.FC = () => {
                               <span className="px-2 py-0.5 rounded bg-surface-variant dark:bg-slate-700 text-on-surface-variant dark:text-slate-200 text-[10px] font-bold shrink-0">
                                 SAMOVIVOZ
                               </span>
+                            ) : order.courierNotFound ? (
+                              <span className="text-amber-800 dark:text-amber-300 text-[11px] font-bold shrink-0">
+                                Kuryer topilmadi
+                              </span>
                             ) : order.courierName ? (
                               <span className="text-purple-800 dark:text-purple-300 text-[11px] font-semibold shrink-0">
                                 {order.courierName}
@@ -544,7 +605,7 @@ export const OrdersScreen: React.FC = () => {
                             {order.itemsSummary}
                           </span>
                           <span className="text-[11px] font-semibold text-outline shrink-0">
-                            {formatQuantity(order.itemCount)} ta
+                            {formatQuantity(order.itemCount)} birlik
                           </span>
                         </div>
                         {order.note && (

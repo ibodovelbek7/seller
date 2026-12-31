@@ -340,7 +340,7 @@ export const SuppliersScreen: React.FC = () => {
                 Jami yetkazib berilgan
               </div>
               <div className="mt-1.5 text-xl font-bold text-on-surface dark:text-white tabular-nums">
-                {formatSum(totalSupplied)} UZS
+                {formatSum(totalSupplied)} so‘m
               </div>
               <div className="mt-1 text-xs text-on-surface-variant dark:text-slate-400">
                 Nakladnoylar bo‘yicha jami
@@ -356,7 +356,7 @@ export const SuppliersScreen: React.FC = () => {
                   totalDebt > 0 ? 'text-error' : 'text-emerald-700 dark:text-emerald-400'
                 }`}
               >
-                {formatSum(totalDebt)} UZS
+                {formatSum(totalDebt)} so‘m
               </div>
               <div className="mt-1 text-xs text-on-surface-variant dark:text-slate-400">
                 Joriy qoldiq qarzdorlik
@@ -493,7 +493,7 @@ export const SuppliersScreen: React.FC = () => {
                           <span className="material-symbols-outlined text-[15px]">warning</span>
                           <span>
                             To‘langan summa va nakladnoylar qoldig‘ida tafovut bor (farq:{' '}
-                            {formatSum(sup.debtReconciliationDifference ?? 0)} UZS)
+                            {formatSum(sup.debtReconciliationDifference ?? 0)} so‘m)
                           </span>
                         </div>
                       )}
@@ -521,7 +521,7 @@ export const SuppliersScreen: React.FC = () => {
                           {sup.debtAmount > 0 ? (
                             <>
                               <span className="font-bold text-error tabular-nums">
-                                Qarz: {formatSum(sup.debtAmount)} UZS
+                                Qarz: {formatSum(sup.debtAmount)} so‘m
                               </span>
                               <button
                                 type="button"
@@ -730,7 +730,7 @@ export const SuppliersScreen: React.FC = () => {
                 {payModalSupplier.name}
               </div>
               <div className="text-error font-semibold tabular-nums">
-                Jami qarz: {formatSum(payModalSupplier.debtAmount)} UZS
+                Jami qarz: {formatSum(payModalSupplier.debtAmount)} so‘m
               </div>
             </div>
 
@@ -762,7 +762,7 @@ export const SuppliersScreen: React.FC = () => {
                 >
                   {unpaidInvoicesForModalSupplier.map((inv) => (
                     <option key={inv.id} value={inv.id}>
-                      {inv.invoiceNumber} — Qarz: {formatSum(inv.debtAmount)} UZS ({inv.dateLabel})
+                      {inv.invoiceNumber} — Qarz: {formatSum(inv.debtAmount)} so‘m ({inv.dateLabel})
                     </option>
                   ))}
                 </select>
@@ -776,7 +776,7 @@ export const SuppliersScreen: React.FC = () => {
 
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
               <div>
-                <label className="text-xs font-semibold block mb-1">Summa (UZS) *</label>
+                <label className="text-xs font-semibold block mb-1">Summa (so‘m) *</label>
                 <input
                   type="number"
                   required

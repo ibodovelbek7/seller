@@ -1,10 +1,9 @@
 import React from 'react';
 import { AppShell } from '../components/AppShell';
 import { useApp } from '../context/AppContext';
-import { formatSum } from '../data/seedData';
 
 export const SmsDetailScreen: React.FC = () => {
-  const { smsMessages, selectedSmsId, retrySmsMessage, navigate, showToast } = useApp();
+  const { smsMessages, selectedSmsId, navigate, showToast } = useApp();
 
   const msg = smsMessages.find((m) => m.id === selectedSmsId) || smsMessages[0];
 
@@ -15,28 +14,6 @@ export const SmsDetailScreen: React.FC = () => {
       </AppShell>
     );
   }
-
-  const maxChars = msg.encoding.includes('Unicode') ? 70 : 160;
-  const fillPct = Math.min(100, Math.round((msg.charCount / (maxChars * msg.segments)) * 100));
-
-  const copyTechnicalLog = () => {
-    const payload = {
-      id: msg.id,
-      externalId: msg.externalId,
-      channel: msg.channel,
-      provider: msg.provider,
-      dlrCode: msg.dlrCode,
-      status: msg.status,
-      encoding: msg.encoding,
-      charCount: msg.charCount,
-      segments: msg.segments,
-      costUzs: msg.cost,
-      deliveredAt: msg.deliveredAtLabel,
-      referenceCode: msg.referenceCode,
-    };
-    navigator.clipboard?.writeText(JSON.stringify(payload, null, 2));
-    showToast('Texnik JSON log buferga nusxalandi', 'data_object');
-  };
 
   return (
     <AppShell mode="stack" title="Xabar Tafsilotlari">
@@ -85,13 +62,13 @@ export const SmsDetailScreen: React.FC = () => {
             <div>
               <div className="text-sm font-extrabold text-on-surface dark:text-white">
                 {msg.status === 'delivered'
-                  ? 'Muvaffaqiyatli yetkazildi'
+                  ? 'SMS yuborildi'
                   : msg.status === 'failed'
-                  ? 'Yetkazib berishda xatolik yuz berdi'
+                  ? 'SMS yuborilmadi'
                   : 'Operator navbatida kutilmoqda'}
               </div>
               <p className="text-xs text-on-surface-variant dark:text-slate-300 mt-0.5">
-                DLR Kodi: <strong className="font-mono">{msg.dlrCode}</strong> · {msg.deliveredAtLabel}
+                {msg.deliveredAtLabel}
               </p>
               {msg.errorReason && (
                 <p className="text-xs text-error font-semibold mt-1">{msg.errorReason}</p>
@@ -99,16 +76,6 @@ export const SmsDetailScreen: React.FC = () => {
             </div>
           </div>
 
-          {msg.status === 'failed' && (
-            <button
-              type="button"
-              onClick={() => retrySmsMessage(msg.id)}
-              className="px-4 py-2.5 rounded-xl bg-error text-on-error text-xs font-bold flex items-center gap-1.5 cursor-pointer shrink-0"
-            >
-              <span className="material-symbols-outlined text-[18px]">refresh</span>
-              <span>Qayta yuborish</span>
-            </button>
-          )}
         </section>
 
         {/* Original Message Body */}
@@ -131,47 +98,14 @@ export const SmsDetailScreen: React.FC = () => {
             {msg.body}
           </p>
           <div className="text-xs text-outline">
-            Shablon: <strong className="text-on-surface dark:text-white">{msg.templateName}</strong>
-          </div>
-        </section>
-
-        {/* Segment & Billing Breakdown */}
-        <section className="bg-surface-container-lowest dark:bg-slate-900 rounded-2xl p-5 border border-surface-container dark:border-slate-800 shadow-xs space-y-3">
-          <div className="flex items-center justify-between">
-            <h2 className="text-sm font-bold text-on-surface dark:text-white">
-              SMS segmentlari tahlili
-            </h2>
-            <span className="text-xs font-bold text-primary">{msg.encoding}</span>
-          </div>
-          <div className="h-2.5 rounded-full bg-surface-container dark:bg-slate-800 overflow-hidden">
-            <div className="h-full rounded-full bg-primary" style={{ width: `${fillPct}%` }} />
-          </div>
-          <div className="grid grid-cols-3 gap-2 pt-1 text-center">
-            <div className="p-2.5 rounded-xl bg-surface-container-low dark:bg-slate-800">
-              <div className="text-[11px] text-outline">Belgilar soni</div>
-              <div className="text-sm font-extrabold text-on-surface dark:text-white tabular-nums">
-                {msg.charCount} ta
-              </div>
-            </div>
-            <div className="p-2.5 rounded-xl bg-surface-container-low dark:bg-slate-800">
-              <div className="text-[11px] text-outline">Segmentlar</div>
-              <div className="text-sm font-extrabold text-on-surface dark:text-white tabular-nums">
-                {msg.segments} ta
-              </div>
-            </div>
-            <div className="p-2.5 rounded-xl bg-surface-container-low dark:bg-slate-800">
-              <div className="text-[11px] text-outline">Yechilgan summa</div>
-              <div className="text-sm font-extrabold text-primary tabular-nums">
-                {msg.cost > 0 ? `${formatSum(msg.cost)} so‘m` : 'Bepul'}
-              </div>
-            </div>
+            Turi: <strong className="text-on-surface dark:text-white">{msg.templateName}</strong>
           </div>
         </section>
 
         {/* Recipient & Branch Metadata */}
         <section className="bg-surface-container-lowest dark:bg-slate-900 rounded-2xl p-5 border border-surface-container dark:border-slate-800 shadow-xs space-y-3">
           <h2 className="text-sm font-bold text-on-surface dark:text-white">
-            Mijoz va filial ma’lumotlari
+            Qabul qiluvchi va do‘kon
           </h2>
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs">
             <div className="p-3 rounded-xl bg-surface-container-low dark:bg-slate-800">
@@ -203,57 +137,13 @@ export const SmsDetailScreen: React.FC = () => {
               </div>
             </div>
             <div className="p-3 rounded-xl bg-surface-container-low dark:bg-slate-800">
-              <div className="text-outline">Mas’ul / Operator</div>
+              <div className="text-outline">Do‘kon</div>
               <div className="font-bold text-sm text-on-surface dark:text-white mt-0.5">
                 {msg.cashierName}
               </div>
             </div>
           </div>
         </section>
-
-        {/* 4-Step Delivery Chronology */}
-        <section className="bg-surface-container-lowest dark:bg-slate-900 rounded-2xl p-5 border border-surface-container dark:border-slate-800 shadow-xs space-y-3">
-          <h2 className="text-sm font-bold text-on-surface dark:text-white">
-            Yetkazib berish xronologiyasi
-          </h2>
-          <div className="space-y-3">
-            {[
-              { step: '1. Triggerga asosan xabar yaratildi', time: msg.dateLabel, done: true },
-              { step: `2. ${msg.provider} shlyuziga uzatildi`, time: '0.4 sek', done: true },
-              { step: '3. Operator tarmog‘i qabul qildi', time: '1.1 sek', done: msg.status !== 'pending' },
-              {
-                step:
-                  msg.status === 'delivered'
-                    ? '4. Abonent qurilmasiga yetkazildi (DLR OK)'
-                    : msg.status === 'failed'
-                    ? '4. Abonentga yetkazilmadi (DLR Xato)'
-                    : '4. Yetkazilish tasdig‘i kutilmoqda',
-                time: msg.deliveredAtLabel,
-                done: msg.status === 'delivered',
-              },
-            ].map((item) => (
-              <div key={item.step} className="flex items-center justify-between text-xs gap-2">
-                <div className="flex items-center gap-2.5">
-                  <span
-                    className={`w-2.5 h-2.5 rounded-full shrink-0 ${
-                      item.done ? 'bg-primary' : 'bg-outline-variant'
-                    }`}
-                  />
-                  <span className="font-medium text-on-surface dark:text-slate-200">{item.step}</span>
-                </div>
-                <span className="text-outline font-mono shrink-0">{item.time}</span>
-              </div>
-            ))}
-          </div>
-        </section>
-
-        {/* Duplicate Guard & Footer Actions */}
-        <div className="rounded-xl bg-amber-50 dark:bg-amber-950/30 border border-amber-200 dark:border-amber-900 p-3.5 text-xs text-amber-900 dark:text-amber-200 flex items-center gap-2">
-          <span className="material-symbols-outlined text-[18px] shrink-0">shield</span>
-          <span>
-            Anti-dublikat himoyasi: bir mijozga bir xil shablon 15 daqiqa ichida qayta yuborilmaydi.
-          </span>
-        </div>
 
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
           {msg.referenceCode && (
@@ -266,14 +156,6 @@ export const SmsDetailScreen: React.FC = () => {
               <span>Bog‘liq hujjatni ko‘rish ({msg.referenceCode})</span>
             </button>
           )}
-          <button
-            type="button"
-            onClick={copyTechnicalLog}
-            className="h-12 rounded-xl bg-surface-container-lowest dark:bg-slate-900 border border-surface-container dark:border-slate-800 text-on-surface dark:text-white text-xs font-bold flex items-center justify-center gap-2 cursor-pointer"
-          >
-            <span className="material-symbols-outlined text-[18px]">data_object</span>
-            <span>Texnik logni nusxalash</span>
-          </button>
         </div>
       </div>
     </AppShell>

@@ -4,6 +4,7 @@ import { SafeImage } from '../components/SafeImage';
 import { useApp } from '../context/AppContext';
 import { formatSum } from '../data/seedData';
 import { Language } from '../types';
+import { SUPPORT_PHONE, SUPPORT_PHONE_HREF } from '../utils/support';
 
 export const ProfileScreen: React.FC = () => {
   const {
@@ -11,12 +12,10 @@ export const ProfileScreen: React.FC = () => {
     products,
     orders,
     ownerProfile,
-    smsBillingSettings,
     language,
     setLanguage,
     darkMode,
     toggleDarkMode,
-    resetDemoData,
     requestLogout,
     navigate,
     showToast,
@@ -41,16 +40,13 @@ export const ProfileScreen: React.FC = () => {
                 <h2 className="text-lg font-bold text-on-surface dark:text-white">
                   {ownerProfile.shortName}
                 </h2>
-                <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-secondary-container text-on-secondary-container text-[11px] font-bold">
-                  <span className="material-symbols-outlined text-[13px]">verified</span>
-                  OneID Tasdiqlangan
-                </span>
               </div>
               <p className="text-sm text-on-surface-variant dark:text-slate-400 mt-0.5">
                 {ownerProfile.primaryPhone}
               </p>
               <p className="text-xs text-outline mt-0.5">
-                {ownerProfile.legalEntityName} · STIR: {ownerProfile.inn}
+                {ownerProfile.legalEntityName ? `${ownerProfile.legalEntityName} · ` : ''}
+                STIR: {ownerProfile.inn || 'kiritilmagan'}
               </p>
             </div>
           </div>
@@ -147,9 +143,7 @@ export const ProfileScreen: React.FC = () => {
                 <div className="text-sm font-bold text-on-surface dark:text-white">
                   SMS &amp; Aloqa Tahlili
                 </div>
-                <div className="text-xs text-outline tabular-nums">
-                  Balans: {formatSum(smsBillingSettings.balance)} so‘m
-                </div>
+                <div className="text-xs text-outline">Yuborilgan xabarlar va sarfi</div>
               </div>
             </div>
             <span className="material-symbols-outlined text-outline text-[19px]">chevron_right</span>
@@ -240,7 +234,7 @@ export const ProfileScreen: React.FC = () => {
               <span className="material-symbols-outlined text-primary text-[22px]">dark_mode</span>
               <div>
                 <div className="text-sm font-semibold text-on-surface dark:text-white">
-                  Tungi rejim (Dark Mode)
+                  Tungi rejim
                 </div>
                 <div className="text-xs text-on-surface-variant dark:text-slate-400">
                   Kechki vaqtda ko‘zga qulay ko‘rinish
@@ -292,7 +286,7 @@ export const ProfileScreen: React.FC = () => {
 
           {/* Support Link */}
           <a
-            href="tel:+998712000000"
+            href={SUPPORT_PHONE_HREF}
             className="flex items-center justify-between p-3 rounded-xl bg-surface-container-low dark:bg-slate-800 hover:bg-surface-container transition-colors"
           >
             <div className="flex items-center gap-3">
@@ -304,36 +298,12 @@ export const ProfileScreen: React.FC = () => {
                   Hamkorlar qo‘llab-quvvatlash markazi
                 </div>
                 <div className="text-xs text-on-surface-variant dark:text-slate-400">
-                  +998 (71) 200-00-00 · 24/7 aloqa
+                  {SUPPORT_PHONE}
                 </div>
               </div>
             </div>
             <span className="material-symbols-outlined text-outline text-[20px]">call</span>
           </a>
-
-          {/* Reset Demo Data */}
-          <button
-            type="button"
-            onClick={resetDemoData}
-            className="w-full flex items-center justify-between p-3 rounded-xl bg-surface-container-low dark:bg-slate-800 hover:bg-surface-container transition-colors text-left cursor-pointer"
-          >
-            <div className="flex items-center gap-3">
-              <span className="material-symbols-outlined text-amber-600 text-[22px]">
-                restart_alt
-              </span>
-              <div>
-                <div className="text-sm font-semibold text-on-surface dark:text-white">
-                  Ma’lumotlarni boshlang‘ich holatga qaytarish
-                </div>
-                <div className="text-xs text-on-surface-variant dark:text-slate-400">
-                  Demo do‘kon, mahsulot va buyurtmalarni tiklash
-                </div>
-              </div>
-            </div>
-            <span className="material-symbols-outlined text-outline text-[20px]">
-              chevron_right
-            </span>
-          </button>
         </section>
 
         {/* Sign Out */}

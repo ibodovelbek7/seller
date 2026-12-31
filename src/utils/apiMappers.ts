@@ -139,14 +139,22 @@ export function mapWorkingHoursToServer(schedule: DaySchedule[]): WorkingHourApi
   }));
 }
 
-export function formatWorkingHoursSummary(schedule: DaySchedule[]): string {
+/** Dushanba = 0, Toshkent vaqti bo‘yicha. */
+export function tashkentWeekdayIndex(now: Date = new Date()): number {
+  return (new Date(now.getTime() + 5 * 60 * 60 * 1000).getUTCDay() + 6) % 7;
+}
+
+/** `dayIndex` berilsa shu kunning vaqti: server ham ro‘yxatda bugungi vaqtni beradi. */
+export function formatWorkingHoursSummary(schedule: DaySchedule[], dayIndex?: number): string {
   const openDays = schedule.filter((d) => d.isOpen);
   if (openDays.length === 0) return 'Yopiq';
   const all247 =
     openDays.length === 7 &&
     openDays.every((d) => d.openTime === '00:00' && (d.closeTime === '23:59' || d.closeTime === '00:00'));
   if (all247) return '24/7';
-  const first = openDays[0];
+  const day = dayIndex === undefined ? undefined : schedule[dayIndex];
+  if (day && !day.isOpen) return 'Yopiq';
+  const first = day ?? openDays[0];
   return `${first.openTime} - ${first.closeTime}`;
 }
 
