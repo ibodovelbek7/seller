@@ -1,72 +1,44 @@
-import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import React, { useState } from 'react';
 import { EmptyStateCard, ErrorRetryBanner } from '../components/ApiStateNotice';
 import { AppShell } from '../components/AppShell';
+import { ExportButtons } from '../components/ExportButtons';
+import { Pager } from '../components/Pager';
 import { ListRowSkeleton } from '../components/Skeleton';
 import { useApp } from '../context/AppContext';
 import { formatDateTime, formatSum } from '../data/seedData';
-import { getReadableErrorMessage } from '../services/apiClient';
-import { financeAnalyticsApi, type UnsettledOrdersDto } from '../services/financeAnalyticsApi';
-import { downloadCsv } from '../utils/settlementLabels';
-import { getTashkentTodayIso } from '../utils/staffHelpers';
+import { useDebouncedValue } from '../hooks/useDebouncedValue';
+import { useServerData } from '../hooks/useServerData';
+import { financeAnalyticsApi, type UnsettledSort, type UnsettledStatus } from '../services/financeAnalyticsApi';
+import { getTashkentTodayIso, UZ_MONTH_NAMES } from '../utils/expenseMeta';
+import { formatRate } from '../utils/orderPayment';
+import { periodLabel, periodQuery } from '../utils/settlementPeriod';
 
-type UnsettledItem = UnsettledOrdersDto['items'][number];
+const PAGE_LIMIT = 20;
+const FIRST_YEAR = 2024;
+const selectClass =
+  'h-11 px-3 rounded-xl text-xs font-semibold bg-surface-container-lowest dark:bg-slate-900 text-on-surface dark:text-white border border-surface-container dark:border-slate-800 cursor-pointer';
 
-const PAGE_LIMIT = 100;
-
-/** Server yil bo‘yicha beradi: yil boshida o‘tgan yilgi qarz ham ko‘rinib tursin. */
-async function loadUnsettled(storeId: string): Promise<UnsettledItem[]> {
-  const year = Number(getTashkentTodayIso().slice(0, 4));
-  const loadYear = async (target: number) => {
-    const items: UnsettledItem[] = [];
-    for (let page = 1; ; page += 1) {
-      const res = await financeAnalyticsApi.getUnsettledOrders(storeId, {
-        year: target,
-        month: 'all',
-        page,
-        limit: PAGE_LIMIT,
-      });
-      items.push(...res.items);
-      if (!res.pagination.has_next) return items;
-    }
-  };
-  const [current, previous] = await Promise.all([loadYear(year), loadYear(year - 1)]);
-  return [...current, ...previous];
-}
-
+/** Hisob-kitoblar sahifasidagi "Kutilayotgan" summa bilan bitta manba: server ro‘yxati. */
 export const UnsettledOrdersScreen: React.FC = () => {
-  const { stores, selectedStoreId, navigate, showToast } = useApp();
+  const { stores, selectedStoreId, navigate, settlementPeriod, setSettlementPeriod } = useApp();
   const store = stores.find((s) => s.id === selectedStoreId) || stores[0];
   const storeId = store?.id;
 
-  const [items, setItems] = useState<UnsettledItem[] | null>(null);
-  const [error, setError] = useState<string | null>(null);
   const [query, setQuery] = useState('');
-  const [byAmount, setByAmount] = useState(false);
-  const [attempt, setAttempt] = useState(0);
-  const retry = useCallback(() => setAttempt((n) => n + 1), []);
+  const [status, setStatus] = useState<UnsettledStatus>('all');
+  const [sort, setSort] = useState<UnsettledSort>('newest');
+  const search = useDebouncedValue(query.trim());
 
-  useEffect(() => {
-    if (!storeId) return;
-    let active = true;
-    setItems(null);
-    setError(null);
-    loadUnsettled(storeId)
-      .then((rows) => {
-        if (active) setItems(rows);
-      })
-      .catch((err) => {
-        if (active) setError(getReadableErrorMessage(err, 'Kutilayotgan buyurtmalarni yuklab bo‘lmadi'));
-      });
-    return () => {
-      active = false;
-    };
-  }, [storeId, attempt]);
+  const filter = { ...periodQuery(settlementPeriod), search: search || undefined, status, sort };
+  const scope = `${storeId}|${JSON.stringify(filter)}`;
+  const [pageState, setPageState] = useState({ scope, page: 1 });
+  const page = pageState.scope === scope ? pageState.page : 1;
 
-  const visible = useMemo(() => {
-    const q = query.trim().toLowerCase();
-    const rows = (items ?? []).filter((o) => !q || o.order_number.toLowerCase().includes(q));
-    return byAmount ? [...rows].sort((a, b) => b.net_payable_amount - a.net_payable_amount) : rows;
-  }, [items, query, byAmount]);
+  const { data, error, isLoading, reload } = useServerData(
+    storeId ? `${scope}|${page}` : null,
+    (signal) => financeAnalyticsApi.getUnsettledOrders(storeId!, { ...filter, page, limit: PAGE_LIMIT }, signal),
+    { errorText: 'Kutilayotgan buyurtmalarni yuklab bo‘lmadi', scope }
+  );
 
   if (!store) {
     return (
@@ -82,147 +54,184 @@ export const UnsettledOrdersScreen: React.FC = () => {
     );
   }
 
-  const all = items ?? [];
-  const gross = all.reduce((sum, o) => sum + o.order_amount, 0);
-  const fee = all.reduce((sum, o) => sum + o.platform_fee, 0);
-  const paid = all.reduce((sum, o) => sum + o.paid_amount, 0);
-  const payable = all.reduce((sum, o) => sum + o.net_payable_amount, 0);
-
-  const handleDownload = () => {
-    downloadCsv(`kutilayotgan-buyurtmalar-${store.slug || store.id}.csv`, [
-      ['Buyurtma', 'Yakunlangan vaqti', 'Mahsulotlar summasi', 'Platforma haqi', 'To‘langan', 'Do‘konga qoldiq'],
-      ...visible.map((o) => [
-        o.order_number,
-        formatDateTime(o.completed_at),
-        o.order_amount,
-        o.platform_fee,
-        o.paid_amount,
-        o.net_payable_amount,
-      ]),
-    ]);
-    showToast('Hisobot yuklab olindi', 'download');
-  };
-
-  const cells = [
-    { label: 'Mahsulotlar summasi', value: gross, sign: '' },
-    { label: 'Platforma xizmat haqi', value: fee, sign: '-' },
-    { label: 'Qisman to‘langan', value: paid, sign: '-' },
-  ];
+  const currentYear = Number(getTashkentTodayIso().slice(0, 4));
+  const years = Array.from({ length: currentYear - FIRST_YEAR + 1 }, (_, i) => currentYear - i);
+  const filtered = Boolean(search) || status !== 'all';
+  const summary = data?.summary;
+  const label = periodLabel(settlementPeriod);
+  const cells = summary
+    ? [
+        { label: 'Mahsulotlar summasi', value: summary.gross_amount, sign: '' },
+        { label: 'Platforma xizmat haqi', value: summary.platform_fee, sign: '-' },
+        { label: 'Chegirma', value: summary.discount_amount, sign: '-' },
+        { label: 'Qisman to‘langan', value: summary.paid_amount, sign: '-' },
+      ].filter((cell) => cell.value !== undefined)
+    : [];
 
   return (
     <AppShell
       mode="stack"
       title="Kutilayotgan to‘lovlar"
-      subtitle={store.name}
+      subtitle={`${store.name} • ${label}`}
       headerBadge={
-        items && (
+        summary && (
           <span className="px-2.5 py-1 rounded-full bg-amber-100 text-amber-800 text-[11px] font-bold">
-            {items.length} ta
+            {summary.unsettled_orders_count} ta
           </span>
         )
       }
     >
       <div className="flex flex-col gap-4 pb-10 max-w-3xl mx-auto">
-        {error ? (
-          <ErrorRetryBanner message={error} onRetry={retry} />
-        ) : !items ? (
-          <ListRowSkeleton rows={5} />
-        ) : items.length === 0 ? (
-          <EmptyStateCard
-            icon="task_alt"
-            title="Kutilayotgan to‘lov yo‘q"
-            description="Yakunlangan barcha buyurtmalar bo‘yicha platforma to‘lovi amalga oshirilgan."
+        <div className="flex flex-wrap gap-2">
+          <select
+            aria-label="Yil"
+            value={settlementPeriod.year}
+            onChange={(e) =>
+              setSettlementPeriod(
+                e.target.value === 'all'
+                  ? { year: 'all', month: 'all' }
+                  : { year: Number(e.target.value), month: settlementPeriod.month }
+              )
+            }
+            className={selectClass}
+          >
+            <option value="all">Barcha yillar</option>
+            {years.map((year) => (
+              <option key={year} value={year}>
+                {year}
+              </option>
+            ))}
+          </select>
+          <select
+            aria-label="Oy"
+            disabled={settlementPeriod.year === 'all'}
+            value={settlementPeriod.month}
+            onChange={(e) =>
+              setSettlementPeriod({
+                year: settlementPeriod.year,
+                month: e.target.value === 'all' ? 'all' : Number(e.target.value),
+              })
+            }
+            className={`${selectClass} disabled:opacity-50`}
+          >
+            <option value="all">Barcha oylar</option>
+            {UZ_MONTH_NAMES.map((name, i) => (
+              <option key={name} value={i + 1}>
+                {name}
+              </option>
+            ))}
+          </select>
+          <select
+            aria-label="To‘lov holati"
+            value={status}
+            onChange={(e) => setStatus(e.target.value as UnsettledStatus)}
+            className={selectClass}
+          >
+            <option value="all">Barcha holatlar</option>
+            <option value="unpaid">To‘lanmagan</option>
+            <option value="partially_paid">Qisman to‘langan</option>
+          </select>
+          <select
+            aria-label="Saralash"
+            value={sort}
+            onChange={(e) => setSort(e.target.value as UnsettledSort)}
+            className={selectClass}
+          >
+            <option value="newest">Avval yangilari</option>
+            <option value="oldest">Avval eskilari</option>
+            <option value="amount_desc">Yuqori summa</option>
+            <option value="amount_asc">Past summa</option>
+          </select>
+          <input
+            type="search"
+            value={query}
+            onChange={(e) => setQuery(e.target.value)}
+            placeholder="Buyurtma raqami"
+            aria-label="Buyurtma raqami bo‘yicha qidirish"
+            className="h-11 flex-1 min-w-[160px] px-4 rounded-xl text-sm bg-surface-container-lowest dark:bg-slate-900 text-on-surface dark:text-white border border-surface-container dark:border-slate-800"
           />
+        </div>
+
+        {error && <ErrorRetryBanner message={error} onRetry={reload} />}
+        {!data ? (
+          !error && <ListRowSkeleton rows={5} />
         ) : (
           <>
-            <section className="bg-surface-container-lowest dark:bg-slate-900 rounded-2xl p-5 border border-amber-500/30 space-y-3">
-              <div>
-                <div className="text-xs font-semibold text-amber-700 dark:text-amber-400">
-                  Platforma do‘konga to‘lashi kerak
+            {summary && (
+              <section className="bg-surface-container-lowest dark:bg-slate-900 rounded-2xl p-5 border border-amber-500/30">
+                <div className="text-xs text-on-surface-variant dark:text-slate-400">
+                  Do‘konga o‘tkazilishi kerak ({label}
+                  {filtered ? ', filtr bo‘yicha' : ''})
                 </div>
                 <div className="mt-1 text-3xl font-bold text-on-surface dark:text-white tabular-nums">
-                  {formatSum(payable)} <span className="text-base font-semibold">so‘m</span>
+                  {formatSum(summary.total_pending_amount)} <span className="text-base font-semibold">so‘m</span>
                 </div>
-                <p className="mt-1 text-xs text-on-surface-variant dark:text-slate-400">
-                  Yetkazilgan {items.length} ta buyurtma. Yetkazib berish puli bu hisobga kirmaydi. To‘lov
-                  sanasini OlibKel ma’muriyati belgilaydi.
-                </p>
-              </div>
-              <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
-                {cells.map((cell) => (
-                  <div key={cell.label} className="bg-surface-container-low dark:bg-slate-800 rounded-xl p-3">
-                    <div className="text-[11px] text-on-surface-variant dark:text-slate-400">{cell.label}</div>
-                    <div className="mt-1 text-sm font-bold text-on-surface dark:text-white tabular-nums">
-                      {cell.value > 0 ? cell.sign : ''}
-                      {formatSum(cell.value)} so‘m
+                {cells.length > 0 && (
+                  <dl className="mt-4 grid grid-cols-2 sm:grid-cols-4 gap-3">
+                    {cells.map((cell) => (
+                      <div key={cell.label}>
+                        <dt className="text-[11px] text-on-surface-variant dark:text-slate-400">{cell.label}</dt>
+                        <dd className="text-sm font-semibold text-on-surface dark:text-white tabular-nums">
+                          {cell.value ? cell.sign : ''}
+                          {formatSum(cell.value)}
+                        </dd>
+                      </div>
+                    ))}
+                  </dl>
+                )}
+              </section>
+            )}
+
+            {data.items.length === 0 ? (
+              <EmptyStateCard
+                icon={filtered ? 'search_off' : 'task_alt'}
+                title={filtered ? 'Filtrga mos buyurtma topilmadi' : 'Kutilayotgan to‘lov yo‘q'}
+                description={
+                  filtered
+                    ? 'Qidiruv yoki holat filtrini o‘zgartiring.'
+                    : `${label} uchun platforma to‘lovini kutayotgan buyurtma yo‘q.`
+                }
+              />
+            ) : (
+              <div className={`flex flex-col gap-2.5 ${isLoading ? 'opacity-50' : ''}`}>
+                {data.items.map((o) => (
+                  <button
+                    key={o.order_id}
+                    type="button"
+                    onClick={() => navigate('order-detail', { storeId: store.id, orderId: String(o.order_id) })}
+                    className="text-left bg-surface-container-lowest dark:bg-slate-900 rounded-2xl p-4 border border-surface-container/60 dark:border-slate-800 flex items-center justify-between gap-3 cursor-pointer"
+                  >
+                    <div className="min-w-0">
+                      <div className="text-sm font-bold text-on-surface dark:text-white">{o.order_number}</div>
+                      <div className="mt-0.5 text-xs text-on-surface-variant dark:text-slate-400">
+                        {formatDateTime(o.completed_at)}
+                      </div>
+                      <div className="mt-0.5 text-xs text-on-surface-variant dark:text-slate-400 tabular-nums">
+                        {formatSum(o.order_amount)}
+                        {o.platform_fee > 0 &&
+                          `, platforma haqi ${formatSum(o.platform_fee)}${
+                            formatRate(o.platform_fee_percent) && ` (${formatRate(o.platform_fee_percent)})`
+                          }`}
+                        {!!o.discount_amount && `, chegirma ${formatSum(o.discount_amount)}`}
+                        {o.paid_amount > 0 && `, qisman to‘langan ${formatSum(o.paid_amount)}`}
+                      </div>
                     </div>
-                  </div>
+                    <div className="text-sm font-bold text-amber-700 dark:text-amber-400 tabular-nums shrink-0">
+                      {formatSum(o.net_payable_amount)} so‘m
+                    </div>
+                  </button>
                 ))}
               </div>
-            </section>
+            )}
 
-            <div className="flex gap-2">
-              <input
-                type="search"
-                value={query}
-                onChange={(e) => setQuery(e.target.value)}
-                placeholder="Buyurtma raqami"
-                aria-label="Buyurtma raqami bo‘yicha qidirish"
-                className="flex-1 min-w-0 h-11 px-4 bg-surface-container-lowest dark:bg-slate-900 text-on-surface dark:text-white text-sm rounded-xl border border-surface-container dark:border-slate-800 outline-none focus:ring-2 focus:ring-primary/25"
-              />
-              <button
-                type="button"
-                aria-pressed={byAmount}
-                onClick={() => setByAmount((v) => !v)}
-                className={`h-11 px-4 rounded-xl text-xs font-semibold shrink-0 cursor-pointer ${
-                  byAmount
-                    ? 'bg-primary text-on-primary'
-                    : 'bg-surface-container-lowest dark:bg-slate-900 text-on-surface dark:text-white border border-surface-container dark:border-slate-800'
-                }`}
-              >
-                Yuqori summa
-              </button>
-            </div>
+            <Pager info={data.pagination} disabled={isLoading} onPage={(next) => setPageState({ scope, page: next })} />
 
-            <div className="flex flex-col gap-2.5">
-              {visible.map((o) => (
-                <button
-                  key={o.order_id}
-                  type="button"
-                  onClick={() => navigate('order-detail', { storeId: store.id, orderId: String(o.order_id) })}
-                  className="text-left bg-surface-container-lowest dark:bg-slate-900 rounded-2xl p-4 border border-surface-container/60 dark:border-slate-800 flex items-center justify-between gap-3 cursor-pointer"
-                >
-                  <div className="min-w-0">
-                    <div className="text-sm font-bold text-on-surface dark:text-white">{o.order_number}</div>
-                    <div className="mt-0.5 text-xs text-on-surface-variant dark:text-slate-400">
-                      {formatDateTime(o.completed_at)}
-                    </div>
-                    <div className="mt-0.5 text-xs text-on-surface-variant dark:text-slate-400 tabular-nums">
-                      {formatSum(o.order_amount)}
-                      {o.platform_fee > 0 && `, platforma haqi ${formatSum(o.platform_fee)}`}
-                      {o.paid_amount > 0 && `, to‘langan ${formatSum(o.paid_amount)}`}
-                    </div>
-                  </div>
-                  <div className="text-sm font-bold text-primary dark:text-emerald-400 tabular-nums shrink-0">
-                    {formatSum(o.net_payable_amount)} so‘m
-                  </div>
-                </button>
-              ))}
-              {visible.length === 0 && (
-                <div className="p-6 text-center text-xs text-on-surface-variant dark:text-slate-400">
-                  Bu raqam bilan buyurtma topilmadi.
-                </div>
-              )}
-            </div>
-
-            <button
-              type="button"
-              onClick={handleDownload}
-              className="w-full h-12 bg-primary text-on-primary text-sm font-bold rounded-xl flex items-center justify-center gap-2 cursor-pointer"
-            >
-              <span className="material-symbols-outlined text-[20px]">download</span>
-              <span>Hisobotni yuklab olish (CSV)</span>
-            </button>
+            <ExportButtons
+              endpoint={`/api/v1/stores/${store.id}/finance/unsettled-orders/export`}
+              query={filter}
+              filename={`kutilayotgan-buyurtmalar-${settlementPeriod.year}-${settlementPeriod.month}`}
+              disabled={data.pagination.total_items === 0}
+            />
           </>
         )}
       </div>

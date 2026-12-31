@@ -83,16 +83,23 @@ export interface SellerOrdersListResponseDto {
   };
 }
 
+export type OrderPayoutState =
+  | 'not_due'
+  | 'awaiting_payout'
+  | 'partially_paid'
+  | 'paid'
+  | 'cancelled'
+  | 'refunded'
+  | 'nothing_due'
+  | 'not_recorded';
+
 export interface CommerceOrderDetailDto {
   id: number;
   order_number: string;
-  store_id: number;
-  store_name?: string | null;
-  store_phone?: string | null;
+  store?: { id: number; name: string } | null;
   status: OrderDetailStatus;
   order_type?: 'delivery' | 'pickup' | string;
-  payment_method?: string;
-  payment_status?: string;
+  payment?: { method?: string | null; status?: string | null };
   subtotal: number;
   delivering_fee: number;
   service_fee?: number;
@@ -100,11 +107,8 @@ export interface CommerceOrderDetailDto {
   total_amount: number;
   recipient_name?: string | null;
   recipient_phone?: string | null;
-  customer_name?: string | null;
-  customer_phone?: string | null;
-  delivery_address?: string | null;
+  shipping_address?: string | null;
   order_note?: string | null;
-  canceled_reason?: string | null;
   trip_id?: number | null;
   trip_status?: string | null;
   /** Do‘konga tegishli hisob: platforma to‘lovlari ham shu summadan yoziladi. */
@@ -113,16 +117,16 @@ export interface CommerceOrderDetailDto {
     platform_fee: number;
     discount_amount: number;
     net_amount: number;
+    /** Buyurtma paytida ushlangan haqning mahsulotlar summasidagi ulushi. */
+    platform_fee_percent?: number | null;
+    state?: OrderPayoutState;
+    is_recorded?: boolean;
+    paid_amount?: number;
+    pending_amount?: number;
+    settlement_id?: number | null;
   } | null;
-  courier?: {
-    name?: string | null;
-    phone?: string | null;
-    service?: string | null;
-  } | null;
-  driver_name?: string | null;
-  driver_phone?: string | null;
+  delivery?: { driver?: { name?: string | null; phone?: string | null } | null } | null;
   created_at: string;
-  delivered_at?: string | null;
   items: Array<{
     id?: number;
     product_id?: number | null;
@@ -157,8 +161,8 @@ export const ordersApi = {
   /**
    * Envelopesiz legacy MyOrderDetailResponse qaytaradi.
    */
-  getOrderDetail(orderId: number): Promise<CommerceOrderDetailDto> {
-    return apiDirect<CommerceOrderDetailDto>(`/api/v1/commerce/orders/${orderId}`);
+  getOrderDetail(orderId: number, signal?: AbortSignal): Promise<CommerceOrderDetailDto> {
+    return apiDirect<CommerceOrderDetailDto>(`/api/v1/commerce/orders/${orderId}`, { signal });
   },
 
   updateOrderStatus(

@@ -1,22 +1,18 @@
-import React, { useCallback, useEffect, useMemo, useState } from 'react';
-import { EmptyStateCard, ErrorRetryBanner } from '../components/ApiStateNotice';
+import React, { useMemo, useState } from 'react';
+import { ErrorRetryBanner } from '../components/ApiStateNotice';
 import { AppShell } from '../components/AppShell';
+import { ExportButtons } from '../components/ExportButtons';
 import { KpiRowSkeleton, ListRowSkeleton } from '../components/Skeleton';
-import { mapExpenseDtoToItem, useApp } from '../context/AppContext';
+import { useApp } from '../context/AppContext';
 import { formatDateShort, formatSum } from '../data/seedData';
-import { getReadableErrorMessage } from '../services/apiClient';
+import { useServerData } from '../hooks/useServerData';
+import { expensesApi } from '../services/expensesApi';
 import {
-  ExpenseAnalyticsDto,
-  ExpenseMonthDto,
-  expensesApi,
-} from '../services/expensesApi';
-import { ExpenseItem } from '../types';
-import {
-  buildExpensesCsv,
+  countActiveExpenseFilters,
+  expenseFilterQuery,
   formatMonthLabelUz,
   getPaymentMethodLabel,
   getTashkentTodayIso,
-  resolveExpenseMeta,
   TONE_STYLES,
 } from '../utils/expenseMeta';
 
@@ -33,10 +29,10 @@ export const ExpenseAnalyticsScreen: React.FC = () => {
   const {
     stores,
     selectedStoreId,
-    expenseCategories,
-    refreshExpenses,
+    expenseFilters,
+    setExpenseFilterOpen,
+    resetExpenseFilters,
     navigate,
-    showToast,
   } = useApp();
 
   const store = stores.find((s) => s.id === selectedStoreId) || stores[0];
@@ -47,67 +43,43 @@ export const ExpenseAnalyticsScreen: React.FC = () => {
   const [customTo, setCustomTo] = useState(() => todayIso);
   const [sortDesc, setSortDesc] = useState(true);
 
-  const [analytics, setAnalytics] = useState<ExpenseAnalyticsDto | null>(null);
-  const [months, setMonths] = useState<ExpenseMonthDto[]>([]);
-  const [periodExpenses, setPeriodExpenses] = useState<ExpenseItem[]>([]);
   const [selectedMonthKey, setSelectedMonthKey] = useState<string | null>(null);
-  const [hoveredDayIdx, setHoveredDayIdx] = useState<number | null>(null);
+  const [hoveredDay, setHoveredDay] = useState<string | null>(null);
 
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState<string | null>(null);
+  // Sana shu sahifadagi davrdan, qolgan filtrlar xarajatlar ro‘yxatidan: ikkalasi bir xil hisoblaydi.
+  const filterQuery = expenseFilterQuery(expenseFilters);
+  const activeFilters = countActiveExpenseFilters({ ...expenseFilters, datePreset: 'all', sortBy: 'newest' });
+  const customValid = Boolean(customFrom && customTo && customFrom <= customTo);
+  const query = {
+    ...filterQuery,
+    ...(period === 'custom' ? { from: customFrom, to: customTo } : { period }),
+  };
+  const {
+    data: analytics,
+    error,
+    isLoading: loading,
+    reload: loadAnalytics,
+  } = useServerData(
+    store?.id && (period !== 'custom' || customValid) ? `${store.id}|${todayIso}|${JSON.stringify(query)}` : null,
+    (signal) => expensesApi.getAnalytics(store!.id, query, signal),
+    { errorText: 'Xarajat analitikasini yuklab bo‘lmadi' }
+  );
+  const monthsState = useServerData(store?.id ? store.id : null, (signal) =>
+    expensesApi.getMonths(store!.id, signal)
+  );
+  const months = useMemo(
+    () => [...(monthsState.data?.items ?? [])].sort((a, b) => a.year - b.year || a.month - b.month),
+    [monthsState.data]
+  );
 
-  const loadAnalytics = useCallback(async () => {
-    if (!store?.id) return;
-    if (period === 'custom' && (!customFrom || !customTo || customFrom > customTo)) {
-      return;
-    }
-
-    setLoading(true);
-    setError(null);
-    try {
-      const [analyticsRes, monthsRes] = await Promise.all([
-        expensesApi.getAnalytics(
-          store.id,
-          period === 'custom'
-            ? { from: customFrom, to: customTo }
-            : { period }
-        ),
-        expensesApi.getMonths(store.id),
-        expenseCategories.length === 0 ? refreshExpenses(store.id) : Promise.resolve(),
-      ]);
-
-      setAnalytics(analyticsRes);
-      const sortedMonths = [...(monthsRes.items || [])].sort(
-        (a, b) => a.year - b.year || a.month - b.month
-      );
-      setMonths(sortedMonths);
-      if (sortedMonths.length > 0) {
-        const cur = sortedMonths.find((m) => m.is_current) || sortedMonths[sortedMonths.length - 1];
-        setSelectedMonthKey((prev) => prev || `${cur.year}-${String(cur.month).padStart(2, '0')}`);
-      }
-
-      if (analyticsRes.from && analyticsRes.to) {
-        const listRes = await expensesApi.getExpenses(store.id, {
-          from: analyticsRes.from,
-          to: analyticsRes.to,
-          page: 1,
-          limit: 100,
-        });
-        setPeriodExpenses(
-          (listRes.items || []).map((dto) => mapExpenseDtoToItem(dto, store.id))
-        );
-      }
-      setHoveredDayIdx(null);
-    } catch (err) {
-      setError(getReadableErrorMessage(err, 'Xarajat analitikasini yuklab bo‘lmadi'));
-    } finally {
-      setLoading(false);
-    }
-  }, [store?.id, period, customFrom, customTo]);
-
-  useEffect(() => {
-    void loadAnalytics();
-  }, [loadAnalytics]);
+  // Eng yirik beshtasini ham server tanlaydi: birinchi yuz yozuv ichidan emas.
+  const periodQuery = analytics ? { ...filterQuery, from: analytics.from, to: analytics.to } : null;
+  const top = useServerData(
+    store?.id && periodQuery ? `${store.id}|${JSON.stringify(periodQuery)}` : null,
+    (signal) => expensesApi.getExpenses(store!.id, { ...periodQuery!, sort: 'amount_desc', page: 1, limit: 5 }, signal),
+    { errorText: 'Eng yirik xarajatlarni yuklab bo‘lmadi' }
+  );
+  const topExpenses = top.data?.items ?? [];
 
   const sortedCategories = useMemo(() => {
     const list = [...(analytics?.by_category || [])];
@@ -120,76 +92,13 @@ export const ExpenseAnalyticsScreen: React.FC = () => {
     return list[0] || null;
   }, [analytics?.by_category]);
 
-  const recurringVsOneTime = useMemo(() => {
-    const recurringSum = periodExpenses
-      .filter((e) => e.isRecurring)
-      .reduce((acc, e) => acc + e.amount, 0);
-    const total = periodExpenses.reduce((acc, e) => acc + e.amount, 0);
-    const oneTimeSum = Math.max(0, total - recurringSum);
-    const recurringPct = total > 0 ? Math.round((recurringSum / total) * 100) : 0;
-    return {
-      recurringSum,
-      oneTimeSum,
-      recurringPct,
-      oneTimePct: total > 0 ? 100 - recurringPct : 0,
-      total,
-    };
-  }, [periodExpenses]);
-
-  const paymentMethodRows = useMemo(() => {
-    const map = new Map<string, { key: string; label: string; amount: number; count: number }>();
-    const total = periodExpenses.reduce((acc, e) => acc + e.amount, 0);
-    for (const exp of periodExpenses) {
-      const key = exp.paymentMethod || 'unspecified';
-      const cur = map.get(key);
-      if (cur) {
-        cur.amount += exp.amount;
-        cur.count += 1;
-      } else {
-        map.set(key, {
-          key,
-          label: getPaymentMethodLabel(exp.paymentMethod),
-          amount: exp.amount,
-          count: 1,
-        });
-      }
-    }
-    return Array.from(map.values())
-      .map((row) => ({
-        ...row,
-        pct: total > 0 ? Number(((row.amount / total) * 100).toFixed(1)) : 0,
-      }))
-      .sort((a, b) => b.amount - a.amount);
-  }, [periodExpenses]);
-
-  const staffRows = useMemo(() => {
-    const map = new Map<string, { name: string; amount: number; count: number; categories: Set<string> }>();
-    const total = periodExpenses.reduce((acc, e) => acc + e.amount, 0);
-    for (const exp of periodExpenses) {
-      const actor = exp.createdByName?.trim() || 'Ko‘rsatilmagan';
-      const meta = resolveExpenseMeta(exp, expenseCategories);
-      const cur = map.get(actor);
-      if (cur) {
-        cur.amount += exp.amount;
-        cur.count += 1;
-        cur.categories.add(meta.name);
-      } else {
-        map.set(actor, {
-          name: actor,
-          amount: exp.amount,
-          count: 1,
-          categories: new Set([meta.name]),
-        });
-      }
-    }
-    return Array.from(map.values())
-      .map((s) => ({
-        ...s,
-        pct: total > 0 ? ((s.amount / total) * 100).toFixed(1) : '0.0',
-        summary: Array.from(s.categories).slice(0, 3).join(', '),
-      }))
-      .sort((a, b) => b.amount - a.amount);
-  }, [periodExpenses, expenseCategories]);
+  const byType = analytics?.by_type;
+  const paymentMethodRows = (analytics?.by_payment_method ?? []).map((row) => ({
+    ...row,
+    key: row.payment_method,
+    label: getPaymentMethodLabel(row.payment_method),
+  }));
+  const staffRows = analytics?.by_creator ?? [];
 
   const monthlyStats = useMemo(() => {
     // Chizmada oxirgi 6 oy turadi: o‘rtacha ham shu oylardan, xarajatsiz oylarsiz.
@@ -211,7 +120,7 @@ export const ExpenseAnalyticsScreen: React.FC = () => {
       );
       if (found) return found;
     }
-    return months[months.length - 1];
+    return months.find((m) => m.is_current) ?? months[months.length - 1];
   }, [months, selectedMonthKey]);
 
   const dailyChart = useMemo(() => {
@@ -253,34 +162,10 @@ export const ExpenseAnalyticsScreen: React.FC = () => {
     return { width, height, padLeft, padTop, plotH, coords, linePath, areaPath, yTicks };
   }, [analytics?.daily_trend]);
 
-  const activeDayPoint =
-    dailyChart && dailyChart.coords.length > 0
-      ? dailyChart.coords[
-          hoveredDayIdx !== null && hoveredDayIdx < dailyChart.coords.length
-            ? hoveredDayIdx
-            : dailyChart.coords.length - 1
-        ]
-      : null;
-
-  const handleExportCsv = () => {
-    if (!store || periodExpenses.length === 0) {
-      showToast('Eksport qilish uchun ushbu davrda xarajatlar topilmadi', 'info');
-      return;
-    }
-    const csv = buildExpensesCsv(periodExpenses);
-    const blob = new Blob([csv], { type: 'text/csv;charset=utf-8' });
-    const url = URL.createObjectURL(blob);
-    const link = document.createElement('a');
-    link.href = url;
-    const fromSlug = analytics?.from || 'start';
-    const toSlug = analytics?.to || 'end';
-    link.download = `expenses-analytics-${fromSlug}-to-${toSlug}.csv`;
-    document.body.appendChild(link);
-    link.click();
-    link.remove();
-    URL.revokeObjectURL(url);
-    showToast(`${periodExpenses.length} ta xarajat CSV faylga yuklandi`, 'download');
-  };
+  const activeDayPoint = dailyChart
+    ? dailyChart.coords.find((point) => point.date === hoveredDay) ??
+      dailyChart.coords[dailyChart.coords.length - 1]
+    : null;
 
   if (!store) return null;
 
@@ -297,11 +182,13 @@ export const ExpenseAnalyticsScreen: React.FC = () => {
         <div className="flex items-center gap-1.5">
           <button
             type="button"
-            onClick={handleExportCsv}
+            onClick={() => setExpenseFilterOpen(true)}
+            aria-label="Filtr"
             className="h-9 px-3 rounded-xl bg-surface-container-low dark:bg-slate-800 text-xs font-bold flex items-center gap-1.5 cursor-pointer hover:bg-surface-container whitespace-nowrap shrink-0"
           >
-            <span className="material-symbols-outlined text-[16px] text-primary">download</span>
-            <span className="hidden sm:inline">CSV Eksport</span>
+            <span className="material-symbols-outlined text-[16px] text-primary">tune</span>
+            <span className="hidden sm:inline">Filtr</span>
+            {activeFilters > 0 && <span className="text-primary tabular-nums">({activeFilters})</span>}
           </button>
           <button
             type="button"
@@ -370,7 +257,8 @@ export const ExpenseAnalyticsScreen: React.FC = () => {
               </div>
               <button
                 type="button"
-                onClick={() => void loadAnalytics()}
+                onClick={loadAnalytics}
+                disabled={!customValid}
                 className="h-9 px-4 rounded-xl bg-primary text-on-primary text-xs font-bold cursor-pointer"
               >
                 Yangilash
@@ -378,6 +266,23 @@ export const ExpenseAnalyticsScreen: React.FC = () => {
             </div>
           )}
         </div>
+
+        {period === 'custom' && !customValid && (
+          <p className="text-xs text-error">Boshlanish sanasi tugash sanasidan oldin bo‘lishi kerak.</p>
+        )}
+
+        {activeFilters > 0 && (
+          <div className="flex items-center justify-between gap-3 p-3 rounded-xl bg-surface-container-low dark:bg-slate-800 text-xs">
+            <span>Raqamlar tanlangan filtr bo‘yicha hisoblangan (davr shu sahifadan olinadi).</span>
+            <button
+              type="button"
+              onClick={resetExpenseFilters}
+              className="font-bold text-primary cursor-pointer shrink-0"
+            >
+              Tozalash
+            </button>
+          </div>
+        )}
 
         {error && <ErrorRetryBanner message={error} onRetry={loadAnalytics} />}
 
@@ -397,7 +302,7 @@ export const ExpenseAnalyticsScreen: React.FC = () => {
                       Tanlangan davr xarajati
                     </span>
                     <span className="text-xs font-bold text-outline tabular-nums">
-                      {periodExpenses.length} ta yozuv
+                      {analytics.transactions_count ?? top.data?.pagination.total_items ?? '—'} ta yozuv
                     </span>
                   </div>
                   <div className="text-3xl font-extrabold text-on-surface dark:text-white mt-1.5 tabular-nums">
@@ -458,17 +363,17 @@ export const ExpenseAnalyticsScreen: React.FC = () => {
                         <span className="material-symbols-outlined text-[18px]">event_repeat</span>
                       </span>
                       <span className="text-xs font-bold text-secondary tabular-nums">
-                        {recurringVsOneTime.recurringPct}%
+                        {byType ? `${byType.recurring.percentage}%` : '—'}
                       </span>
                     </div>
                     <p className="text-xs text-outline">Takroriy xarajatlar</p>
                     <p className="text-xl font-extrabold text-on-surface dark:text-white mt-1 tabular-nums">
-                      {formatSum(recurringVsOneTime.recurringSum)}
+                      {byType ? formatSum(byType.recurring.amount) : '—'}
                     </p>
                     <span className="text-xs text-outline">so‘m</span>
                   </div>
                   <p className="text-[11px] text-outline mt-3 pt-2 border-t border-surface-container/60 dark:border-slate-800">
-                    Rejali va shablon orqali yaratilgan
+                    {byType?.recurring.count ?? 0} ta yozuv
                   </p>
                 </div>
 
@@ -479,17 +384,17 @@ export const ExpenseAnalyticsScreen: React.FC = () => {
                         <span className="material-symbols-outlined text-[18px]">receipt_long</span>
                       </span>
                       <span className="text-xs font-bold text-outline tabular-nums">
-                        {recurringVsOneTime.oneTimePct}%
+                        {byType ? `${byType.one_time.percentage}%` : '—'}
                       </span>
                     </div>
                     <p className="text-xs text-outline">Bir martalik xarajatlar</p>
                     <p className="text-xl font-extrabold text-on-surface dark:text-white mt-1 tabular-nums">
-                      {formatSum(recurringVsOneTime.oneTimeSum)}
+                      {byType ? formatSum(byType.one_time.amount) : '—'}
                     </p>
                     <span className="text-xs text-outline">so‘m</span>
                   </div>
                   <p className="text-[11px] text-outline mt-3 pt-2 border-t border-surface-container/60 dark:border-slate-800">
-                    Joriy operatsion chiqimlar
+                    {byType?.one_time.count ?? 0} ta yozuv
                   </p>
                 </div>
               </div>
@@ -580,8 +485,8 @@ export const ExpenseAnalyticsScreen: React.FC = () => {
                           <g
                             key={pt.date}
                             className="cursor-pointer"
-                            onMouseEnter={() => setHoveredDayIdx(pt.idx)}
-                            onClick={() => setHoveredDayIdx(pt.idx)}
+                            onMouseEnter={() => setHoveredDay(pt.date)}
+                            onClick={() => setHoveredDay(pt.date)}
                           >
                             <circle cx={pt.x} cy={pt.y} r="12" fill="transparent" />
                             <circle
@@ -624,8 +529,10 @@ export const ExpenseAnalyticsScreen: React.FC = () => {
                       Oylik taqqoslama
                     </h3>
                     <p className="text-xs text-outline">
-                      {months.length > 0
-                        ? `${months.length} ta qayd etilgan oy`
+                      {monthsState.error
+                        ? 'Oylarni yuklab bo‘lmadi'
+                        : months.length > 0
+                        ? `${months.length} ta qayd etilgan oy, filtrsiz`
                         : 'Oylik tarix hali shakllanmagan'}
                     </p>
                   </div>
@@ -770,7 +677,7 @@ export const ExpenseAnalyticsScreen: React.FC = () => {
                             <div
                               className="h-full rounded-full transition-all duration-500"
                               style={{
-                                width: `${Math.max(3, cat.percentage)}%`,
+                                width: `${cat.percentage}%`,
                                 backgroundColor: barColor,
                               }}
                             />
@@ -809,7 +716,7 @@ export const ExpenseAnalyticsScreen: React.FC = () => {
                         </div>
                         <div className="text-right shrink-0 tabular-nums">
                           <p className="text-xs font-bold">{formatSum(pm.amount)} so‘m</p>
-                          <span className="text-[11px] font-semibold text-primary">{pm.pct}%</span>
+                          <span className="text-[11px] font-semibold text-primary">{pm.percentage}%</span>
                         </div>
                       </div>
                     ))}
@@ -842,7 +749,7 @@ export const ExpenseAnalyticsScreen: React.FC = () => {
                         .toUpperCase();
                       return (
                         <div
-                          key={st.name}
+                          key={st.id}
                           className="p-3 rounded-xl bg-surface-container-low dark:bg-slate-800/80 flex items-center justify-between gap-3"
                         >
                           <div className="flex items-center gap-2.5 min-w-0">
@@ -858,14 +765,14 @@ export const ExpenseAnalyticsScreen: React.FC = () => {
                             <div className="min-w-0">
                               <p className="text-xs font-bold truncate">{st.name}</p>
                               <p className="text-[11px] text-outline truncate">
-                                {st.count} ta yozuv · {st.summary}
+                                {st.count} ta yozuv
                               </p>
                             </div>
                           </div>
                           <div className="text-right shrink-0 tabular-nums">
                             <p className="text-xs font-bold">{formatSum(st.amount)}</p>
                             <span className="text-[11px] text-primary font-semibold">
-                              {st.pct}%
+                              {st.percentage}%
                             </span>
                           </div>
                         </div>
@@ -890,50 +797,48 @@ export const ExpenseAnalyticsScreen: React.FC = () => {
                   </button>
                 </div>
 
-                {periodExpenses.length === 0 ? (
+                {top.error ? (
+                  <ErrorRetryBanner message={top.error} onRetry={top.reload} />
+                ) : !top.data ? (
+                  <ListRowSkeleton rows={3} />
+                ) : topExpenses.length === 0 ? (
                   <p className="text-xs text-outline py-6 text-center">
                     Bu davrda xarajat yozuvlari yo‘q
                   </p>
                 ) : (
                   <div className="space-y-2">
-                    {[...periodExpenses]
-                      .sort((a, b) => b.amount - a.amount)
-                      .slice(0, 5)
-                      .map((exp) => (
-                        <button
-                          key={exp.id}
-                          type="button"
-                          onClick={() => navigate('expense-detail', { expenseId: exp.id })}
-                          className="w-full text-left p-3 rounded-xl bg-surface-container-low dark:bg-slate-800/80 hover:bg-surface-container flex items-center justify-between gap-3 cursor-pointer transition-colors"
-                        >
-                          <div className="min-w-0">
-                            <p className="text-xs font-bold text-on-surface dark:text-white truncate">
-                              {exp.title}
-                            </p>
-                            <p className="text-[11px] text-outline mt-0.5 tabular-nums truncate">
-                              {exp.categoryLabel} · {exp.expenseDateIso} ·{' '}
-                              {getPaymentMethodLabel(exp.paymentMethod)}
-                            </p>
-                          </div>
-                          <span className="text-xs font-extrabold text-primary shrink-0 tabular-nums">
-                            {formatSum(exp.amount)} so‘m
-                          </span>
-                        </button>
-                      ))}
+                    {topExpenses.map((exp) => (
+                      <button
+                        key={exp.id}
+                        type="button"
+                        onClick={() => navigate('expense-detail', { expenseId: String(exp.id) })}
+                        className="w-full text-left p-3 rounded-xl bg-surface-container-low dark:bg-slate-800/80 hover:bg-surface-container flex items-center justify-between gap-3 cursor-pointer transition-colors"
+                      >
+                        <div className="min-w-0">
+                          <p className="text-xs font-bold text-on-surface dark:text-white truncate">{exp.title}</p>
+                          <p className="text-[11px] text-outline mt-0.5 tabular-nums truncate">
+                            {exp.category?.name || 'Boshqa'} · {formatDateShort(exp.expense_date)} ·{' '}
+                            {getPaymentMethodLabel(exp.payment_method)}
+                          </p>
+                        </div>
+                        <span className="text-xs font-extrabold text-primary shrink-0 tabular-nums">
+                          {formatSum(exp.amount)} so‘m
+                        </span>
+                      </button>
+                    ))}
                   </div>
                 )}
               </div>
             </div>
+
+            <ExportButtons
+              endpoint={`/api/v1/stores/${store.id}/expenses/export`}
+              query={periodQuery ?? undefined}
+              filename={`xarajatlar-${analytics.from}-${analytics.to}`}
+              disabled={analytics.transactions_count === 0}
+            />
           </>
-        ) : (
-          <EmptyStateCard
-            icon="analytics"
-            title="Analitika yuklanmadi"
-            description="Xarajatlar analitikasini ko‘rish uchun qayta urinib ko‘ring."
-            actionLabel="Qayta yuklash"
-            onAction={() => void loadAnalytics()}
-          />
-        )}
+        ) : null}
       </div>
     </AppShell>
   );

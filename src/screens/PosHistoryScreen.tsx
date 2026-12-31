@@ -1,168 +1,103 @@
-import { getTashkentTodayIso } from '../utils/expenseMeta';
-import React, { useCallback, useEffect, useState } from 'react';
+import React, { useState } from 'react';
+import { ErrorRetryBanner } from '../components/ApiStateNotice';
 import { AppShell } from '../components/AppShell';
+import { ExportButtons } from '../components/ExportButtons';
+import { Pager } from '../components/Pager';
 import { ListRowSkeleton } from '../components/Skeleton';
 import { useApp } from '../context/AppContext';
 import { formatDateTime, formatSum } from '../data/seedData';
+import { useDebouncedValue } from '../hooks/useDebouncedValue';
+import { useServerData } from '../hooks/useServerData';
+import { posApi, PosSalesHistoryItemDto } from '../services/posApi';
+import { addDaysIso, getTashkentTodayIso } from '../utils/expenseMeta';
 import { formatQuantity } from '../utils/orderItems';
-import {
-  posApi,
-  PosSalesHistoryItemDto,
-  PosSalesHistoryResponseDto,
-} from '../services/posApi';
+import { percentShares } from '../utils/percentShares';
 import { mapPosPaymentMethodLabelUz } from '../utils/posDebtsHelpers';
 
 type PeriodChip = 'today' | 'yesterday' | '7d' | '30d' | 'all' | 'custom';
 type PaymentFilter = 'all' | 'cash' | 'card' | 'debt' | 'mixed' | 'online';
 type StatusFilter = 'all' | 'completed' | 'partially_refunded' | 'refunded';
 
-function computeDateRange(preset: PeriodChip): { from?: string; to?: string } {
-  const now = new Date();
-  const toIsoDate = (d: Date) => getTashkentTodayIso(d);
-  if (preset === 'today') {
-    const today = toIsoDate(now);
-    return { from: today, to: today };
+function computeDateRange(preset: PeriodChip, today: string): { from?: string; to?: string } {
+  switch (preset) {
+    case 'today':
+      return { from: today, to: today };
+    case 'yesterday':
+      return { from: addDaysIso(today, -1), to: addDaysIso(today, -1) };
+    case '7d':
+      return { from: addDaysIso(today, -6), to: today };
+    case '30d':
+      return { from: addDaysIso(today, -29), to: today };
+    default:
+      return {};
   }
-  if (preset === 'yesterday') {
-    const y = new Date(now.getTime() - 86400000);
-    const ys = toIsoDate(y);
-    return { from: ys, to: ys };
-  }
-  if (preset === '7d') {
-    const start = new Date(now.getTime() - 6 * 86400000);
-    return { from: toIsoDate(start), to: toIsoDate(now) };
-  }
-  if (preset === '30d') {
-    const start = new Date(now.getTime() - 29 * 86400000);
-    return { from: toIsoDate(start), to: toIsoDate(now) };
-  }
-  return {};
 }
 
 export const PosHistoryScreen: React.FC = () => {
-  const { stores, selectedStoreId, navigate, showToast } = useApp();
+  const { stores, selectedStoreId, navigate } = useApp();
 
   const store = stores.find((s) => s.id === selectedStoreId) || stores[0];
   const [period, setPeriod] = useState<PeriodChip>('today');
-  const [initialDate] = useState(getTashkentTodayIso);
-  const [customFrom, setCustomFrom] = useState(initialDate);
-  const [customTo, setCustomTo] = useState(initialDate);
+  const today = getTashkentTodayIso();
+  const [customFrom, setCustomFrom] = useState(today);
+  const [customTo, setCustomTo] = useState(today);
   const [paymentMethod, setPaymentMethod] = useState<PaymentFilter>('all');
   const [statusFilter, setStatusFilter] = useState<StatusFilter>('all');
   const [search, setSearch] = useState('');
-  const [debouncedSearch, setDebouncedSearch] = useState('');
-  const [page, setPage] = useState(1);
+  const debouncedSearch = useDebouncedValue(search.trim(), 300);
 
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState<string | null>(null);
-  const [data, setData] = useState<PosSalesHistoryResponseDto | null>(null);
-
-  useEffect(() => {
-    const t = window.setTimeout(() => {
-      setDebouncedSearch(search.trim());
-      setPage(1);
-    }, 300);
-    return () => window.clearTimeout(t);
-  }, [search]);
-
-  const fetchHistory = useCallback(async () => {
-    if (!store?.id) return;
-    setLoading(true);
-    setError(null);
-    const range =
-      period === 'custom'
-        ? { from: customFrom || undefined, to: customTo || undefined }
-        : computeDateRange(period);
-
-    try {
-      const res = await posApi.getSalesHistory(store.id, {
-        search: debouncedSearch || undefined,
-        payment_method: paymentMethod === 'all' ? undefined : paymentMethod,
-        status: statusFilter === 'all' ? undefined : statusFilter,
-        from: range.from,
-        to: range.to,
-        page,
-        limit: 20,
-      });
-      setData(res);
-    } catch (err) {
-      setError(err instanceof Error ? err.message : 'Savdolar tarixini yuklab bo‘lmadi');
-    } finally {
-      setLoading(false);
-    }
-  }, [store?.id, period, customFrom, customTo, debouncedSearch, paymentMethod, statusFilter, page]);
-
-  useEffect(() => {
-    void fetchHistory();
-  }, [fetchHistory]);
+  const rangeInvalid = period === 'custom' && Boolean(customFrom && customTo && customFrom > customTo);
+  const filter = {
+    search: debouncedSearch || undefined,
+    payment_method: paymentMethod === 'all' ? undefined : paymentMethod,
+    status: statusFilter === 'all' ? undefined : statusFilter,
+    ...(period === 'custom'
+      ? { from: customFrom || undefined, to: customTo || undefined }
+      : computeDateRange(period, today)),
+  };
+  const scope = `${store?.id}|${JSON.stringify(filter)}`;
+  const [pageState, setPageState] = useState({ scope, page: 1 });
+  const page = pageState.scope === scope ? pageState.page : 1;
+  const { data, error, isLoading, reload } = useServerData(
+    store?.id && !rangeInvalid ? `${scope}|${page}` : null,
+    (signal) => posApi.getSalesHistory(store!.id, { ...filter, page, limit: 20 }, signal),
+    { errorText: 'Savdolar tarixini yuklab bo‘lmadi', scope }
+  );
 
   const summary = data?.summary;
-  const items: PosSalesHistoryItemDto[] = data?.items || [];
+  const items: PosSalesHistoryItemDto[] = data?.items ?? [];
   const pagination = data?.pagination;
 
-  const totalAmount = Number(summary?.total_amount ?? 0);
-  const cashAmount = Number(summary?.cash_amount ?? 0);
-  const cardAmount = Number(summary?.card_amount ?? 0);
-  const debtAmount = Number(summary?.debt_amount ?? 0);
   const refundedAmount = Number(summary?.refunded_amount ?? 0);
-  const netAmount = Number(summary?.net_amount ?? 0);
   const unallocatedAmount = Number(summary?.unallocated_amount ?? 0);
-  const splitDenom = Math.max(1, cashAmount + cardAmount + debtAmount);
-  const cashPct = Math.round((cashAmount / splitDenom) * 100);
-  const cardPct = Math.round((cardAmount / splitDenom) * 100);
-  const debtPct = debtAmount > 0 ? Math.max(0, 100 - cashPct - cardPct) : 0;
-
-  const handleDownloadCsv = () => {
-    if (items.length === 0) {
-      showToast('Eksport qilish uchun cheklar mavjud emas', 'warning');
-      return;
-    }
-    const headers = [
-      'ID',
-      'Chek raqami',
-      'Sana',
-      'Kassir',
-      'Mijoz',
-      'Tolov usuli',
-      'Holat',
-      'Pozitsiyalar',
-      'Jami summa',
-      'Naqd',
-      'Karta',
-      'Nasiya',
-      'Qaytarilgan',
-      'Sof summa',
-    ];
-    const rows = items.map((tx) => [
-      tx.id,
-      tx.receipt_number,
-      tx.sold_at || tx.created_at,
-      tx.cashier?.name || 'Kassir',
-      tx.customer?.name || 'Zal mijozi',
-      mapPosPaymentMethodLabelUz(tx.payment_method),
-      tx.status,
-      tx.items_count,
-      tx.final_amount ?? tx.total_amount,
-      tx.cash_amount,
-      tx.card_amount,
-      tx.debt_amount,
-      tx.refunded_amount,
-      tx.net_amount,
-    ]);
-    const csv =
-      '\uFEFF' +
-      [headers, ...rows]
-        .map((r) => r.map((v) => `"${String(v ?? '').replace(/"/g, '""')}"`).join(','))
-        .join('\n');
-    const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement('a');
-    a.href = url;
-    a.download = `pos-sales-${store.id}-page-${page}.csv`;
-    a.click();
-    URL.revokeObjectURL(url);
-    showToast('Kassa savdolari CSV fayli yuklab olindi', 'file_download');
-  };
+  const tenders = [
+    { key: 'cash_amount' as const, label: 'Naqd', icon: 'payments', bar: 'bg-primary', text: 'text-primary' },
+    {
+      key: 'card_amount' as const,
+      label: 'Karta',
+      icon: 'credit_card',
+      bar: 'bg-sky-500',
+      text: 'text-sky-600 dark:text-sky-400',
+    },
+    {
+      key: 'debt_amount' as const,
+      label: 'Nasiya',
+      icon: 'history_edu',
+      bar: 'bg-amber-400',
+      text: 'text-amber-600 dark:text-amber-400',
+    },
+    {
+      key: 'unallocated_amount' as const,
+      label: 'Taqsimlanmagan',
+      icon: 'help',
+      bar: 'bg-slate-400',
+      text: 'text-slate-500 dark:text-slate-400',
+    },
+  ].map((tender) => ({ ...tender, amount: Number(summary?.[tender.key] ?? 0) }));
+  const localShares = percentShares(tenders.map((tender) => tender.amount));
+  const paymentCards = tenders
+    .map((tender, i) => ({ ...tender, pct: summary?.payment_shares?.[tender.key] ?? localShares[i] }))
+    .filter((tender) => tender.key !== 'unallocated_amount' || tender.amount > 0);
 
   const getStatusBadge = (tx: PosSalesHistoryItemDto) => {
     if (tx.status === 'refunded') {
@@ -199,7 +134,7 @@ export const PosHistoryScreen: React.FC = () => {
       title="Kassa Savdolar Tarixi"
       headerBadge={
         <span className="px-2.5 py-1 rounded-full bg-secondary-container text-on-secondary-container text-[11px] font-bold">
-          {store.branchId}
+          {store?.name ?? 'Do‘kon'}
         </span>
       }
       rightAction={
@@ -211,14 +146,6 @@ export const PosHistoryScreen: React.FC = () => {
           >
             <span className="material-symbols-outlined text-[17px] text-primary">analytics</span>
             <span className="hidden sm:inline">Tahlil</span>
-          </button>
-          <button
-            type="button"
-            onClick={handleDownloadCsv}
-            className="h-9 px-3 rounded-xl bg-surface-container dark:bg-slate-800 text-xs font-bold flex items-center gap-1 cursor-pointer"
-          >
-            <span className="material-symbols-outlined text-[17px] text-primary">file_download</span>
-            <span className="hidden sm:inline">CSV</span>
           </button>
         </div>
       }
@@ -240,10 +167,7 @@ export const PosHistoryScreen: React.FC = () => {
               <button
                 key={p.id}
                 type="button"
-                onClick={() => {
-                  setPeriod(p.id);
-                  setPage(1);
-                }}
+                onClick={() => setPeriod(p.id)}
                 className={`px-3.5 py-2 rounded-full text-xs font-bold whitespace-nowrap shrink-0 cursor-pointer transition-colors ${
                   period === p.id
                     ? 'bg-primary text-on-primary shadow-xs'
@@ -262,10 +186,7 @@ export const PosHistoryScreen: React.FC = () => {
                 <input
                   type="date"
                   value={customFrom}
-                  onChange={(e) => {
-                    setCustomFrom(e.target.value);
-                    setPage(1);
-                  }}
+                  onChange={(e) => setCustomFrom(e.target.value)}
                   className="w-full h-10 px-3 rounded-xl bg-surface-container-lowest dark:bg-slate-900 border border-surface-container dark:border-slate-800 text-xs"
                 />
               </div>
@@ -274,16 +195,17 @@ export const PosHistoryScreen: React.FC = () => {
                 <input
                   type="date"
                   value={customTo}
-                  onChange={(e) => {
-                    setCustomTo(e.target.value);
-                    setPage(1);
-                  }}
+                  onChange={(e) => setCustomTo(e.target.value)}
                   className="w-full h-10 px-3 rounded-xl bg-surface-container-lowest dark:bg-slate-900 border border-surface-container dark:border-slate-800 text-xs"
                 />
               </div>
             </div>
           )}
         </div>
+
+        {rangeInvalid && (
+          <p className="text-xs text-error">Boshlanish sanasi tugash sanasidan oldin bo‘lishi kerak.</p>
+        )}
 
         {/* Incomplete Payment Data Warning */}
         {summary && !summary.payment_data_complete && (
@@ -303,14 +225,14 @@ export const PosHistoryScreen: React.FC = () => {
               Jami savdo
             </span>
             <span className="px-2.5 py-0.5 rounded-full bg-primary/10 text-primary text-xs font-bold tabular-nums">
-              {summary?.total_sales_count ?? items.length} ta chek
+              {summary ? summary.total_sales_count : '—'} ta chek
             </span>
           </div>
 
           <div className="flex flex-wrap items-baseline justify-between gap-3">
             <div className="flex items-baseline gap-1.5">
               <h2 className="text-3xl font-extrabold text-on-surface dark:text-white tabular-nums">
-                {formatSum(totalAmount)}
+                {summary ? formatSum(summary.total_amount) : '—'}
               </h2>
               <span className="text-sm font-bold text-primary">so‘m</span>
             </div>
@@ -321,53 +243,41 @@ export const PosHistoryScreen: React.FC = () => {
                 </span>
               )}
               <span className="px-2.5 py-1 rounded-xl bg-emerald-50 dark:bg-emerald-950/40 text-emerald-700 dark:text-emerald-300 font-bold tabular-nums">
-                Sof: {formatSum(netAmount)} so‘m
+                Sof: {summary ? formatSum(summary.net_amount) : '—'} so‘m
               </span>
             </div>
           </div>
 
           {/* Stacked Progress Bar */}
           <div className="w-full h-2.5 rounded-full bg-surface-container dark:bg-slate-800 flex overflow-hidden">
-            <div className="bg-primary h-full" style={{ width: `${cashPct}%` }} />
-            <div className="bg-sky-500 h-full" style={{ width: `${cardPct}%` }} />
-            <div className="bg-amber-400 h-full" style={{ width: `${debtPct}%` }} />
+            {paymentCards.map((tender) => (
+              <div key={tender.key} className={`${tender.bar} h-full`} style={{ width: `${tender.pct}%` }} />
+            ))}
           </div>
 
-          <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
-            <div className="p-3 rounded-xl bg-surface-container-low dark:bg-slate-800">
-              <div className="flex items-center gap-1 text-primary text-[11px] font-bold">
-                <span className="material-symbols-outlined text-[15px]">payments</span>
-                <span>Naqd</span>
+          <div className={`grid grid-cols-2 gap-2.5 ${paymentCards.length > 3 ? 'sm:grid-cols-5' : 'sm:grid-cols-4'}`}>
+            {paymentCards.map((tender) => (
+              <div key={tender.key} className="p-3 rounded-xl bg-surface-container-low dark:bg-slate-800">
+                <div className={`flex items-center gap-1 text-[11px] font-bold ${tender.text}`}>
+                  <span className="material-symbols-outlined text-[15px]">{tender.icon}</span>
+                  <span className="truncate">{tender.label}</span>
+                </div>
+                <div className="text-sm font-extrabold mt-1 tabular-nums">
+                  {summary ? formatSum(tender.amount) : '—'}
+                </div>
+                <div className="text-[10px] text-outline">{summary ? `${tender.pct}%` : ''}</div>
               </div>
-              <div className="text-sm font-extrabold mt-1 tabular-nums">{formatSum(cashAmount)}</div>
-              <div className="text-[10px] text-outline">{cashPct}%</div>
-            </div>
-            <div className="p-3 rounded-xl bg-surface-container-low dark:bg-slate-800">
-              <div className="flex items-center gap-1 text-sky-600 dark:text-sky-400 text-[11px] font-bold">
-                <span className="material-symbols-outlined text-[15px]">credit_card</span>
-                <span>Karta</span>
-              </div>
-              <div className="text-sm font-extrabold mt-1 tabular-nums">{formatSum(cardAmount)}</div>
-              <div className="text-[10px] text-outline">{cardPct}%</div>
-            </div>
-            <div className="p-3 rounded-xl bg-surface-container-low dark:bg-slate-800">
-              <div className="flex items-center gap-1 text-amber-600 dark:text-amber-400 text-[11px] font-bold">
-                <span className="material-symbols-outlined text-[15px]">history_edu</span>
-                <span>Nasiya</span>
-              </div>
-              <div className="text-sm font-extrabold mt-1 tabular-nums">{formatSum(debtAmount)}</div>
-              <div className="text-[10px] text-outline">{debtPct}%</div>
-            </div>
+            ))}
             <div className="p-3 rounded-xl bg-rose-50/60 dark:bg-rose-950/30">
               <div className="flex items-center gap-1 text-error text-[11px] font-bold">
                 <span className="material-symbols-outlined text-[15px]">undo</span>
                 <span>Qaytarilgan</span>
               </div>
               <div className="text-sm font-extrabold text-error mt-1 tabular-nums">
-                {formatSum(refundedAmount)}
+                {summary ? formatSum(refundedAmount) : '—'}
               </div>
               <div className="text-[10px] text-outline">
-                {unallocatedAmount > 0 ? `Taqs.siz: ${formatSum(unallocatedAmount)}` : 'Sof bilan farq'}
+                {refundedAmount > 0 ? 'jamidan ayiriladi' : 'qaytarish yo‘q'}
               </div>
             </div>
           </div>
@@ -412,10 +322,7 @@ export const PosHistoryScreen: React.FC = () => {
                 <button
                   key={t.id}
                   type="button"
-                  onClick={() => {
-                    setPaymentMethod(t.id);
-                    setPage(1);
-                  }}
+                  onClick={() => setPaymentMethod(t.id)}
                   className={`px-3 py-1.5 rounded-xl text-xs font-semibold whitespace-nowrap shrink-0 cursor-pointer transition-colors ${
                     paymentMethod === t.id
                       ? 'bg-primary text-on-primary'
@@ -429,10 +336,7 @@ export const PosHistoryScreen: React.FC = () => {
 
             <select
               value={statusFilter}
-              onChange={(e) => {
-                setStatusFilter(e.target.value as StatusFilter);
-                setPage(1);
-              }}
+              onChange={(e) => setStatusFilter(e.target.value as StatusFilter)}
               aria-label="Chek holati"
               className="h-9 px-3 rounded-xl bg-surface-container-lowest dark:bg-slate-900 border border-surface-container dark:border-slate-800 text-xs font-semibold cursor-pointer"
             >
@@ -445,19 +349,9 @@ export const PosHistoryScreen: React.FC = () => {
         </section>
 
         {/* Transaction Feed */}
-        {loading ? (
-          <ListRowSkeleton rows={5} />
-        ) : error ? (
-          <div className="p-6 rounded-2xl bg-rose-50 dark:bg-rose-950/30 border border-rose-200 dark:border-rose-900/50 text-center space-y-3">
-            <p className="text-xs font-semibold text-error">{error}</p>
-            <button
-              type="button"
-              onClick={() => void fetchHistory()}
-              className="h-9 px-4 rounded-xl bg-error text-on-error text-xs font-bold cursor-pointer"
-            >
-              Qayta urinish
-            </button>
-          </div>
+        {error && <ErrorRetryBanner message={error} onRetry={reload} />}
+        {!data ? (
+          error || rangeInvalid ? null : <ListRowSkeleton rows={5} />
         ) : items.length === 0 ? (
           <div className="p-8 rounded-2xl bg-surface-container-lowest dark:bg-slate-900 border border-surface-container dark:border-slate-800 text-center space-y-2">
             <span className="material-symbols-outlined text-[36px] text-outline">receipt_long</span>
@@ -465,7 +359,7 @@ export const PosHistoryScreen: React.FC = () => {
             <p className="text-xs text-outline">Tanlangan filtr bo‘yicha savdo operatsiyalari yo‘q.</p>
           </div>
         ) : (
-          <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+          <div className={`grid grid-cols-1 md:grid-cols-2 gap-3 ${isLoading ? 'opacity-50' : ''}`}>
             {items.map((tx) => {
               const badge = getStatusBadge(tx);
               const isRefund = tx.status === 'refunded' || tx.status === 'partially_refunded';
@@ -522,6 +416,7 @@ export const PosHistoryScreen: React.FC = () => {
                           Nasiya: {formatSum(tx.debt_amount)}
                         </span>
                       )}
+                      {tx.unallocated_amount > 0 && <span>Taqsimlanmagan: {formatSum(tx.unallocated_amount)}</span>}
                       {tx.refunded_amount > 0 && (
                         <span className="text-error font-semibold">
                           Qaytarilgan: -{formatSum(tx.refunded_amount)}
@@ -559,30 +454,15 @@ export const PosHistoryScreen: React.FC = () => {
         )}
 
         {/* Pagination */}
-        {pagination && pagination.total_pages > 1 && (
-          <div className="flex items-center justify-between gap-3 pt-1">
-            <span className="text-xs text-outline tabular-nums">
-              Sahifa {pagination.current_page} / {pagination.total_pages} ({pagination.total_items} ta)
-            </span>
-            <div className="flex items-center gap-2">
-              <button
-                type="button"
-                disabled={pagination.current_page <= 1}
-                onClick={() => setPage((p) => Math.max(1, p - 1))}
-                className="h-9 px-3 rounded-xl bg-surface-container dark:bg-slate-800 text-xs font-bold disabled:opacity-40 cursor-pointer"
-              >
-                Oldingi
-              </button>
-              <button
-                type="button"
-                disabled={!pagination.has_next}
-                onClick={() => setPage((p) => p + 1)}
-                className="h-9 px-3 rounded-xl bg-primary text-on-primary text-xs font-bold disabled:opacity-40 cursor-pointer"
-              >
-                Keyingi
-              </button>
-            </div>
-          </div>
+        <Pager info={pagination} disabled={isLoading} onPage={(next) => setPageState({ scope, page: next })} />
+
+        {store && (
+          <ExportButtons
+            endpoint={`/api/v1/stores/${store.id}/pos/sales/export`}
+            query={filter}
+            filename={`kassa-savdolari-${filter.from ?? 'hammasi'}-${filter.to ?? 'hammasi'}`}
+            disabled={!pagination || pagination.total_items === 0}
+          />
         )}
 
         {/* Z-Report Shortcut Button */}

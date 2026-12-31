@@ -1,13 +1,14 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { ExpenseCategoryItem, ExpenseFilterState, ExpenseItem, RecurringExpense } from '../types';
+import { ExpenseCategoryItem, ExpenseFilterState, RecurringExpense } from '../types';
 import {
-  buildExpensesCsv,
   buildRecurringIcs,
   computeDaysRemainingTashkent,
   computeMonthlyEquivalent,
   countActiveExpenseFilters,
-  filterAndSortExpenses,
+  expenseDateRange,
+  expenseFilterProblem,
+  expenseFilterQuery,
   formatAuditEntrySummary,
   formatMonthLabelUz,
   getMonthRange,
@@ -83,96 +84,72 @@ test('isSalaryCategory identifies system salary category in uz/ru/en', () => {
   assert.equal(isSalaryCategory(rentCat), false);
 });
 
-test('filterAndSortExpenses filters by ISO date, categoryId, paymentMethod (including null), and sort', () => {
-  const items: ExpenseItem[] = [
-    {
-      id: '1',
-      storeId: '5',
-      title: 'Dekabr ijarasi',
-      category: 'rent',
-      categoryId: '11',
-      categoryLabel: 'Ijara',
-      amount: 2_500_000,
-      dateLabel: '01 Dek',
-      expenseDateIso: '2026-12-01',
-      monthKey: '2026-12',
-      paymentMethod: 'bank_transfer',
-      isRecurring: true,
-      createdByName: 'Elbek Ibodov',
-    },
-    {
-      id: '2',
-      storeId: '5',
-      title: 'Elektr to‘lovi',
-      category: 'utilities',
-      categoryId: '12',
-      categoryLabel: 'Kommunal',
-      amount: 450_000,
-      dateLabel: '12 Dek',
-      expenseDateIso: '2026-12-12',
-      monthKey: '2026-12',
-      paymentMethod: 'click',
-      isRecurring: false,
-      createdByName: 'Ali Valiyev',
-    },
-    {
-      id: '3',
-      storeId: '5',
-      title: 'Eski kassa yozuvi',
-      category: 'other',
-      categoryId: '18',
-      categoryLabel: 'Boshqa',
-      amount: 120_000,
-      dateLabel: '12 Dek',
-      expenseDateIso: '2026-12-12',
-      monthKey: '2026-12',
-      paymentMethod: null,
-      isRecurring: false,
-      createdByName: 'Ali Valiyev',
-    },
-  ];
+const NO_FILTERS: ExpenseFilterState = {
+  categoryIds: [],
+  datePreset: 'all',
+  startDate: '',
+  endDate: '',
+  minAmount: '',
+  maxAmount: '',
+  paymentMethods: [],
+  recurringFilter: 'all',
+  createdBy: 'all',
+  sortBy: 'newest',
+};
 
-  const baseFilters: ExpenseFilterState = {
-    categoryIds: [],
-    datePreset: 'all',
-    startDate: '',
-    endDate: '',
-    minAmount: '',
-    maxAmount: '',
-    paymentMethods: [],
-    recurringFilter: 'all',
-    createdBy: 'all',
-    sortBy: 'newest',
-  };
-
-  assert.equal(countActiveExpenseFilters(baseFilters), 0);
-
-  const todayOnly = filterAndSortExpenses(
-    items,
-    { ...baseFilters, datePreset: 'today' },
-    '2026-12',
-    '',
-    '2026-12-12'
+test('every expense filter is sent to the server', () => {
+  assert.equal(countActiveExpenseFilters(NO_FILTERS), 0);
+  assert.deepEqual(
+    Object.values(expenseFilterQuery(NO_FILTERS)).filter((v) => v !== undefined),
+    []
   );
   assert.deepEqual(
-    todayOnly.map((i) => i.id),
-    ['3', '2']
-  );
-
-  const byMethod = filterAndSortExpenses(
-    items,
-    { ...baseFilters, paymentMethods: ['click'], sortBy: 'amount_asc' },
-    '2026-12',
-    '',
-    '2026-12-12'
-  );
-  assert.deepEqual(
-    byMethod.map((i) => i.id),
-    ['2']
+    expenseFilterQuery(
+      {
+        ...NO_FILTERS,
+        categoryIds: ['11', '12'],
+        paymentMethods: ['click', 'unspecified'],
+        minAmount: '500 000',
+        maxAmount: '0',
+        recurringFilter: 'one_time',
+        createdBy: '7',
+      },
+      '  svet '
+    ),
+    {
+      search: 'svet',
+      category_id: '11,12',
+      payment_method: 'click,unspecified',
+      min_amount: 500000,
+      max_amount: 0,
+      recurring: 'one_time',
+      created_by: 7,
+    }
   );
 });
 
-test('audit formatter, CSV builder, and ICS builder format cleanly', () => {
+test('expense dates follow Tashkent on New Year night', () => {
+  const today = getTashkentTodayIso(new Date('2026-12-31T21:30:00Z'));
+  assert.equal(today, '2027-01-01');
+  const range = (datePreset: ExpenseFilterState['datePreset']) =>
+    expenseDateRange({ ...NO_FILTERS, datePreset }, '2026-11', today);
+  assert.deepEqual(range('today'), { from: '2027-01-01', to: '2027-01-01' });
+  assert.deepEqual(range('month'), { from: '2027-01-01', to: '2027-01-31' });
+  assert.deepEqual(range('prev_month'), { from: '2026-12-01', to: '2026-12-31' });
+  assert.deepEqual(range('week'), { from: '2026-12-26', to: '2027-01-01' });
+  assert.deepEqual(range('all'), { from: '2026-11-01', to: '2026-11-30' });
+});
+
+test('impossible filters are refused before the request', () => {
+  assert.equal(expenseFilterProblem(NO_FILTERS), null);
+  assert.ok(expenseFilterProblem({ ...NO_FILTERS, datePreset: 'custom', startDate: '2026-12-01' }));
+  assert.ok(
+    expenseFilterProblem({ ...NO_FILTERS, datePreset: 'custom', startDate: '2026-12-02', endDate: '2026-12-01' })
+  );
+  assert.ok(expenseFilterProblem({ ...NO_FILTERS, minAmount: '10', maxAmount: '5' }));
+});
+
+test('audit formatter and ICS builder format cleanly', () => {
   const summary = formatAuditEntrySummary({
     id: 55,
     action: 'update',
@@ -189,24 +166,6 @@ test('audit formatter, CSV builder, and ICS builder format cleanly', () => {
   assert.match(summary, /Summa: 450000\.00 → 480000\.00/);
   assert.match(summary, /To‘lov usuli: Naqd pul → Payme/);
   assert.match(summary, /Sabab: Tarif oshdi/);
-
-  const csv = buildExpensesCsv([
-    {
-      id: '128',
-      storeId: '5',
-      title: 'Dekabr, ijarasi',
-      category: 'rent',
-      categoryLabel: 'Ijara',
-      amount: 2500000,
-      dateLabel: '01 Dek',
-      expenseDateIso: '2026-12-01',
-      paymentMethod: 'bank_transfer',
-      isRecurring: true,
-      createdByName: 'Elbek',
-    },
-  ]);
-  assert.ok(csv.includes('"Dekabr, ijarasi"'));
-  assert.ok(csv.includes('Hisob raqam'));
 
   const rec: RecurringExpense = {
     id: '4',

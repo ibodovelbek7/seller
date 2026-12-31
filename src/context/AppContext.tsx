@@ -21,7 +21,7 @@ import {
   ServerPaymentMethod,
 } from '../services/expensesApi';
 import { financeAnalyticsApi } from '../services/financeAnalyticsApi';
-import { OrderListStatus, ordersApi, SellerOrderListItemDto } from '../services/ordersApi';
+import { CommerceOrderDetailDto, OrderListStatus, ordersApi, SellerOrderListItemDto } from '../services/ordersApi';
 import {
   loadPosCatalogCache,
   loadPosOutbox,
@@ -66,6 +66,8 @@ import {
   isValidHexColor,
   TONE_STYLES,
 } from '../utils/expenseMeta';
+import { customerPayment } from '../utils/orderPayment';
+import type { SettlementPeriod } from '../utils/settlementPeriod';
 import {
   BackendDebtPaymentMethod,
   buildCloseShiftPayload,
@@ -504,6 +506,31 @@ function mapOrderListItemDto(dto: SellerOrderListItemDto): Order {
   };
 }
 
+/** Ro‘yxatda yo‘q (eski yoki boshqa sahifadagi) buyurtma o‘z yozuvidan ochiladi. */
+export function orderFromDetail(dto: CommerceOrderDetailDto): Order {
+  const lines = dto.items ?? [];
+  return {
+    id: String(dto.id),
+    orderNumber: dto.order_number || `#${dto.id}`,
+    storeId: String(dto.store?.id ?? ''),
+    storeName: dto.store?.name || '',
+    status: mapOrderStatusFromServer(dto.status),
+    timeAgoLabel: formatDateTime(dto.created_at),
+    createdAt: dto.created_at,
+    customerName: dto.recipient_name || 'Mijoz',
+    customerPhone: dto.recipient_phone || '—',
+    deliveryType: dto.order_type?.toLowerCase() === 'pickup' ? 'pickup' : 'delivery',
+    address: dto.shipping_address || '',
+    courierName: dto.delivery?.driver?.name || undefined,
+    itemsSummary: lines.map((line) => line.item_name || line.product_name || '').join(', '),
+    itemCount: lines.length,
+    note: dto.order_note || undefined,
+    totalAmount: Number(dto.total_amount ?? 0),
+    paymentMethod: customerPayment(dto.payment?.method, dto.payment?.status).method,
+    isPaid: customerPayment(dto.payment?.method, dto.payment?.status).isPaid,
+  };
+}
+
 function mapNotificationDto(dto: SellerNotificationItemDto): NotificationItem {
   const route = dto.primary_action?.route || '';
   let targetScreen: ScreenId | undefined;
@@ -917,6 +944,9 @@ interface AppContextValue {
   selectedOrderId: string | null;
   selectedWarehouseItemId: string | null;
   selectedSettlementId: string | null;
+  /** Hisob-kitoblar va kutilayotgan buyurtmalar bir xil davrni ko‘rsatadi. */
+  settlementPeriod: SettlementPeriod;
+  setSettlementPeriod: (period: SettlementPeriod) => void;
   selectedSmsId: string | null;
   selectedStaffId: string | null;
   selectedPayrollId: string | null;
@@ -1299,6 +1329,10 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   const [selectedOrderId, setSelectedOrderId] = useState<string | null>(null);
   const [selectedWarehouseItemId, setSelectedWarehouseItemId] = useState<string | null>(null);
   const [selectedSettlementId, setSelectedSettlementId] = useState<string | null>(null);
+  const [settlementPeriod, setSettlementPeriod] = useState<SettlementPeriod>(() => {
+    const [year, month] = getTashkentTodayIso().split('-').map(Number);
+    return { year, month };
+  });
   const [selectedSmsId, setSelectedSmsId] = useState<string | null>(null);
   const [selectedStaffId, setSelectedStaffId] = useState<string | null>(null);
   const [selectedPayrollId, setSelectedPayrollId] = useState<string | null>(null);
@@ -1361,7 +1395,15 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   const [expenses, setExpenses] = useState<ExpenseItem[]>([]);
   const [expenseCategories, setExpenseCategories] = useState<ExpenseCategoryItem[]>([]);
   const [recurringExpenses, setRecurringExpenses] = useState<RecurringExpense[]>([]);
-  const [expenseFilters, setExpenseFilters] = useState<ExpenseFilterState>(DEFAULT_EXPENSE_FILTERS);
+  // Kategoriya va xodim ID lari do‘konga tegishli: boshqa do‘konda filtr bo‘sh boshlanadi.
+  const [storeExpenseFilters, setStoreExpenseFilters] = useState({
+    storeId: '',
+    filters: DEFAULT_EXPENSE_FILTERS,
+  });
+  const expenseFilters =
+    storeExpenseFilters.storeId === selectedStoreId ? storeExpenseFilters.filters : DEFAULT_EXPENSE_FILTERS;
+  const setExpenseFilters = (filters: ExpenseFilterState) =>
+    setStoreExpenseFilters({ storeId: selectedStoreId, filters });
   const [expenseFilterOpen, setExpenseFilterOpen] = useState(false);
 
   const [staffMembers, setStaffMembers] = useState<StaffMember[]>([]);
@@ -4272,7 +4314,12 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         .catch(() => {});
       financeAnalyticsApi
         .getSettlements(selectedStoreId, year, 'all')
-        .then((dash) => patchStore({ pendingSettlement: dash.summary?.total_pending_amount ?? 0 }))
+        .then((dash) =>
+          patchStore({
+            pendingSettlement:
+              dash.all_periods_pending?.total_pending_amount ?? dash.summary?.total_pending_amount ?? 0,
+          })
+        )
         .catch(() => {});
     }
 
@@ -4372,6 +4419,8 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         selectedOrderId,
         selectedWarehouseItemId,
         selectedSettlementId,
+        settlementPeriod,
+        setSettlementPeriod,
         selectedSmsId,
         selectedStaffId,
         selectedPayrollId,

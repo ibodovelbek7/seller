@@ -1,13 +1,17 @@
-import React, { useEffect, useMemo, useRef, useState } from 'react';
+import React, { useMemo, useRef, useState } from 'react';
+import { EmptyStateCard, ErrorRetryBanner } from '../components/ApiStateNotice';
 import { AppShell } from '../components/AppShell';
 import { SafeImage } from '../components/SafeImage';
-import { useApp } from '../context/AppContext';
+import { ListRowSkeleton } from '../components/Skeleton';
+import { orderFromDetail, useApp } from '../context/AppContext';
 import { formatSum } from '../data/seedData';
+import { useServerData } from '../hooks/useServerData';
 import { getReadableErrorMessage } from '../services/apiClient';
-import { ordersApi, type CommerceOrderDetailDto } from '../services/ordersApi';
+import { ordersApi } from '../services/ordersApi';
 import { OrderStatus } from '../types';
 import { courierState, dialablePhone } from '../utils/orderCourier';
 import { mapOrderLines, parseItemsSummary } from '../utils/orderItems';
+import { customerPayment, formatRate, payoutState } from '../utils/orderPayment';
 
 const STEPS: { status: OrderStatus; label: string; icon: string }[] = [
   { status: 'pending', label: 'Yangi', icon: 'notifications_active' },
@@ -24,6 +28,12 @@ const REJECT_PRESETS = [
   'Do‘kon yopilishi arafasida',
 ];
 
+const PAYOUT_TONES = {
+  paid: 'bg-emerald-500/10 text-emerald-700 dark:text-emerald-400',
+  waiting: 'bg-amber-500/10 text-amber-700 dark:text-amber-400',
+  off: 'bg-surface-container dark:bg-slate-800 text-on-surface-variant dark:text-slate-300',
+};
+
 export const OrderDetailScreen: React.FC = () => {
   const {
     orders,
@@ -35,15 +45,45 @@ export const OrderDetailScreen: React.FC = () => {
   } = useApp();
 
   // Jonli yangilanishda buyurtma ro‘yxatdan tushib qolsa, o‘rniga boshqasi ochilib ketmasin.
-  const found = selectedOrderId ? orders.find((o) => o.id === selectedOrderId) : orders[0];
+  const found = selectedOrderId ? orders.find((o) => o.id === selectedOrderId) : undefined;
   const lastSeenRef = useRef(found);
   if (found) lastSeenRef.current = found;
-  const order =
+  const listed =
     found ?? (lastSeenRef.current?.id === selectedOrderId ? lastSeenRef.current : undefined);
-  const store = stores.find((s) => s.id === order?.storeId) || stores[0];
+
+  // Miqdor, narx va hisob-kitob serverdagi buyurtma yozuvidan olinadi. Ro‘yxatda yo‘q
+  // (eski yoki boshqa sahifadagi) buyurtma ham shu yerda ID bo‘yicha ochiladi.
+  const numericOrderId = Number(selectedOrderId);
+  const validId = Number.isInteger(numericOrderId) && numericOrderId > 0;
+  const {
+    data: currentDetail,
+    error: detailError,
+    errorStatus,
+    isLoading: detailLoading,
+    reload: reloadDetail,
+  } = useServerData(
+    validId ? `${selectedOrderId}|${listed?.status ?? ''}` : null,
+    (signal) => ordersApi.getOrderDetail(numericOrderId, signal),
+    { errorText: 'Buyurtma ma’lumotini yuklab bo‘lmadi', scope: selectedOrderId ?? '' }
+  );
+  const order = useMemo(
+    () => listed ?? (currentDetail ? orderFromDetail(currentDetail) : undefined),
+    [listed, currentDetail]
+  );
+  const store = stores.find((s) => s.id === order?.storeId);
 
   const [rejectOpen, setRejectOpen] = useState(false);
   const [rejectReason, setRejectReason] = useState(REJECT_PRESETS[0]);
+  // Xabarni `updateOrderStatus` o‘zi ko‘rsatadi; bu yerda faqat yozuv yangilanadi.
+  const changeStatus = async (status: OrderStatus, reason?: string) => {
+    if (!order) return;
+    try {
+      await updateOrderStatus(order.id, status, reason);
+      reloadDetail();
+    } catch {
+      // Xato ko‘rsatib bo‘lingan.
+    }
+  };
   const [retryingDelivery, setRetryingDelivery] = useState(false);
 
   const handleRetryDelivery = async () => {
@@ -64,30 +104,6 @@ export const OrderDetailScreen: React.FC = () => {
     }
   };
 
-  // Miqdor va narxlar serverdagi buyurtma qatorlaridan olinadi.
-  const [detail, setDetail] = useState<CommerceOrderDetailDto | null>(null);
-  const [detailFailed, setDetailFailed] = useState(false);
-  const orderId = order?.id;
-  const orderStatus = order?.status;
-  useEffect(() => {
-    const numericId = Number(orderId);
-    if (!Number.isFinite(numericId) || numericId <= 0) return;
-    let active = true;
-    setDetailFailed(false);
-    ordersApi
-      .getOrderDetail(numericId)
-      .then((res) => {
-        if (active) setDetail(res);
-      })
-      .catch(() => {
-        if (active) setDetailFailed(true);
-      });
-    return () => {
-      active = false;
-    };
-  }, [orderId, orderStatus]);
-
-  const currentDetail = detail && String(detail.id) === orderId ? detail : null;
   const itemsSummary = order?.itemsSummary ?? '';
   const lines = useMemo(
     () => (currentDetail ? mapOrderLines(currentDetail.items) : parseItemsSummary(itemsSummary)),
@@ -97,9 +113,19 @@ export const OrderDetailScreen: React.FC = () => {
   if (!order) {
     return (
       <AppShell mode="stack" title="Buyurtma tafsilotlari">
-        <div className="p-8 text-center bg-surface-container-lowest dark:bg-slate-900 rounded-2xl">
-          Buyurtma topilmadi.
-        </div>
+        {validId && detailLoading ? (
+          <ListRowSkeleton rows={5} />
+        ) : validId && detailError && errorStatus !== 404 ? (
+          <ErrorRetryBanner message={detailError} onRetry={reloadDetail} />
+        ) : (
+          <EmptyStateCard
+            icon="receipt_long"
+            title={validId ? 'Buyurtma topilmadi' : 'Buyurtma tanlanmagan'}
+            description="Buyurtmani ro‘yxatdan tanlang."
+            actionLabel="Buyurtmalar"
+            onAction={() => navigate('orders')}
+          />
+        )}
       </AppShell>
     );
   }
@@ -107,10 +133,16 @@ export const OrderDetailScreen: React.FC = () => {
   const currentStepIndex = STEPS.findIndex((s) => s.status === order.status);
   const isCancelled = order.status === 'cancelled';
   const settlement = currentDetail?.store_settlement;
+  const payout = payoutState(settlement?.state);
+  const payment = currentDetail
+    ? customerPayment(currentDetail.payment?.method, currentDetail.payment?.status)
+    : null;
+  const isPaid = payment ? payment.isPaid : order.isPaid;
   const courier = courierState(order);
+  // Bekor qilingan yoki puli qaytarilgan buyurtma uchun do‘konga to‘lov yo‘q.
+  const noPayout = isCancelled || settlement?.state === 'refunded';
   const callPhone = dialablePhone(
     currentDetail?.recipient_phone,
-    currentDetail?.customer_phone,
     order.customerPhone
   );
 
@@ -168,11 +200,11 @@ export const OrderDetailScreen: React.FC = () => {
               </div>
               <button
                 type="button"
-                onClick={() => navigate('store-detail', { storeId: store.id })}
+                onClick={() => navigate('store-detail', { storeId: order.storeId })}
                 className="text-xs font-semibold text-primary hover:underline flex items-center gap-1 mt-0.5 cursor-pointer"
               >
                 <span className="material-symbols-outlined text-[15px]">storefront</span>
-                <span>{order.storeName}</span>
+                <span>{order.storeName || store?.name}</span>
               </button>
             </div>
             {order.timerLabel && order.status === 'preparing' && (
@@ -279,11 +311,7 @@ export const OrderDetailScreen: React.FC = () => {
                 ))}
               </div>
 
-              {detailFailed && !currentDetail && (
-                <p className="text-xs text-error">
-                  Mahsulot narxlarini yuklab bo‘lmadi. Sahifani yangilang.
-                </p>
-              )}
+              {detailError && <ErrorRetryBanner message={detailError} onRetry={reloadDetail} />}
 
               {order.note && (
                 <div className="p-3 rounded-xl bg-amber-50 dark:bg-amber-950/40 border border-amber-200/70 dark:border-amber-800/50 flex items-start gap-2.5">
@@ -310,15 +338,15 @@ export const OrderDetailScreen: React.FC = () => {
                 </h3>
                 <span
                   className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-xs font-semibold ${
-                    order.isPaid
+                    isPaid
                       ? 'bg-emerald-50 dark:bg-emerald-950/50 text-emerald-700 dark:text-emerald-300'
                       : 'bg-surface-container dark:bg-slate-800 text-on-surface-variant'
                   }`}
                 >
                   <span className="material-symbols-outlined text-[15px]">
-                    {order.isPaid ? 'verified' : 'payments'}
+                    {isPaid ? 'verified' : 'payments'}
                   </span>
-                  {order.paymentMethod}
+                  {payment ? `${payment.method} • ${payment.label}` : order.paymentMethod}
                 </span>
               </div>
 
@@ -360,24 +388,70 @@ export const OrderDetailScreen: React.FC = () => {
                   <span>Jami mijoz to‘lovi</span>
                   <span className="tabular-nums">{formatSum(order.totalAmount)} so‘m</span>
                 </div>
-                {settlement && !isCancelled && (
+                {settlement && (
                   <>
                     <div className="h-px bg-surface-container dark:bg-slate-800 my-1" />
-                    <div className="flex items-center justify-between text-on-surface-variant dark:text-slate-300">
-                      <span>Platforma xizmat haqi</span>
-                      <span className="font-semibold tabular-nums">
-                        {settlement.platform_fee > 0
-                          ? `-${formatSum(settlement.platform_fee)} so‘m`
-                          : 'olinmaydi'}
-                      </span>
-                    </div>
-                    <div className="flex items-center justify-between text-sm font-bold text-primary dark:text-emerald-400">
-                      <span>Do‘konga tegadigan summa</span>
-                      <span className="tabular-nums">{formatSum(settlement.net_amount)} so‘m</span>
-                    </div>
-                    <p className="text-[11px] text-outline">
-                      Yetkazib berish puli do‘konga tegmaydi, mahsulot tannarxi ayirilmagan.
-                    </p>
+                    {payout && (
+                      <div className="flex items-center justify-between text-on-surface-variant dark:text-slate-300">
+                        <span>Platforma hisobi</span>
+                        <span
+                          className={`px-2 py-0.5 rounded-md text-[11px] font-semibold ${PAYOUT_TONES[payout.tone]}`}
+                        >
+                          {payout.label}
+                        </span>
+                      </div>
+                    )}
+                    {!noPayout && (
+                      <>
+                        <div className="flex items-center justify-between text-on-surface-variant dark:text-slate-300">
+                          <span>
+                            Platforma xizmat haqi
+                            {formatRate(settlement.platform_fee_percent) &&
+                              ` (${formatRate(settlement.platform_fee_percent)})`}
+                          </span>
+                          <span className="font-semibold tabular-nums">
+                            {settlement.platform_fee > 0
+                              ? `-${formatSum(settlement.platform_fee)} so‘m`
+                              : 'olinmaydi'}
+                          </span>
+                        </div>
+                        <div className="flex items-center justify-between text-sm font-bold text-primary dark:text-emerald-400">
+                          <span>Do‘konga tegadigan summa</span>
+                          <span className="tabular-nums">{formatSum(settlement.net_amount)} so‘m</span>
+                        </div>
+                        {!!settlement.paid_amount && (
+                          <div className="flex items-center justify-between text-on-surface-variant dark:text-slate-300">
+                            <span>Shundan to‘langan</span>
+                            <span className="font-semibold tabular-nums">{formatSum(settlement.paid_amount)} so‘m</span>
+                          </div>
+                        )}
+                        {!!settlement.pending_amount && (
+                          <div className="flex items-center justify-between text-amber-700 dark:text-amber-400">
+                            <span>Kutilayotgan qoldiq</span>
+                            <span className="font-semibold tabular-nums">
+                              {formatSum(settlement.pending_amount)} so‘m
+                            </span>
+                          </div>
+                        )}
+                        {settlement.settlement_id && (
+                          <button
+                            type="button"
+                            onClick={() =>
+                              navigate('settlement-detail', {
+                                storeId: order.storeId,
+                                settlementId: String(settlement.settlement_id),
+                              })
+                            }
+                            className="text-xs font-semibold text-primary dark:text-emerald-400 hover:underline cursor-pointer"
+                          >
+                            To‘lov tafsilotini ochish
+                          </button>
+                        )}
+                        <p className="text-[11px] text-outline">
+                          Yetkazib berish va servis haqi do‘konga tegmaydi, mahsulot tannarxi ayirilmagan.
+                        </p>
+                      </>
+                    )}
                   </>
                 )}
               </div>
@@ -495,7 +569,7 @@ export const OrderDetailScreen: React.FC = () => {
                   </button>
                   <button
                     type="button"
-                    onClick={() => updateOrderStatus(order.id, 'preparing')}
+                    onClick={() => void changeStatus('preparing')}
                     className="h-12 rounded-xl bg-primary hover:bg-primary-container text-on-primary text-xs font-bold flex items-center justify-center gap-1.5 shadow-sm cursor-pointer"
                   >
                     <span className="material-symbols-outlined text-[18px]">check_circle</span>
@@ -507,7 +581,7 @@ export const OrderDetailScreen: React.FC = () => {
               {order.status === 'preparing' && (
                 <button
                   type="button"
-                  onClick={() => updateOrderStatus(order.id, 'ready')}
+                  onClick={() => void changeStatus('ready')}
                   className="w-full h-12 rounded-xl bg-blue-700 hover:bg-blue-800 text-white text-sm font-bold flex items-center justify-center gap-2 shadow-sm cursor-pointer"
                 >
                   <span className="material-symbols-outlined text-[20px]">done_all</span>
@@ -518,7 +592,7 @@ export const OrderDetailScreen: React.FC = () => {
               {order.status === 'ready' && (
                 <button
                   type="button"
-                  onClick={() => updateOrderStatus(order.id, 'delivering')}
+                  onClick={() => void changeStatus('delivering')}
                   className="w-full h-12 rounded-xl bg-purple-700 hover:bg-purple-800 text-white text-sm font-bold flex items-center justify-center gap-2 shadow-sm cursor-pointer"
                 >
                   <span className="material-symbols-outlined text-[20px]">handshake</span>
@@ -529,7 +603,7 @@ export const OrderDetailScreen: React.FC = () => {
               {order.status === 'delivering' && (
                 <button
                   type="button"
-                  onClick={() => updateOrderStatus(order.id, 'delivered')}
+                  onClick={() => void changeStatus('delivered')}
                   className="w-full h-12 rounded-xl bg-emerald-700 hover:bg-emerald-800 text-white text-sm font-bold flex items-center justify-center gap-2 shadow-sm cursor-pointer"
                 >
                   <span className="material-symbols-outlined text-[20px]">task_alt</span>
@@ -609,7 +683,7 @@ export const OrderDetailScreen: React.FC = () => {
               <button
                 type="button"
                 onClick={() => {
-                  updateOrderStatus(order.id, 'cancelled', `Sabab: ${rejectReason}`);
+                  void changeStatus('cancelled', `Sabab: ${rejectReason}`);
                   setRejectOpen(false);
                 }}
                 className="h-11 rounded-xl bg-error text-on-error text-xs font-bold cursor-pointer"

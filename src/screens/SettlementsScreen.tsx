@@ -1,33 +1,18 @@
-import { getTashkentTodayIso } from '../utils/expenseMeta';
-import React, { useCallback, useEffect, useState } from 'react';
+import React, { useState } from 'react';
 import { EmptyStateCard, ErrorRetryBanner } from '../components/ApiStateNotice';
 import { AppShell } from '../components/AppShell';
+import { Pager } from '../components/Pager';
 import { KpiRowSkeleton, ListRowSkeleton } from '../components/Skeleton';
 import { useApp } from '../context/AppContext';
-import { formatDateShort, formatDateTime, formatSum } from '../data/seedData';
+import { formatDateTime, formatSum } from '../data/seedData';
+import { useServerData } from '../hooks/useServerData';
+import { financeAnalyticsApi } from '../services/financeAnalyticsApi';
+import { getTashkentTodayIso, UZ_MONTH_NAMES } from '../utils/expenseMeta';
+import { formatRate } from '../utils/orderPayment';
 import { payoutMethodLabel, payoutStatusLabel } from '../utils/settlementLabels';
-import { getReadableErrorMessage } from '../services/apiClient';
-import {
-  financeAnalyticsApi,
-  SettlementsDashboardDto,
-  SettlementsHistoryDto,
-  UnsettledOrdersDto,
-} from '../services/financeAnalyticsApi';
+import { periodLabel as labelOf, shiftPeriod } from '../utils/settlementPeriod';
 
-const UZ_MONTHS = [
-  'Yanvar',
-  'Fevral',
-  'Mart',
-  'Aprel',
-  'May',
-  'Iyun',
-  'Iyul',
-  'Avgust',
-  'Sentabr',
-  'Oktabr',
-  'Noyabr',
-  'Dekabr',
-];
+const HISTORY_LIMIT = 10;
 
 const MONTH_STATUS_META: Record<
   string,
@@ -52,43 +37,30 @@ const MONTH_STATUS_META: Record<
 };
 
 export const SettlementsScreen: React.FC = () => {
-  const { stores, selectedStoreId, navigate } = useApp();
+  const { stores, selectedStoreId, navigate, settlementPeriod, setSettlementPeriod } = useApp();
   const store = stores.find((s) => s.id === selectedStoreId) || stores[0];
+  const storeId = store?.id;
 
-  const [currentYear, currentMonth] = getTashkentTodayIso().split('-').map(Number);
-  const [year, setYear] = useState<number>(currentYear);
-  const [month, setMonth] = useState<number | 'all'>(currentMonth);
-  const [dashboard, setDashboard] = useState<SettlementsDashboardDto | null>(null);
-  const [history, setHistory] = useState<SettlementsHistoryDto | null>(null);
-  const [unsettled, setUnsettled] = useState<UnsettledOrdersDto | null>(null);
-  const [loading, setLoading] = useState<boolean>(true);
-  const [error, setError] = useState<string | null>(null);
+  const today = getTashkentTodayIso();
+  const [currentYear, currentMonth] = today.split('-').map(Number);
+  // "Barcha davr" faqat kutilayotganlar ro‘yxatida bor: bu yerda joriy yil ko‘rsatiladi.
+  const year = settlementPeriod.year === 'all' ? currentYear : settlementPeriod.year;
+  const month = settlementPeriod.year === 'all' ? 'all' : settlementPeriod.month;
 
-  const loadSettlements = useCallback(async () => {
-    if (!store) return;
-    setLoading(true);
-    setError(null);
-    try {
-      const [dash, hist, un] = await Promise.all([
-        financeAnalyticsApi.getSettlements(store.id, year, month),
-        financeAnalyticsApi.getSettlementsHistory(store.id, { year, month, page: 1, limit: 25 }),
-        financeAnalyticsApi
-          .getUnsettledOrders(store.id, { year, month, page: 1, limit: 10 })
-          .catch(() => null),
-      ]);
-      setDashboard(dash);
-      setHistory(hist);
-      setUnsettled(un);
-    } catch (err) {
-      setError(getReadableErrorMessage(err, 'Hisob-kitob ma’lumotlarini yuklab bo‘lmadi'));
-    } finally {
-      setLoading(false);
-    }
-  }, [store, year, month]);
-
-  useEffect(() => {
-    void loadSettlements();
-  }, [loadSettlements]);
+  const periodKey = `${storeId}|${year}|${month}`;
+  const dashboardState = useServerData(
+    storeId ? periodKey : null,
+    (signal) => financeAnalyticsApi.getSettlements(storeId!, year, month, signal),
+    { errorText: 'Hisob-kitob ma’lumotlarini yuklab bo‘lmadi' }
+  );
+  const [historyPage, setHistoryPage] = useState({ scope: periodKey, page: 1 });
+  const page = historyPage.scope === periodKey ? historyPage.page : 1;
+  const historyState = useServerData(
+    storeId ? `${periodKey}|${page}` : null,
+    (signal) =>
+      financeAnalyticsApi.getSettlementsHistory(storeId!, { year, month, page, limit: HISTORY_LIMIT }, signal),
+    { errorText: 'O‘tkazmalar tarixini yuklab bo‘lmadi', scope: periodKey }
+  );
 
   if (!store) {
     return (
@@ -104,38 +76,21 @@ export const SettlementsScreen: React.FC = () => {
     );
   }
 
-  const periodLabel = month === 'all' ? `${year}-yil (Barchasi)` : `${UZ_MONTHS[month - 1]} ${year}`;
+  const periodLabel = labelOf({ year, month });
+  const setMonth = (next: number | 'all') => setSettlementPeriod({ year, month: next });
+  const handlePrev = () => setSettlementPeriod(shiftPeriod({ year, month }, -1, today));
+  const handleNext = () => setSettlementPeriod(shiftPeriod({ year, month }, 1, today));
 
-  const handlePrev = () => {
-    if (month === 'all') {
-      setYear((y) => y - 1);
-      return;
-    }
-    if (month === 1) {
-      setMonth(12);
-      setYear((y) => y - 1);
-    } else {
-      setMonth(month - 1);
-    }
+  const dashboard = dashboardState.data;
+  const payouts = historyState.data?.items ?? [];
+  const historyPages = historyState.data?.pagination;
+  const allPending = dashboard?.all_periods_pending;
+  const unrecorded = dashboard?.unreconciled_completed_order_ids?.length ?? 0;
+
+  const openAllPending = () => {
+    setSettlementPeriod({ year: 'all', month: 'all' });
+    navigate('unsettled-orders', { storeId: store.id });
   };
-
-  const handleNext = () => {
-    if (month === 'all') {
-      setYear((y) => Math.min(currentYear, y + 1));
-      return;
-    }
-    if (year > currentYear || (year === currentYear && month >= currentMonth)) {
-      return;
-    }
-    if (month === 12) {
-      setMonth(1);
-      setYear((y) => y + 1);
-    } else {
-      setMonth(month + 1);
-    }
-  };
-
-  const payouts = history?.items ?? [];
 
   return (
     <AppShell
@@ -181,7 +136,7 @@ export const SettlementsScreen: React.FC = () => {
           <div className="flex items-center gap-1.5">
             <button
               type="button"
-              onClick={() => setMonth(currentMonth)}
+              onClick={() => setMonth(year === currentYear ? currentMonth : 12)}
               className={`h-8 px-3 rounded-lg text-xs font-semibold cursor-pointer ${
                 month !== 'all'
                   ? 'bg-primary text-on-primary'
@@ -204,9 +159,11 @@ export const SettlementsScreen: React.FC = () => {
           </div>
         </div>
 
-        {error && <ErrorRetryBanner message={error} onRetry={loadSettlements} />}
+        {dashboardState.error && (
+          <ErrorRetryBanner message={dashboardState.error} onRetry={dashboardState.reload} />
+        )}
 
-        {loading && !dashboard ? (
+        {dashboardState.isLoading && !dashboard ? (
           <div className="space-y-4">
             <KpiRowSkeleton count={3} />
             <ListRowSkeleton rows={4} />
@@ -257,12 +214,30 @@ export const SettlementsScreen: React.FC = () => {
                 </div>
                 <div className="mt-1 text-[11px] text-on-surface-variant dark:text-slate-400 tabular-nums">
                   {dashboard.summary.unsettled_orders_count} ta buyurtma
-                  {unsettled?.summary?.next_payout_date
-                    ? ` • Keyingi to‘lov: ${formatDateShort(unsettled.summary.next_payout_date)}`
-                    : ''}
                 </div>
               </div>
             </section>
+
+            {allPending && allPending.total_pending_amount > dashboard.summary.total_pending_amount && (
+              <button
+                type="button"
+                onClick={openAllPending}
+                className="w-full p-3.5 rounded-xl bg-amber-50 dark:bg-amber-950/40 text-amber-900 dark:text-amber-200 text-xs text-left flex items-center justify-between gap-3 cursor-pointer"
+              >
+                <span>
+                  Barcha davrlar bo‘yicha kutilayotgan: <b>{formatSum(allPending.total_pending_amount)} so‘m</b> (
+                  {allPending.orders_count} ta buyurtma)
+                </span>
+                <span className="material-symbols-outlined text-[18px]">chevron_right</span>
+              </button>
+            )}
+
+            {unrecorded > 0 && (
+              <p className="p-3.5 rounded-xl bg-surface-container-low dark:bg-slate-800 text-xs text-on-surface-variant dark:text-slate-300">
+                Bu davrda {unrecorded} ta yetkazilgan buyurtma platforma hisobiga yozilmagan va yuqoridagi summalarga
+                kirmagan. Sababini OlibKel ma’muriyatidan so‘rang.
+              </p>
+            )}
 
             {/* Monthly Breakdown */}
             {(dashboard.monthly_breakdown ?? []).length > 0 && (
@@ -286,7 +261,7 @@ export const SettlementsScreen: React.FC = () => {
                       >
                         <div className="flex items-center justify-between gap-2">
                           <span className="text-xs font-bold text-on-surface dark:text-white">
-                            {m.month_name || UZ_MONTHS[m.month - 1]}
+                            {m.month_name || UZ_MONTH_NAMES[m.month - 1]}
                           </span>
                           <span className={`text-[10px] font-bold px-2 py-0.5 rounded-md ${meta.className}`}>
                             {meta.label}
@@ -321,11 +296,15 @@ export const SettlementsScreen: React.FC = () => {
                   </p>
                 </div>
                 <span className="text-xs font-semibold text-on-surface-variant dark:text-slate-400 tabular-nums">
-                  {payouts.length} ta
+                  {historyPages ? `${historyPages.total_items} ta` : ''}
                 </span>
               </div>
 
-              {payouts.length === 0 ? (
+              {historyState.error ? (
+                <ErrorRetryBanner message={historyState.error} onRetry={historyState.reload} />
+              ) : !historyState.data ? (
+                <ListRowSkeleton rows={3} />
+              ) : payouts.length === 0 ? (
                 <EmptyStateCard
                   icon="receipt_long"
                   title="To‘lov o‘tkazmalari topilmadi"
@@ -365,16 +344,22 @@ export const SettlementsScreen: React.FC = () => {
                           {formatSum(item.net_paid_amount)}
                         </div>
                         <div className="text-[11px] text-on-surface-variant dark:text-slate-400">
-                          Platforma haqi: {formatSum(item.platform_fee)} • {formatDateTime(item.paid_at)}
+                          Platforma haqi: {formatSum(item.platform_fee)}
+                          {formatRate(item.platform_fee_percent) && ` (${formatRate(item.platform_fee_percent)})`} • {formatDateTime(item.paid_at)}
                         </div>
                       </div>
                     </button>
                   ))}
                 </div>
               )}
+              <Pager
+                info={historyPages}
+                disabled={historyState.isLoading}
+                onPage={(next) => setHistoryPage({ scope: periodKey, page: next })}
+              />
             </section>
           </>
-        ) : (
+        ) : dashboardState.error ? null : (
           <EmptyStateCard
             icon="account_balance_wallet"
             title="Hisob-kitob ma’lumoti mavjud emas"

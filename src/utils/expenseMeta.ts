@@ -232,7 +232,7 @@ export function getFrequencyLabelUz(frequency: string | null | undefined): strin
 }
 
 export function getPaymentMethodLabel(method: ExpensePaymentMethod | string | null | undefined): string {
-  if (!method) return 'Ko‘rsatilmagan';
+  if (!method || method === 'unspecified') return 'Ko‘rsatilmagan';
   const found = PAYMENT_METHODS.find((m) => m.id === method);
   if (found) return found.label;
   return String(method);
@@ -338,91 +338,59 @@ export const countActiveExpenseFilters = (filters: ExpenseFilterState): number =
   return count;
 };
 
-export const filterAndSortExpenses = (
-  list: ExpenseItem[],
-  filters: ExpenseFilterState,
-  monthKey?: string,
-  searchQuery?: string,
-  todayIso: string = getTashkentTodayIso()
-): ExpenseItem[] => {
-  const q = (searchQuery || '').trim().toLowerCase();
-  const minVal = filters.minAmount.trim() ? Number(filters.minAmount.replace(/[^\d.]/g, '')) : null;
-  const maxVal = filters.maxAmount.trim() ? Number(filters.maxAmount.replace(/[^\d.]/g, '')) : null;
-  const currentMonth = todayIso.slice(0, 7);
-  const prevMonth = shiftMonthKey(currentMonth, -1);
-  const weekFrom = addDaysIso(todayIso, -6);
-
-  const filtered = list.filter((exp) => {
-    const expDate = exp.expenseDateIso || (exp.monthKey ? `${exp.monthKey}-01` : '');
-    const expMonth = exp.monthKey || (expDate ? expDate.slice(0, 7) : '');
-
-    if (filters.datePreset === 'all' && monthKey && expMonth && expMonth !== monthKey) {
-      return false;
-    }
-    if (filters.datePreset === 'today' && expDate !== todayIso) {
-      return false;
-    }
-    if (filters.datePreset === 'week' && (!expDate || expDate < weekFrom || expDate > todayIso)) {
-      return false;
-    }
-    if (filters.datePreset === 'month' && expMonth !== currentMonth) {
-      return false;
-    }
-    if (filters.datePreset === 'prev_month' && expMonth !== prevMonth) {
-      return false;
-    }
-    if (filters.datePreset === 'custom') {
-      if (filters.startDate && (!expDate || expDate < filters.startDate)) return false;
-      if (filters.endDate && (!expDate || expDate > filters.endDate)) return false;
-    }
-    if (filters.categoryIds.length > 0) {
-      const idMatch = exp.categoryId && filters.categoryIds.includes(exp.categoryId);
-      if (!idMatch) return false;
-    }
-    if (filters.paymentMethods.length > 0) {
-      if (!exp.paymentMethod || !filters.paymentMethods.includes(exp.paymentMethod)) {
-        return false;
-      }
-    }
-    if (filters.recurringFilter === 'recurring' && !exp.isRecurring) {
-      return false;
-    }
-    if (filters.recurringFilter === 'one_time' && exp.isRecurring) {
-      return false;
-    }
-    if (filters.createdBy !== 'all' && (exp.createdByName || '') !== filters.createdBy) {
-      return false;
-    }
-    if (minVal !== null && Number.isFinite(minVal) && exp.amount < minVal) {
-      return false;
-    }
-    if (maxVal !== null && Number.isFinite(maxVal) && maxVal > 0 && exp.amount > maxVal) {
-      return false;
-    }
-    if (
-      q &&
-      !exp.title.toLowerCase().includes(q) &&
-      !(exp.note || '').toLowerCase().includes(q) &&
-      !(exp.voucherNumber || '').toLowerCase().includes(q) &&
-      !(exp.categoryLabel || '').toLowerCase().includes(q)
-    ) {
-      return false;
-    }
-    return true;
-  });
-
-  const sorted = [...filtered];
-  if (filters.sortBy === 'amount_desc') {
-    sorted.sort((a, b) => b.amount - a.amount);
-  } else if (filters.sortBy === 'amount_asc') {
-    sorted.sort((a, b) => a.amount - b.amount);
-  } else if (filters.sortBy === 'oldest') {
-    sorted.sort((a, b) => (a.expenseDateIso || '').localeCompare(b.expenseDateIso || '') || Number(a.id) - Number(b.id));
-  } else {
-    sorted.sort((a, b) => (b.expenseDateIso || '').localeCompare(a.expenseDateIso || '') || Number(b.id) - Number(a.id));
-  }
-  return sorted;
+const amountParam = (value: string): number | undefined => {
+  const digits = value.replace(/[^\d.]/g, '');
+  const parsed = Number(digits);
+  return digits && Number.isFinite(parsed) ? parsed : undefined;
 };
+
+/** Filtr oynasini qo‘llashdan oldingi tekshiruv; hammasi joyida bo‘lsa null. */
+export function expenseFilterProblem(filters: ExpenseFilterState): string | null {
+  if (filters.datePreset === 'custom') {
+    if (!filters.startDate || !filters.endDate) return 'Boshlanish va tugash sanasini tanlang';
+    if (filters.startDate > filters.endDate) return 'Boshlanish sanasi tugash sanasidan keyin';
+  }
+  const min = amountParam(filters.minAmount);
+  const max = amountParam(filters.maxAmount);
+  if (min !== undefined && max !== undefined && min > max) return 'Eng kam summa eng ko‘p summadan katta';
+  return null;
+}
+
+/** Tanlangan davr, ikkala sana ham Toshkent bo‘yicha. */
+export function expenseDateRange(
+  filters: ExpenseFilterState,
+  monthKey: string,
+  todayIso: string = getTashkentTodayIso()
+): { from?: string; to?: string } {
+  const month = todayIso.slice(0, 7);
+  switch (filters.datePreset) {
+    case 'today':
+      return { from: todayIso, to: todayIso };
+    case 'week':
+      return { from: addDaysIso(todayIso, -6), to: todayIso };
+    case 'month':
+      return getMonthRange(month) ?? {};
+    case 'prev_month':
+      return getMonthRange(shiftMonthKey(month, -1)) ?? {};
+    case 'custom':
+      return { from: filters.startDate || undefined, to: filters.endDate || undefined };
+    default:
+      return getMonthRange(monthKey) ?? {};
+  }
+}
+
+/** Sanadan tashqari filtrlar: ro‘yxat, tahlil va eksport serverga aynan bir xil parametr yuboradi. */
+export function expenseFilterQuery(filters: ExpenseFilterState, search = '') {
+  return {
+    search: search.trim() || undefined,
+    category_id: filters.categoryIds.length ? filters.categoryIds.join(',') : undefined,
+    payment_method: filters.paymentMethods.length ? filters.paymentMethods.join(',') : undefined,
+    min_amount: amountParam(filters.minAmount),
+    max_amount: amountParam(filters.maxAmount),
+    recurring: filters.recurringFilter === 'all' ? undefined : filters.recurringFilter,
+    created_by: filters.createdBy === 'all' ? undefined : Number(filters.createdBy),
+  };
+}
 
 const AUDIT_ACTION_LABELS: Record<string, string> = {
   create: 'Yaratildi',
@@ -473,30 +441,6 @@ export function formatAuditEntrySummary(entry: ExpenseAuditEntryDto): string {
     parts.push(`Sabab: ${entry.reason}`);
   }
   return parts.join(' • ') || getAuditActionLabel(entry.action);
-}
-
-function escapeCsvCell(val: string | number | null | undefined): string {
-  const s = val === null || val === undefined ? '' : String(val);
-  if (/[",\n\r]/.test(s)) {
-    return `"${s.replace(/"/g, '""')}"`;
-  }
-  return s;
-}
-
-export function buildExpensesCsv(items: ExpenseItem[]): string {
-  const header = ['ID', 'Nomi', 'Kategoriya', 'Summa (UZS)', 'To‘lov usuli', 'Sana', 'Takroriy', 'Yaratgan', 'Izoh'];
-  const rows = items.map((e) => [
-    e.id,
-    e.title,
-    e.categoryLabel || '',
-    e.amount,
-    getPaymentMethodLabel(e.paymentMethod),
-    e.expenseDateIso || e.dateLabel,
-    e.isRecurring ? 'Ha' : 'Yo‘q',
-    e.createdByName || '',
-    e.note || '',
-  ]);
-  return '\uFEFF' + [header, ...rows].map((row) => row.map(escapeCsvCell).join(',')).join('\r\n');
 }
 
 export function buildRecurringIcs(items: RecurringExpense[], storeName: string): string {

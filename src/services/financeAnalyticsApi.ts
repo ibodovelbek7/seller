@@ -11,6 +11,8 @@ export interface SettlementsDashboardDto {
     unsettled_orders_count: number;
     currency: string;
   };
+  /** Hamma davr bo‘yicha qoldiq: o‘tgan yilgi qarz yanvarda ko‘rinmay qolmasin. */
+  all_periods_pending?: { orders_count: number; total_pending_amount: number };
   monthly_breakdown: Array<{
     year: number;
     month: number;
@@ -33,41 +35,69 @@ export interface SettlementPayoutItemDto {
   linked_orders_count: number;
   gross_amount: number;
   platform_fee: number;
+  /** To‘lov paytida ushlangan haqning ulushi, bugungi tarif emas. */
+  platform_fee_percent?: number | null;
   net_paid_amount: number;
   status: string;
   paid_at: string;
   payment_method: string;
   reference_number: string | null;
   bank_card_masked: string | null;
+  destination?: { bank_name?: string | null; mfo?: string | null } | null;
+  note?: string | null;
 }
+
+export interface SettlementOrderDto {
+  order_id: number;
+  order_number: string;
+  order_amount: number;
+  platform_fee: number;
+  platform_fee_percent?: number | null;
+  discount_amount?: number;
+  /** Yetkazib berish puli mijoz va platforma o‘rtasida, do‘kon hisobiga kirmaydi. */
+  delivery_fee?: number;
+  delivery_subsidy?: number;
+  net_amount: number;
+  paid_amount: number;
+  net_payable_amount: number;
+  completed_at: string | null;
+  settlement_id: number | null;
+  status: string;
+  payout_state?: 'paid' | 'partially_paid' | 'unpaid';
+  accounting_difference: number;
+}
+
+export interface FinancePagination {
+  current_page: number;
+  total_pages: number;
+  total_items: number;
+  limit: number;
+  has_next: boolean;
+}
+
+export type UnsettledStatus = 'all' | 'unpaid' | 'partially_paid';
+export type UnsettledSort = 'newest' | 'oldest' | 'amount_desc' | 'amount_asc';
 
 export interface SettlementsHistoryDto {
   items: SettlementPayoutItemDto[];
-  pagination: {
-    current_page: number;
-    total_pages: number;
-    total_items: number;
-    limit: number;
-    has_next: boolean;
-  };
+  pagination: FinancePagination;
   period_basis: string;
 }
 
 export interface SettlementDetailDto {
   settlement: SettlementPayoutItemDto;
-  orders: Array<{
-    order_id: number;
-    order_number: string;
-    order_amount: number;
+  orders: SettlementOrderDto[];
+  /** Eski serverda bo‘lmasligi mumkin: unda hamma buyurtma birdan keladi. */
+  pagination?: FinancePagination;
+  orders_summary?: {
+    orders_count: number;
+    gross_amount: number;
     platform_fee: number;
+    discount_amount: number;
     net_amount: number;
     paid_amount: number;
-    net_payable_amount: number;
-    completed_at: string;
-    settlement_id: number | null;
-    status: string;
-    accounting_difference: number;
-  }>;
+  };
+  delivery?: { charged_to_store: number; customers_paid: number; platform_subsidy: number };
   reconciliation: {
     linked_order_paid_amount: number;
     payout_difference: number;
@@ -78,28 +108,14 @@ export interface UnsettledOrdersDto {
   summary: {
     unsettled_orders_count: number;
     total_pending_amount: number;
+    gross_amount?: number;
+    platform_fee?: number;
+    discount_amount?: number;
+    paid_amount?: number;
     next_payout_date: string | null;
   };
-  items: Array<{
-    order_id: number;
-    order_number: string;
-    order_amount: number;
-    platform_fee: number;
-    net_amount: number;
-    paid_amount: number;
-    net_payable_amount: number;
-    completed_at: string;
-    settlement_id: number | null;
-    status: string;
-    accounting_difference: number;
-  }>;
-  pagination: {
-    current_page: number;
-    total_pages: number;
-    total_items: number;
-    limit: number;
-    has_next: boolean;
-  };
+  items: SettlementOrderDto[];
+  pagination: FinancePagination;
   period_basis: string;
   unreconciled_completed_order_ids: number[];
 }
@@ -220,49 +236,66 @@ export const financeAnalyticsApi = {
   getSettlements(
     storeId: number | string,
     year: number,
-    month: number | 'all' = 'all'
+    month: number | 'all' = 'all',
+    signal?: AbortSignal
   ): Promise<SettlementsDashboardDto> {
     return apiEnvelope<SettlementsDashboardDto>(`/api/v1/stores/${storeId}/finance/settlements`, {
       query: { year, month },
+      signal,
     });
   },
 
   getSettlementsHistory(
     storeId: number | string,
-    params: { year: number; month?: number | 'all'; page?: number; limit?: number }
+    params: { year?: number; month?: number | 'all'; page?: number; limit?: number },
+    signal?: AbortSignal
   ): Promise<SettlementsHistoryDto> {
     return apiEnvelope<SettlementsHistoryDto>(
       `/api/v1/stores/${storeId}/finance/settlements/history`,
-      { query: params }
+      { query: params, signal }
     );
   },
 
   getSettlementDetail(
     storeId: number | string,
-    settlementId: number
+    settlementId: number,
+    params: { page: number; limit: number },
+    signal?: AbortSignal
   ): Promise<SettlementDetailDto> {
     return apiEnvelope<SettlementDetailDto>(
-      `/api/v1/stores/${storeId}/finance/settlements/${settlementId}`
+      `/api/v1/stores/${storeId}/finance/settlements/${settlementId}`,
+      { query: params, signal }
     );
   },
 
   getUnsettledOrders(
     storeId: number | string,
-    params: { year: number; month?: number | 'all'; page?: number; limit?: number }
+    params: {
+      year?: number;
+      month?: number | 'all';
+      search?: string;
+      status?: UnsettledStatus;
+      sort?: UnsettledSort;
+      page?: number;
+      limit?: number;
+    },
+    signal?: AbortSignal
   ): Promise<UnsettledOrdersDto> {
     return apiEnvelope<UnsettledOrdersDto>(
       `/api/v1/stores/${storeId}/finance/unsettled-orders`,
-      { query: params }
+      { query: params, signal }
     );
   },
 
   getFinanceOverview(
     storeId: number | string,
     year: number,
-    month: number | 'all' = 'all'
+    month: number | 'all' = 'all',
+    signal?: AbortSignal
   ): Promise<FinanceOverviewDto> {
     return apiEnvelope<FinanceOverviewDto>(`/api/v1/stores/${storeId}/finance/overview`, {
       query: { year, month },
+      signal,
     });
   },
 
@@ -272,38 +305,47 @@ export const financeAnalyticsApi = {
       period?: 'today' | 'week' | 'month' | 'year' | 'custom';
       from?: string;
       to?: string;
-    }
+    },
+    signal?: AbortSignal
   ): Promise<StoreAnalyticsDto> {
     return apiEnvelope<StoreAnalyticsDto>(`/api/v1/stores/${storeId}/analytics`, {
       query: params,
+      signal,
     });
   },
 
-  getMultiStoreAnalytics(params: {
-    period?: 'today' | 'week' | 'month' | 'year' | 'custom';
-    from?: string;
-    to?: string;
-  }): Promise<MultiStoreAnalyticsDto> {
+  getMultiStoreAnalytics(
+    params: {
+      period?: 'today' | 'week' | 'month' | 'year' | 'custom';
+      from?: string;
+      to?: string;
+    },
+    signal?: AbortSignal
+  ): Promise<MultiStoreAnalyticsDto> {
     return apiEnvelope<MultiStoreAnalyticsDto>('/api/v1/analytics/multi-store', {
       query: params,
+      signal,
     });
   },
 
   getProfitLoss(
     storeId: number | string,
-    params: { from: string; to: string }
+    params: { from: string; to: string },
+    signal?: AbortSignal
   ): Promise<Record<string, unknown>> {
     return apiEnvelope(`/api/v1/stores/${storeId}/finance/profit-loss`, {
       query: {
         from: params.from,
         to: params.to,
       },
+      signal,
     });
   },
 
   getProfitLossLines(
     storeId: number | string,
-    params: { from: string; to: string; kind?: string; page?: number; limit?: number }
+    params: { from: string; to: string; kind?: string; page?: number; limit?: number },
+    signal?: AbortSignal
   ): Promise<Record<string, unknown>> {
     return apiEnvelope(`/api/v1/stores/${storeId}/finance/profit-loss/lines`, {
       query: {
@@ -313,6 +355,7 @@ export const financeAnalyticsApi = {
         page: params.page,
         limit: params.limit,
       },
+      signal,
     });
   },
 };

@@ -566,8 +566,10 @@ export interface ExpenseFilterState {
   endDate: string;
   minAmount: string;
   maxAmount: string;
-  paymentMethods: ExpensePaymentMethod[];
+  /** `unspecified` — eski, to‘lov usuli yozilmagan xarajatlar. */
+  paymentMethods: (ExpensePaymentMethod | 'unspecified')[];
   recurringFilter: 'all' | 'one_time' | 'recurring';
+  /** Kiritgan foydalanuvchi ID si yoki 'all'. */
   createdBy: string;
   sortBy: 'newest' | 'oldest' | 'amount_desc' | 'amount_asc';
 }

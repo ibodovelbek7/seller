@@ -1,13 +1,17 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { DEFAULT_EXPENSE_FILTERS, useApp } from '../context/AppContext';
+import { useServerData } from '../hooks/useServerData';
+import { expensesApi } from '../services/expensesApi';
 import { ExpenseFilterState, ExpensePaymentMethod } from '../types';
 import {
-  filterAndSortExpenses,
+  expenseFilterProblem,
   formatMonthLabelUz,
   getTashkentMonthKey,
   PAYMENT_METHODS,
   shiftMonthKey,
 } from '../utils/expenseMeta';
+
+const UNSPECIFIED_METHOD = { id: 'unspecified' as const, label: 'Ko‘rsatilmagan', icon: 'help' };
 
 export const ExpenseFilterModal: React.FC = () => {
   const {
@@ -16,10 +20,7 @@ export const ExpenseFilterModal: React.FC = () => {
     expenseFilters,
     setExpenseFilters,
     expenseCategories,
-    expenses,
     selectedStoreId,
-    staffMembers,
-    ownerProfile,
   } = useApp();
 
   const [draft, setDraft] = useState<ExpenseFilterState>(expenseFilters);
@@ -38,22 +39,13 @@ export const ExpenseFilterModal: React.FC = () => {
   const currentMonthKey = getTashkentMonthKey();
   const prevMonthKey = shiftMonthKey(currentMonthKey, -1);
 
-  const staffActors = useMemo(() => {
-    const names = new Set<string>();
-    if (ownerProfile.shortName) names.add(ownerProfile.shortName);
-    staffMembers
-      .filter((s) => s.storeId === selectedStoreId)
-      .forEach((s) => names.add(s.fullName));
-    expenses
-      .filter((e) => e.storeId === selectedStoreId && e.createdByName)
-      .forEach((e) => names.add(e.createdByName as string));
-    return ['all', ...Array.from(names)];
-  }, [ownerProfile.shortName, staffMembers, expenses, selectedStoreId]);
-
-  const matchingCount = useMemo(() => {
-    const storeExps = expenses.filter((e) => e.storeId === selectedStoreId);
-    return filterAndSortExpenses(storeExps, draft).length;
-  }, [expenses, selectedStoreId, draft]);
+  // Xarajat kiritganlar serverdan keladi: birinchi sahifadagilar bilan cheklanmaydi.
+  const { data: creatorSource } = useServerData(
+    expenseFilterOpen && selectedStoreId ? `${selectedStoreId}` : null,
+    (signal) => expensesApi.getExpenses(selectedStoreId, { page: 1, limit: 1 }, signal)
+  );
+  const creators = creatorSource?.creators ?? [];
+  const problem = expenseFilterProblem(draft);
 
   if (!expenseFilterOpen) return null;
 
@@ -66,7 +58,7 @@ export const ExpenseFilterModal: React.FC = () => {
     }));
   };
 
-  const toggleMethod = (method: ExpensePaymentMethod) => {
+  const toggleMethod = (method: ExpensePaymentMethod | 'unspecified') => {
     setDraft((prev) => ({
       ...prev,
       paymentMethods: prev.paymentMethods.includes(method)
@@ -251,11 +243,11 @@ export const ExpenseFilterModal: React.FC = () => {
             </div>
           </section>
 
-          {/* 4. Payment Methods (all 6 server enums) */}
+          {/* 4. Payment Methods  */}
           <section className="space-y-2">
             <h4 className="text-xs font-semibold text-outline">4. To‘lov usuli</h4>
             <div className="grid grid-cols-2 sm:grid-cols-3 gap-2">
-              {PAYMENT_METHODS.map((pm) => {
+              {[...PAYMENT_METHODS, UNSPECIFIED_METHOD].map((pm) => {
                 const checked = draft.paymentMethods.includes(pm.id);
                 return (
                   <button
@@ -308,15 +300,16 @@ export const ExpenseFilterModal: React.FC = () => {
             </section>
 
             <section className="space-y-2">
-              <h4 className="text-xs font-semibold text-outline">6. Mas’ul xodim</h4>
+              <h4 className="text-xs font-semibold text-outline">6. Kim kiritgan</h4>
               <select
                 value={draft.createdBy}
                 onChange={(e) => setDraft((prev) => ({ ...prev, createdBy: e.target.value }))}
                 className="w-full h-10 px-3 rounded-xl bg-surface-container-low dark:bg-slate-800 text-xs font-semibold outline-none cursor-pointer"
               >
-                {staffActors.map((actor) => (
-                  <option key={actor} value={actor}>
-                    {actor === 'all' ? 'Barcha mas’ul xodimlar' : actor}
+                <option value="all">Barcha foydalanuvchilar</option>
+                {creators.map((person) => (
+                  <option key={person.id} value={String(person.id)}>
+                    {person.name}
                   </option>
                 ))}
               </select>
@@ -362,10 +355,11 @@ export const ExpenseFilterModal: React.FC = () => {
           <button
             type="button"
             onClick={handleApply}
-            className="flex-1 h-11 rounded-xl bg-primary text-on-primary text-xs font-bold flex items-center justify-center gap-1.5 cursor-pointer tabular-nums shadow-sm"
+            disabled={problem !== null}
+            className="disabled:opacity-50 flex-1 h-11 rounded-xl bg-primary text-on-primary text-xs font-bold flex items-center justify-center gap-1.5 cursor-pointer tabular-nums shadow-sm"
           >
             <span className="material-symbols-outlined text-[17px]">check</span>
-            Filtrlarni qo‘llash ({matchingCount} ta yozuv)
+            {problem ?? 'Filtrlarni qo‘llash'}
           </button>
         </div>
       </div>

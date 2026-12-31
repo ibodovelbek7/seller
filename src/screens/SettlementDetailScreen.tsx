@@ -1,54 +1,53 @@
-import React, { useCallback, useEffect, useState } from 'react';
+import React, { useState } from 'react';
 import { EmptyStateCard, ErrorRetryBanner } from '../components/ApiStateNotice';
 import { AppShell } from '../components/AppShell';
+import { ExportButtons } from '../components/ExportButtons';
+import { Pager } from '../components/Pager';
 import { ListRowSkeleton } from '../components/Skeleton';
 import { useApp } from '../context/AppContext';
 import { formatDateTime, formatSum } from '../data/seedData';
-import { getReadableErrorMessage } from '../services/apiClient';
-import { financeAnalyticsApi, type SettlementDetailDto } from '../services/financeAnalyticsApi';
-import { downloadCsv, payoutMethodLabel, payoutStatusLabel } from '../utils/settlementLabels';
+import { useServerData } from '../hooks/useServerData';
+import { financeAnalyticsApi } from '../services/financeAnalyticsApi';
+import { formatRate } from '../utils/orderPayment';
+import { payoutMethodLabel, payoutStatusLabel } from '../utils/settlementLabels';
 
-/** Bitta platforma to‘lovi: hamma raqam serverdagi to‘lov yozuvidan olinadi. */
+const PAGE_LIMIT = 20;
+const cardClass =
+  'bg-surface-container-lowest dark:bg-slate-900 rounded-2xl p-5 border border-surface-container/80 dark:border-slate-800';
+
+/** Bitta platforma to‘lovi: hamma raqam serverdagi to‘lov va buyurtma yozuvlaridan olinadi. */
 export const SettlementDetailScreen: React.FC = () => {
-  const { selectedStoreId, selectedSettlementId, navigate, showToast } = useApp();
-  const [data, setData] = useState<SettlementDetailDto | null>(null);
-  const [error, setError] = useState<string | null>(null);
-  const [attempt, setAttempt] = useState(0);
-  const retry = useCallback(() => setAttempt((n) => n + 1), []);
+  const { selectedStoreId, selectedSettlementId, navigate } = useApp();
   const payoutId = Number(selectedSettlementId);
   const valid = Boolean(selectedStoreId) && Number.isInteger(payoutId) && payoutId > 0;
+  const scope = `${selectedStoreId}|${payoutId}`;
+  const [pageState, setPageState] = useState({ scope, page: 1 });
+  const page = pageState.scope === scope ? pageState.page : 1;
 
-  useEffect(() => {
-    if (!valid) return;
-    let active = true;
-    setData(null);
-    setError(null);
-    financeAnalyticsApi
-      .getSettlementDetail(selectedStoreId, payoutId)
-      .then((res) => {
-        if (active) setData(res);
-      })
-      .catch((err) => {
-        if (active) setError(getReadableErrorMessage(err, 'To‘lov ma’lumotini yuklab bo‘lmadi'));
-      });
-    return () => {
-      active = false;
-    };
-  }, [valid, selectedStoreId, payoutId, attempt]);
+  const { data, error, errorStatus, isLoading, reload } = useServerData(
+    valid ? `${scope}|${page}` : null,
+    (signal) =>
+      financeAnalyticsApi.getSettlementDetail(selectedStoreId, payoutId, { page, limit: PAGE_LIMIT }, signal),
+    { errorText: 'To‘lov ma’lumotini yuklab bo‘lmadi', scope }
+  );
 
-  if (!valid || error || !data) {
+  if (!valid || errorStatus === 404 || !data) {
     return (
       <AppShell mode="stack" title="To‘lov tafsilotlari">
-        {!valid ? (
+        {!valid || errorStatus === 404 ? (
           <EmptyStateCard
             icon="receipt_long"
-            title="To‘lov tanlanmagan"
-            description="To‘lovni o‘tkazmalar tarixidan tanlang."
+            title={valid ? 'Bu to‘lov topilmadi' : 'To‘lov tanlanmagan'}
+            description={
+              valid
+                ? 'Tanlangan do‘konda bunday raqamli to‘lov yo‘q. To‘lovni o‘tkazmalar tarixidan tanlang.'
+                : 'To‘lovni o‘tkazmalar tarixidan tanlang.'
+            }
             actionLabel="Hisob-kitoblar"
             onAction={() => navigate('settlements')}
           />
         ) : error ? (
-          <ErrorRetryBanner message={error} onRetry={retry} />
+          <ErrorRetryBanner message={error} onRetry={reload} />
         ) : (
           <ListRowSkeleton rows={5} />
         )}
@@ -56,35 +55,47 @@ export const SettlementDetailScreen: React.FC = () => {
     );
   }
 
-  const { settlement, orders, reconciliation } = data;
+  const { settlement, orders, reconciliation, pagination, orders_summary: totals, delivery } = data;
+  const rate = formatRate(settlement.platform_fee_percent);
+  const linkedCount = pagination?.total_items ?? orders.length;
   const rows: { label: string; value: string }[] = [
-    { label: 'Buyurtmalar summasi', value: `${formatSum(settlement.gross_amount)} so‘m` },
-    { label: 'Platforma xizmat haqi', value: `${formatSum(settlement.platform_fee)} so‘m` },
+    { label: 'Mahsulotlar summasi', value: `${formatSum(settlement.gross_amount)} so‘m` },
+    {
+      label: rate ? `Platforma xizmat haqi (amalda ${rate})` : 'Platforma xizmat haqi',
+      value: settlement.platform_fee > 0 ? `-${formatSum(settlement.platform_fee)} so‘m` : 'olinmagan',
+    },
+    ...(totals?.discount_amount
+      ? [{ label: 'Do‘kon chegirmasi', value: `-${formatSum(totals.discount_amount)} so‘m` }]
+      : []),
+    ...(delivery
+      ? [
+          {
+            label: 'Yetkazib berish (logistika)',
+            value:
+              delivery.charged_to_store > 0 ? `-${formatSum(delivery.charged_to_store)} so‘m` : 'do‘kondan olinmagan',
+          },
+        ]
+      : []),
+    ...(delivery?.platform_subsidy
+      ? [{ label: 'Platforma yetkazish subsidiyasi', value: `${formatSum(delivery.platform_subsidy)} so‘m` }]
+      : []),
     { label: 'Buyurtmalar soni', value: `${settlement.orders_count} ta` },
     { label: 'To‘langan vaqti', value: formatDateTime(settlement.paid_at) },
     { label: 'To‘lov usuli', value: payoutMethodLabel(settlement.payment_method) },
-    { label: 'Hisob yoki karta', value: settlement.bank_card_masked || 'ko‘rsatilmagan' },
+    {
+      label: 'Hisob yoki karta',
+      value:
+        [settlement.destination?.bank_name, settlement.bank_card_masked].filter(Boolean).join(', ') ||
+        'ko‘rsatilmagan',
+    },
     { label: 'Tranzaksiya raqami', value: settlement.reference_number || 'ko‘rsatilmagan' },
+    ...(settlement.note ? [{ label: 'Izoh', value: settlement.note }] : []),
   ];
-
-  const handleDownload = () => {
-    downloadCsv(`${settlement.payout_number.replace(/[^\w-]/g, '')}.csv`, [
-      ['Buyurtma', 'Yakunlangan vaqti', 'Mahsulotlar summasi', 'Platforma haqi', 'To‘langan'],
-      ...orders.map((o) => [
-        o.order_number,
-        formatDateTime(o.completed_at),
-        o.order_amount,
-        o.platform_fee,
-        o.paid_amount,
-      ]),
-    ]);
-    showToast('Hisobot yuklab olindi', 'download');
-  };
 
   return (
     <AppShell mode="stack" title="To‘lov tafsilotlari" subtitle={settlement.payout_number}>
       <div className="flex flex-col gap-4 pb-10 max-w-3xl mx-auto">
-        <section className="bg-surface-container-lowest dark:bg-slate-900 rounded-2xl p-5 border border-surface-container/80 dark:border-slate-800 space-y-4">
+        <section className={`${cardClass} space-y-4`}>
           <div className="flex items-start justify-between gap-3">
             <div>
               <div className="text-xs text-on-surface-variant dark:text-slate-400">Do‘konga o‘tkazilgan summa</div>
@@ -97,7 +108,13 @@ export const SettlementDetailScreen: React.FC = () => {
                 </div>
               )}
             </div>
-            <span className="text-[11px] font-semibold px-2.5 py-1 rounded-md bg-emerald-500/10 text-emerald-700 dark:text-emerald-400 shrink-0">
+            <span
+              className={`text-[11px] font-semibold px-2.5 py-1 rounded-md shrink-0 ${
+                settlement.status === 'paid'
+                  ? 'bg-emerald-500/10 text-emerald-700 dark:text-emerald-400'
+                  : 'bg-amber-500/10 text-amber-700 dark:text-amber-400'
+              }`}
+            >
               {payoutStatusLabel(settlement.status)}
             </span>
           </div>
@@ -117,37 +134,59 @@ export const SettlementDetailScreen: React.FC = () => {
           )}
         </section>
 
-        <section className="bg-surface-container-lowest dark:bg-slate-900 rounded-2xl p-5 border border-surface-container/80 dark:border-slate-800">
-          <h3 className="text-sm font-bold text-on-surface dark:text-white">
-            Biriktirilgan buyurtmalar ({orders.length})
-          </h3>
-          <div className="mt-2 divide-y divide-surface-container dark:divide-slate-800">
+        <section className={cardClass}>
+          <h3 className="text-sm font-bold text-on-surface dark:text-white">Biriktirilgan buyurtmalar ({linkedCount})</h3>
+          {error && (
+            <div className="mt-3">
+              <ErrorRetryBanner message={error} onRetry={reload} />
+            </div>
+          )}
+          {linkedCount === 0 && (
+            <p className="mt-3 text-xs text-on-surface-variant dark:text-slate-400">
+              Bu to‘lovga buyurtma biriktirilmagan.
+            </p>
+          )}
+          <div className={`mt-2 divide-y divide-surface-container dark:divide-slate-800 ${isLoading ? 'opacity-50' : ''}`}>
             {orders.map((o) => (
-              <div key={o.order_id} className="py-3 flex items-center justify-between gap-3">
+              <button
+                key={o.order_id}
+                type="button"
+                onClick={() => navigate('order-detail', { orderId: String(o.order_id) })}
+                className="w-full py-3 flex items-center justify-between gap-3 text-left cursor-pointer"
+              >
                 <div className="min-w-0">
                   <div className="text-sm font-bold text-on-surface dark:text-white">{o.order_number}</div>
                   <div className="text-xs text-on-surface-variant dark:text-slate-400">
                     {formatDateTime(o.completed_at)}
                   </div>
+                  <div className="mt-0.5 text-xs text-on-surface-variant dark:text-slate-400 tabular-nums">
+                    {formatSum(o.order_amount)}
+                    {o.platform_fee > 0 &&
+                      `, platforma haqi ${formatSum(o.platform_fee)}${
+                        formatRate(o.platform_fee_percent) && ` (${formatRate(o.platform_fee_percent)})`
+                      }`}
+                    {!!o.discount_amount && `, chegirma ${formatSum(o.discount_amount)}`}
+                  </div>
                 </div>
                 <div className="text-sm font-bold text-on-surface dark:text-white tabular-nums shrink-0">
                   {formatSum(o.paid_amount)} so‘m
                 </div>
-              </div>
+              </button>
             ))}
           </div>
+          <Pager info={pagination} disabled={isLoading} onPage={(next) => setPageState({ scope, page: next })} />
         </section>
 
-        {orders.length > 0 && (
-          <button
-            type="button"
-            onClick={handleDownload}
-            className="w-full h-12 bg-primary text-on-primary text-sm font-bold rounded-xl flex items-center justify-center gap-2 cursor-pointer"
-          >
-            <span className="material-symbols-outlined text-[20px]">download</span>
-            <span>Hisobotni yuklab olish (CSV)</span>
-          </button>
-        )}
+        <section className={`${cardClass} space-y-3`}>
+          <ExportButtons
+            endpoint={`/api/v1/stores/${selectedStoreId}/finance/settlements/${payoutId}/export`}
+            filename={settlement.payout_number.replace(/[^\w-]/g, '')}
+            formats={['pdf', 'xlsx', 'csv']}
+          />
+          <p className="text-[11px] text-on-surface-variant dark:text-slate-400">
+            PDF — OlibKel yozuvlaridan tuzilgan ma’lumotnoma. Bu rasmiy E-faktura emas.
+          </p>
+        </section>
       </div>
     </AppShell>
   );

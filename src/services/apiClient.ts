@@ -326,6 +326,7 @@ async function rawFetch(
   const controller = new AbortController();
   const timer = window.setTimeout(() => controller.abort(), timeoutMs);
   const onExternalAbort = () => controller.abort();
+  if (externalSignal?.aborted) controller.abort();
   externalSignal?.addEventListener('abort', onExternalAbort);
 
   const url = buildUrl(endpoint, query);
@@ -353,6 +354,9 @@ async function rawFetch(
 
     return response;
   } catch (err) {
+    if (externalSignal?.aborted) {
+      throw new ApiClientError(0, 'REQUEST_ABORTED', 'So‘rov bekor qilindi.');
+    }
     if ((err as Error)?.name === 'AbortError') {
       throw new ApiClientError(0, 'REQUEST_TIMEOUT', 'So‘rov vaqti tugadi. Qayta urinib ko‘ring.');
     }
@@ -691,6 +695,7 @@ const ERROR_CODE_LABELS: Record<string, string> = {
     'Bu mahsulot ombor bilan 1:1 bog‘lanmagan. Qoldiqni Ombor bo‘limi yoki stop-list orqali boshqaring',
   WAREHOUSE_PRODUCT_NOT_FOUND: 'Ombor mahsuloti topilmadi',
   WAREHOUSE_INVALID_REQUEST: 'Ombor mahsuloti ma’lumotlari noto‘g‘ri',
+  SETTLEMENT_NOT_FOUND: 'Platforma to‘lovi topilmadi',
   EXPENSE_NOT_FOUND: 'Xarajat topilmadi',
   EXPENSE_CATEGORY_NOT_FOUND: 'Xarajat kategoriyasi topilmadi',
   EXPENSE_CATEGORY_PROTECTED: 'Asosiy tizim kategoriyasini o‘chirib bo‘lmaydi',

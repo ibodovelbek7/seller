@@ -51,9 +51,13 @@ export interface ExpensesListResponseDto {
     this_month_amount: number;
     recurring_monthly_total: number;
     currency: string;
+    /** Do‘kondagi hamma xarajat: "filtrga mos kelmadi" bilan "hali xarajat yo‘q" ni ajratadi. */
+    store_transactions_count?: number;
   };
   items: ExpenseDto[];
   pagination: ExpensePaginationDto;
+  /** Xarajat kiritgan foydalanuvchilar, filtr uchun. */
+  creators?: Array<{ id: number; name: string }>;
 }
 
 export interface ExpenseAuditEntryDto {
@@ -95,6 +99,28 @@ export interface RecurringHistoryResponseDto {
   pagination: ExpensePaginationDto;
 }
 
+/** Butun davr bo‘yicha server hisoblagan ulush. */
+export interface ExpenseShareDto {
+  amount: number;
+  count: number;
+  percentage: number;
+}
+
+/** Ro‘yxat, tahlil va eksport uchun umumiy filtr: hammasi serverda, sahifalashdan oldin qo‘llanadi. */
+export interface ExpenseQuery {
+  search?: string;
+  category_id?: string;
+  payment_method?: string;
+  from?: string;
+  to?: string;
+  min_amount?: number;
+  max_amount?: number;
+  recurring?: 'recurring' | 'one_time';
+  created_by?: number;
+}
+
+export type ExpenseSort = 'newest' | 'oldest' | 'amount_desc' | 'amount_asc';
+
 export interface ExpenseAnalyticsDto {
   period: 'today' | 'week' | 'month' | 'year';
   from: string;
@@ -105,13 +131,18 @@ export interface ExpenseAnalyticsDto {
   total_amount: number;
   previous_period_diff_percent: number | null;
   previous_total_amount?: number;
+  transactions_count?: number;
   by_category: Array<{
     category_id: number;
     name: string;
     amount: number;
+    count?: number;
     percentage: number;
     color: string;
   }>;
+  by_payment_method?: Array<ExpenseShareDto & { payment_method: ServerPaymentMethod | 'unspecified' }>;
+  by_type?: { recurring: ExpenseShareDto; one_time: ExpenseShareDto };
+  by_creator?: Array<ExpenseShareDto & { id: number; name: string }>;
   daily_trend: Array<{
     date: string;
     amount: number;
@@ -141,18 +172,12 @@ export interface ExpenseObligationsResponseDto {
 export const expensesApi = {
   getExpenses(
     storeId: number | string,
-    params?: {
-      search?: string;
-      category_id?: number | 'all';
-      payment_method?: 'all' | ServerPaymentMethod;
-      from?: string;
-      to?: string;
-      page?: number;
-      limit?: number;
-    }
+    params?: ExpenseQuery & { sort?: ExpenseSort; page?: number; limit?: number },
+    signal?: AbortSignal
   ): Promise<ExpensesListResponseDto> {
     return apiEnvelope<ExpensesListResponseDto>(`/api/v1/stores/${storeId}/expenses`, {
-      query: params,
+      query: { ...params },
+      signal,
     });
   },
 
@@ -356,28 +381,27 @@ export const expensesApi = {
 
   getAnalytics(
     storeId: number | string,
-    params?: {
-      period?: 'today' | 'week' | 'month' | 'year';
-      from?: string;
-      to?: string;
-    }
+    params?: ExpenseQuery & { period?: 'today' | 'week' | 'month' | 'year' },
+    signal?: AbortSignal
   ): Promise<ExpenseAnalyticsDto> {
     return apiEnvelope<ExpenseAnalyticsDto>(`/api/v1/stores/${storeId}/expenses/analytics`, {
-      query: params,
+      query: { ...params },
+      signal,
     });
   },
 
-  getMonths(storeId: number | string): Promise<ExpenseMonthsResponseDto> {
-    return apiEnvelope<ExpenseMonthsResponseDto>(`/api/v1/stores/${storeId}/expenses/months`);
+  getMonths(storeId: number | string, signal?: AbortSignal): Promise<ExpenseMonthsResponseDto> {
+    return apiEnvelope<ExpenseMonthsResponseDto>(`/api/v1/stores/${storeId}/expenses/months`, { signal });
   },
 
   getObligations(
     storeId: number | string,
-    params?: { month?: string }
+    params?: { month?: string },
+    signal?: AbortSignal
   ): Promise<ExpenseObligationsResponseDto> {
     return apiEnvelope<ExpenseObligationsResponseDto>(
       `/api/v1/stores/${storeId}/expenses/obligations`,
-      { query: params }
+      { query: params, signal }
     );
   },
 };

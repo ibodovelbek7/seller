@@ -151,6 +151,8 @@ export interface PosSalesHistoryResponseDto {
     unallocated_amount: number;
     payment_data_complete: boolean;
     currency: string;
+    /** Butun foizlar, yig‘indisi 100 (savdo bo‘lmasa hammasi 0). */
+    payment_shares?: Record<'cash_amount' | 'card_amount' | 'debt_amount' | 'unallocated_amount', number>;
   };
   items: PosSalesHistoryItemDto[];
   pagination: {
@@ -422,10 +424,12 @@ export const posApi = {
       to?: string;
       page?: number;
       limit?: number;
-    }
+    },
+    signal?: AbortSignal
   ): Promise<PosSalesHistoryResponseDto> {
     return apiEnvelope<PosSalesHistoryResponseDto>(`/api/v1/stores/${storeId}/pos/sales`, {
       query: params,
+      signal,
     });
   },
 
