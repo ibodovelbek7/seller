@@ -50,7 +50,8 @@ import {
   SellerProfileDataDto,
   SellerStatisticsDto,
 } from '../services/profileNotificationsApi';
-import { PayrollDashboardDto, staffApi } from '../services/staffApi';
+import { PayrollDashboardDto, staffApi, StaffListResponseDto } from '../services/staffApi';
+import { loadAllByOffset, loadAllPages } from '../utils/safeSelection';
 import { StoreListItemDto, StoreUpdateFields, storesApi } from '../services/storesApi';
 import { SupplierDto, warehouseApi, WarehouseInvoiceDto, WarehouseProductDto } from '../services/warehouseApi';
 import { loadAllSuppliers } from '../services/supplierInvoices';
@@ -747,6 +748,18 @@ function mapRecurringExpenseDto(
 
 // Staff, invitation, and role DTO mapping is handled by pure helpers in src/utils/staffHelpers.ts
 
+/** Server bir sahifada ko‘pi bilan 100 ta xodim beradi. */
+async function loadAllStaff(storeId: string): Promise<StaffListResponseDto> {
+  let first: StaffListResponseDto | null = null;
+  const items = await loadAllPages(async (page) => {
+    const res = await staffApi.getStaffList(storeId, { status: 'all', page, limit: 100 });
+    first ??= res;
+    const { limit, total } = res.pagination ?? { limit: 100, total: 0 };
+    return { items: res.items || [], hasNext: page * limit < total };
+  });
+  return { ...first!, items };
+}
+
 function mapWarehouseProductDto(dto: WarehouseProductDto, storeId: string): WarehouseItem {
   const u = (dto.unit || 'dona').toLowerCase();
   const unit: WarehouseItem['unit'] =
@@ -764,7 +777,7 @@ function mapWarehouseProductDto(dto: WarehouseProductDto, storeId: string): Ware
     warehouseItemId: dto.warehouse_item_id || undefined,
     linkedProductId: dto.id || undefined,
     linkedProductIds: dto.id ? [dto.id] : undefined,
-    imageUrl: '',
+    imageUrl: resolveMediaUrl(dto.image_url) || '',
     lastUnitPrice: Number(dto.cost_price ?? 0),
     updatedAt: Date.now(),
   };
@@ -1158,6 +1171,7 @@ interface AppContextValue {
       costPrice?: number;
       sellingPrice?: number;
       categoryId?: number | null;
+      imageFile?: File | null;
     }
   ) => Promise<WarehouseItem | null>;
   updateWarehouseItem: (
@@ -1166,6 +1180,7 @@ interface AppContextValue {
       costPrice?: number;
       sellingPrice?: number;
       expectedQuantity?: number;
+      imageFile?: File;
     }
   ) => Promise<boolean>;
   deleteWarehouseItem: (itemId: string) => Promise<void>;
@@ -1201,6 +1216,10 @@ interface AppContextValue {
     method: 'cash' | 'card' | 'bank_transfer';
     period: string;
     note?: string;
+    voucherNumber?: string;
+    receiptUrl?: string;
+    /** Javob kelmay qayta bosilganda shu kalit ikkinchi to‘lovning oldini oladi. */
+    idempotencyKey?: string;
   }) => Promise<boolean>;
   markNotificationRead: (notificationId: string) => Promise<void>;
   markNotificationsRead: () => Promise<void>;
@@ -1934,26 +1953,17 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       const fetchAllForSlug = async (
         targetSlug: string
       ): Promise<{ items: SellerProductDto[]; categoryById: Map<number, NormalizedProductCategoryRef> }> => {
-        const pageSize = 200;
-        const maxPages = 10;
-        const collected: SellerProductDto[] = [];
         const categoryById = new Map<number, NormalizedProductCategoryRef>();
-        for (let page = 0; page < maxPages; page++) {
-          const skip = page * pageSize;
-          const rawRes = await productsApi.getStoreProducts(targetSlug, {
-            skip,
-            limit: pageSize,
-          });
-          const { items, categories, total } = extractProductListResponse(rawRes);
-          for (const cat of categories) {
+        // Qidiruv, sonlar va filtrlar shu ro‘yxatdan hisoblanadi, shuning uchun hammasi olinadi.
+        const items = await loadAllByOffset<SellerProductDto>(async (skip, limit) => {
+          const rawRes = await productsApi.getStoreProducts(targetSlug, { skip, limit });
+          const page = extractProductListResponse(rawRes);
+          for (const cat of page.categories) {
             categoryById.set(cat.id, cat);
           }
-          collected.push(...items);
-          if (items.length < pageSize || collected.length >= total) {
-            break;
-          }
-        }
-        return { items: collected, categoryById };
+          return page;
+        });
+        return { items, categoryById };
       };
 
       try {
@@ -2115,12 +2125,17 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       if (!apiConfig.getAccessToken() || !sid) return;
       const request = beginRequest('debtors', sid);
       try {
-        const res = await debtsApi.getDebtors(sid, { page: 1, limit: 100 });
+        let summary: DebtorsListResponseDto['summary'] | null = null;
+        const debtors = await loadAllPages(async (page) => {
+          const res = await debtsApi.getDebtors(sid, { page, limit: 100 });
+          if (page === 1) summary = res.summary ?? null;
+          return { items: res.items || [], hasNext: Boolean(res.pagination?.has_next) };
+        });
         if (!request.isCurrent()) return;
-        setDebtorsSummary(res.summary ?? null);
+        setDebtorsSummary(summary);
         dispatchNasiyaPos({
           type: 'SET_NASIYA_RECORDS',
-          payload: (res.items || []).map((d) => mapDebtorDto(d, sid)),
+          payload: debtors.map((d) => mapDebtorDto(d, sid)),
         });
       } catch {
         // handled by screen
@@ -2209,7 +2224,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       setStaffError(null);
       try {
         const [staffResult, invResult, rolesResult] = await Promise.allSettled([
-          staffApi.getStaffList(sid, { status: 'all', page: 1, limit: 100 }),
+          loadAllStaff(sid),
           staffApi.getStoreInvitations(sid),
           staffApi.getRoles(sid),
         ]);
@@ -3657,9 +3672,25 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         min_stock_alert: item.minQuantity,
         unit: unitMap[item.unit] || 'dona',
       });
-      const mapped = mapWarehouseProductDto(created, sid);
+      let saved = created;
+      let imageError: unknown = null;
+      if (item.imageFile) {
+        try {
+          saved = await warehouseApi.uploadProductImage(sid, created.id, item.imageFile);
+        } catch (err) {
+          imageError = err;
+        }
+      }
+      const mapped = mapWarehouseProductDto(saved, sid);
       setWarehouseItems((prev) => [mapped, ...prev]);
-      showToast(`${mapped.name} omborga qo‘shildi`, 'inventory_2');
+      if (imageError) {
+        showToast(
+          `${mapped.name} qo‘shildi, lekin rasm saqlanmadi: ${getReadableErrorMessage(imageError, 'qayta yuklang')}`,
+          'error'
+        );
+      } else {
+        showToast(`${mapped.name} omborga qo‘shildi`, 'inventory_2');
+      }
       return mapped;
     } catch (err) {
       showToast(getReadableErrorMessage(err, 'Ombor mahsulotini yaratib bo‘lmadi'), 'error');
@@ -3721,7 +3752,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         Kg: 'kg',
         Litr: 'liter',
       };
-      await warehouseApi.updateProduct(selectedStoreId, targetProductId, {
+      const fields = {
         ...(updates.name !== undefined ? { name: updates.name } : {}),
         ...(updates.barcode !== undefined ? { barcode: updates.barcode || null } : {}),
         ...(updates.sku !== undefined ? { sku: updates.sku || null } : {}),
@@ -3736,7 +3767,22 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
           : {}),
         ...(updates.sellingPrice !== undefined ? { selling_price: updates.sellingPrice } : {}),
         ...(updates.unit !== undefined ? { unit: unitMap[updates.unit] } : {}),
-      });
+      };
+      if (Object.keys(fields).length > 0) {
+        await warehouseApi.updateProduct(selectedStoreId, targetProductId, fields);
+      }
+      if (updates.imageFile) {
+        try {
+          await warehouseApi.uploadProductImage(selectedStoreId, targetProductId, updates.imageFile);
+        } catch (err) {
+          showToast(
+            `${Object.keys(fields).length > 0 ? 'Ma’lumotlar saqlandi, lekin rasm saqlanmadi' : 'Rasm saqlanmadi'}: ${getReadableErrorMessage(err, 'qayta yuklang')}`,
+            'error'
+          );
+          await refreshWarehouse(selectedStoreId);
+          return false;
+        }
+      }
       await refreshWarehouse(selectedStoreId);
       showToast('Ombor mahsuloti yangilandi', 'task_alt');
       return true;
@@ -3905,7 +3951,9 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         payment_method: params.method,
         period: params.period,
         note: params.note || null,
-      });
+        ...(params.voucherNumber ? { voucher_number: params.voucherNumber } : {}),
+        ...(params.receiptUrl ? { receipt_url: params.receiptUrl } : {}),
+      }, params.idempotencyKey);
       await Promise.allSettled([
         refreshPayroll(params.period, selectedStoreId),
         refreshStaff(selectedStoreId),

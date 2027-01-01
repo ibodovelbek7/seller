@@ -2,6 +2,7 @@ import React, { useEffect, useMemo, useState } from 'react';
 import { useApp } from '../../context/AppContext';
 import { formatSum } from '../../data/seedData';
 import { StaffMember } from '../../types';
+import { salaryAmountError } from '../../utils/safeSelection';
 import { formatMonthLabelUz, stepMonthKey } from '../../utils/staffHelpers';
 
 interface StaffPaymentPanelProps {
@@ -38,17 +39,19 @@ export const StaffPaymentPanel: React.FC<StaffPaymentPanelProps> = ({ member, on
   const [submitting, setSubmitting] = useState(false);
 
   useEffect(() => {
-    setAmountInput(remaining > 0 ? String(remaining) : accrued > 0 ? String(accrued) : '');
+    setAmountInput(remaining > 0 ? String(remaining) : '');
     setNote(`${formatMonthLabelUz(payrollMonth)} oylik ish haqi to‘lovi`);
   }, [member.id, payrollMonth, remaining, accrued]);
 
   const numericAmount = Number(amountInput.replace(/\D/g, '')) || 0;
+  // Jadval yuklanmagan bo‘lsa qoldiq taxmin, unga qarab to‘lanmaydi.
+  const amountError = record ? salaryAmountError(numericAmount, remaining) : 'Bu oy jadvali yuklanmagan';
   const paidPct = accrued > 0 ? Math.min(100, Math.round((paid / accrued) * 100)) : 0;
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (numericAmount <= 0) {
-      showToast('To‘lov summasini kiriting', 'error');
+    if (amountError) {
+      showToast(amountError, 'error');
       return;
     }
     const staffIdNum = Number(member.id);
@@ -162,7 +165,7 @@ export const StaffPaymentPanel: React.FC<StaffPaymentPanelProps> = ({ member, on
 
       {record && !record.salaryConfigured && (
         <div className="rounded-xl border border-amber-200 dark:border-amber-800/60 bg-amber-50/60 dark:bg-amber-950/20 p-3 text-xs text-amber-900 dark:text-amber-200">
-          Bu xodim uchun maosh stavkasi hali sozlanmagan. Avval “Sozlamalar” bo‘limidan maoshni kiriting yoki avans sifatida qo‘lda summa yozing.
+          Bu xodim uchun maosh stavkasi hali sozlanmagan. Avval “Sozlamalar” bo‘limidan maoshni kiriting, so‘ng to‘lov qiling.
         </div>
       )}
 
@@ -193,13 +196,15 @@ export const StaffPaymentPanel: React.FC<StaffPaymentPanelProps> = ({ member, on
                   </button>
                 </>
               )}
-              <button
-                type="button"
-                onClick={() => setAmountInput('500000')}
-                className="text-[11px] font-semibold text-outline hover:text-primary cursor-pointer"
-              >
-                500 000
-              </button>
+              {remaining > 500000 && (
+                <button
+                  type="button"
+                  onClick={() => setAmountInput('500000')}
+                  className="text-[11px] font-semibold text-outline hover:text-primary cursor-pointer"
+                >
+                  500 000
+                </button>
+              )}
             </div>
           </div>
           <input
@@ -210,6 +215,9 @@ export const StaffPaymentPanel: React.FC<StaffPaymentPanelProps> = ({ member, on
             placeholder="Summani kiriting"
             className="w-full h-11 px-3.5 rounded-lg bg-surface-container-low dark:bg-slate-800 border border-surface-container dark:border-slate-700 text-base font-bold text-on-surface dark:text-white tabular-nums focus:outline-none focus:ring-2 focus:ring-primary/40"
           />
+          {amountError && !payrollLoading && (numericAmount > 0 || remaining <= 0) && (
+            <p role="alert" className="mt-1.5 text-xs font-semibold text-error">{amountError}</p>
+          )}
         </div>
 
         {/* Payment Method */}
@@ -262,7 +270,7 @@ export const StaffPaymentPanel: React.FC<StaffPaymentPanelProps> = ({ member, on
         <div className="flex items-center justify-end pt-1">
           <button
             type="submit"
-            disabled={submitting || numericAmount <= 0}
+            disabled={submitting || Boolean(amountError)}
             className="h-10 px-5 rounded-lg bg-primary hover:bg-primary-container disabled:opacity-50 text-on-primary text-xs font-bold inline-flex items-center gap-2 cursor-pointer"
           >
             <span className="material-symbols-outlined text-[18px]">

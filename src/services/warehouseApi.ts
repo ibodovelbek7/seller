@@ -81,6 +81,8 @@ export interface WarehouseProductDto {
   unit: string;
   is_active: boolean;
   moderation_status: string;
+  /** Eski serverda yo‘q. */
+  image_url?: string | null;
 }
 
 export interface SupplierDto {
@@ -340,6 +342,20 @@ export const warehouseApi = {
     );
   },
 
+  /** Rasm saqlanmasa server xato qaytaradi. */
+  uploadProductImage(
+    storeId: number | string,
+    productId: number,
+    file: File
+  ): Promise<WarehouseProductDto> {
+    const body = new FormData();
+    body.append('file', file);
+    return apiEnvelope<WarehouseProductDto>(
+      `/api/v1/stores/${storeId}/warehouse/products/${productId}/image`,
+      { method: 'PUT', body, timeoutMs: 45000 }
+    );
+  },
+
   deleteProduct(storeId: number | string, productId: number): Promise<void> {
     return apiEnvelope<void>(`/api/v1/stores/${storeId}/warehouse/products/${productId}`, {
       method: 'DELETE',
@@ -431,9 +447,9 @@ export const warehouseApi = {
     const limit = params?.limit ?? 200;
     const collected: LegacyWarehouseItemDto[] = [];
     let currentPage = 1;
-    const maxLoopPages = 10;
 
-    for (let i = 0; i < maxLoopPages; i += 1) {
+    // `next_page` o‘sib bormasa yoki sahifa bo‘sh bo‘lsa pastda to‘xtaydi.
+    while (true) {
       const page = await this.getWarehouseItemsPage(storeId, {
         ...params,
         current_page: currentPage,

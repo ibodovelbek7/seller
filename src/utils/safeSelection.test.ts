@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 import {
   changedFields,
+  loadAllByOffset,
   loadAllPages,
   pickById,
   salaryAmountError,
@@ -10,6 +11,18 @@ import {
 
 describe('safeSelection', () => {
   const people = Array.from({ length: 100 }, (_, i) => ({ id: String(i + 1) }));
+
+  it('loads every product of a big store once, in order', async () => {
+    const store = Array.from({ length: 2450 }, (_, i) => ({ id: i + 1 }));
+    const asked: number[] = [];
+    const load = async (skip: number, limit: number) => {
+      asked.push(skip);
+      return { items: store.slice(skip, skip + limit), total: store.length };
+    };
+    assert.deepEqual(await loadAllByOffset(load), store);
+    assert.equal(asked.length, 13);
+    assert.deepEqual(await loadAllByOffset(async () => ({ items: [], total: 0 })), []);
+  });
 
   it('never falls back to another record', () => {
     assert.equal(pickById(people, '7')?.id, '7');

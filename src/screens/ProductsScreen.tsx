@@ -1,6 +1,7 @@
-import React, { useMemo, useRef, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { ErrorRetryBanner } from '../components/ApiStateNotice';
 import { AppShell } from '../components/AppShell';
+import { BarcodeCamera } from '../components/BarcodeCamera';
 import { SafeImage } from '../components/SafeImage';
 import { CardGridSkeleton } from '../components/Skeleton';
 import { DEFAULT_FILTERS, useApp } from '../context/AppContext';
@@ -20,6 +21,8 @@ type QuickChip =
   | 'inactive'
   | `cat:${string}`;
 
+const PAGE_SIZE = 100;
+
 export const ProductsScreen: React.FC = () => {
   const {
     stores,
@@ -32,6 +35,7 @@ export const ProductsScreen: React.FC = () => {
     productsError,
     filters,
     setFilterSheetOpen,
+    resetFilters,
     openQuickStock,
     toggleProductActive,
     toggleProductInStock,
@@ -44,7 +48,8 @@ export const ProductsScreen: React.FC = () => {
   const [search, setSearch] = useState('');
   const [activeChip, setActiveChip] = useState<QuickChip>('all');
   const [auditMode, setAuditMode] = useState(false);
-  const [scannerModalOpen, setScannerModalOpen] = useState(false);
+  const [visibleCount, setVisibleCount] = useState(PAGE_SIZE);
+  const [cameraOpen, setCameraOpen] = useState(false);
   const [csvUploading, setCsvUploading] = useState(false);
   const [csvDownloading, setCsvDownloading] = useState(false);
   const [togglingStockId, setTogglingStockId] = useState<string | null>(null);
@@ -175,6 +180,9 @@ export const ProductsScreen: React.FC = () => {
 
     return list;
   }, [storeProducts, search, activeChip, filters]);
+
+  // Katta do‘konda minglab kartochka birdan chizilmaydi; qidiruv va sonlar to‘liq ro‘yxatdan.
+  useEffect(() => setVisibleCount(PAGE_SIZE), [search, activeChip, filters, selectedStoreId]);
 
   const chips: {
     id: QuickChip;
@@ -317,7 +325,7 @@ export const ProductsScreen: React.FC = () => {
             <button
               type="button"
               aria-label="Shtrix-kod skanerlash"
-              onClick={() => setScannerModalOpen(true)}
+              onClick={() => setCameraOpen(true)}
               className="absolute right-1 top-1/2 -translate-y-1/2 w-10 h-10 rounded-lg flex items-center justify-center text-primary hover:bg-secondary-container/30 active:scale-95 transition-all cursor-pointer"
             >
               <span className="material-symbols-outlined text-[22px]">barcode_scanner</span>
@@ -584,7 +592,7 @@ export const ProductsScreen: React.FC = () => {
           </div>
         ) : (
           <div className="grid grid-cols-1 md:grid-cols-2 gap-3.5">
-            {filteredProducts.map((product) => {
+            {filteredProducts.slice(0, visibleCount).map((product) => {
               const isOut = isProductOutOfStock(product);
               const isLow = isProductLowStock(product);
               const finalPrice = getFinalPrice(product);
@@ -861,6 +869,15 @@ export const ProductsScreen: React.FC = () => {
             })}
           </div>
         )}
+        {filteredProducts.length > visibleCount && (
+          <button
+            type="button"
+            onClick={() => setVisibleCount((count) => count + PAGE_SIZE)}
+            className="h-11 rounded-xl bg-surface-container-lowest dark:bg-slate-900 border border-surface-container dark:border-slate-800 text-sm font-semibold text-primary cursor-pointer"
+          >
+            Yana ko‘rsatish ({visibleCount} / {filteredProducts.length})
+          </button>
+        )}
       </div>
 
       {/* Sticky Bottom Quick Create CTA */}
@@ -877,54 +894,25 @@ export const ProductsScreen: React.FC = () => {
         </div>
       </div>
 
-      {/* Barcode Quick Scan Simulator Modal */}
-      {scannerModalOpen && (
-        <div className="fixed inset-0 z-50 bg-inverse-surface/60 backdrop-blur-sm flex items-end sm:items-center justify-center p-0 sm:p-4">
-          <div className="w-full max-w-md bg-surface-container-lowest dark:bg-slate-900 rounded-t-3xl sm:rounded-3xl p-5 shadow-2xl space-y-4">
-            <div className="flex items-center justify-between">
-              <div className="flex items-center gap-2">
-                <span className="material-symbols-outlined text-primary text-[22px]">
-                  barcode_scanner
-                </span>
-                <h3 className="text-base font-bold text-on-surface dark:text-white">
-                  Shtrix-kod skaneri
-                </h3>
-              </div>
-              <button
-                type="button"
-                onClick={() => setScannerModalOpen(false)}
-                className="w-9 h-9 rounded-full bg-surface-container dark:bg-slate-800 flex items-center justify-center cursor-pointer"
-              >
-                <span className="material-symbols-outlined text-[18px]">close</span>
-              </button>
-            </div>
-            <p className="text-xs text-on-surface-variant dark:text-slate-400">
-              Tezkor tekshiruv uchun mahsulot shtrix-kodini tanlang yoki qidiruvga kiriting:
-            </p>
-            <div className="space-y-2 max-h-64 overflow-y-auto">
-              {storeProducts.filter((p) => p.barcode).map((p) => (
-                <button
-                  key={p.id}
-                  type="button"
-                  onClick={() => {
-                    setSearch(p.barcode);
-                    setScannerModalOpen(false);
-                    showToast(`Skanerlandi: ${p.barcode} (${p.name.uz})`, 'qr_code_scanner');
-                  }}
-                  className="w-full flex items-center justify-between p-3 rounded-xl bg-surface-container-low dark:bg-slate-800 hover:bg-surface-container transition-colors text-left cursor-pointer"
-                >
-                  <div className="min-w-0 pr-2">
-                    <div className="text-xs font-bold text-on-surface dark:text-white truncate">
-                      {p.name.uz}
-                    </div>
-                    <div className="text-[11px] font-mono text-outline mt-0.5">{p.barcode}</div>
-                  </div>
-                  <span className="text-xs font-bold text-primary shrink-0">Tanlash</span>
-                </button>
-              ))}
-            </div>
-          </div>
-        </div>
+      {cameraOpen && (
+        <BarcodeCamera
+          onClose={() => setCameraOpen(false)}
+          onCode={(code) => {
+            // Filtr topilgan mahsulotni yashirmasin; topilmasa ham kod qidiruvda qoladi.
+            setSearch(code);
+            setActiveChip('all');
+            resetFilters();
+            const found = storeProducts.find((p) => p.barcode.trim() === code);
+            showToast(
+              found
+                ? `Topildi: ${found.name.uz}`
+                : productsLoading
+                ? 'Mahsulotlar hali yuklanmoqda, ro‘yxat to‘lgach natija chiqadi'
+                : `“${code}” shtrix-kodli mahsulot topilmadi`,
+              found ? 'qr_code_scanner' : productsLoading ? 'info' : 'error'
+            );
+          }}
+        />
       )}
     </AppShell>
   );

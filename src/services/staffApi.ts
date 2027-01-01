@@ -147,6 +147,7 @@ export interface StaffSalaryExpensesDto {
     title: string;
     staff_name: string | null;
     note: string | null;
+    receipt_url?: string | null;
   }>;
   count: number;
   skip: number;
@@ -367,6 +368,8 @@ export const staffApi = {
       payment_method: 'cash' | 'card' | 'bank_transfer';
       period: string;
       note?: string | null;
+      voucher_number?: string;
+      receipt_url?: string;
     },
     idempotencyKey = generateIdempotencyKey()
   ): Promise<{
@@ -379,6 +382,17 @@ export const staffApi = {
       method: 'POST',
       idempotencyKey,
       body: payload,
+    });
+  },
+
+  /** Kvitansiya rasmi yoki PDF; qaytgan havola to‘lovning `receipt_url` maydoniga yoziladi. */
+  uploadPayrollReceipt(storeId: number | string, file: File): Promise<{ url: string }> {
+    const body = new FormData();
+    body.append('file', file);
+    return apiEnvelope<{ url: string }>(`/api/v1/stores/${storeId}/payroll/receipts`, {
+      method: 'POST',
+      body,
+      timeoutMs: 45000,
     });
   },
 

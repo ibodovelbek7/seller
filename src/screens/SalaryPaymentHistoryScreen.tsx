@@ -74,6 +74,12 @@ export const SalaryPaymentHistoryScreen: React.FC = () => {
                 {payment.note?.trim() && payment.note.trim() !== payment.title && (
                   <p className="text-xs text-outline dark:text-slate-400">{payment.title}</p>
                 )}
+                {payment.receipt_url && (
+                  <a href={payment.receipt_url} target="_blank" rel="noopener noreferrer"
+                    className="inline-block text-xs font-semibold text-primary hover:underline">
+                    Kvitansiyani ochish
+                  </a>
+                )}
               </li>
             ))}
           </ul>

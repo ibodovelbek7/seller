@@ -6,6 +6,7 @@ import { useApp } from '../context/AppContext';
 import { warehouseApi } from '../services/warehouseApi';
 import { EmptyStateCard } from '../components/ApiStateNotice';
 import { WarehouseItem, WarehouseUnit } from '../types';
+import { generateInternalEan13 } from '../utils/ean13';
 import { changedFields, pickById } from '../utils/safeSelection';
 
 const UNITS: WarehouseUnit[] = ['Dona', 'Kg', 'Litr', 'Blok'];
@@ -39,6 +40,9 @@ const WarehouseProductForm: React.FC<{ existingItem: WarehouseItem | null }> = (
 }) => {
   const {
     selectedStoreId,
+    products,
+    posCatalog,
+    warehouseItems,
     addWarehouseItem,
     updateWarehouseItem,
     deleteWarehouseItem,
@@ -50,6 +54,7 @@ const WarehouseProductForm: React.FC<{ existingItem: WarehouseItem | null }> = (
   const isEditing = Boolean(existingItem);
 
   const [imageUrl, setImageUrl] = useState<string>(existingItem?.imageUrl ?? '');
+  const [imageFile, setImageFile] = useState<File | null>(null);
   const [name, setName] = useState<string>(existingItem?.name ?? '');
   const [unit, setUnit] = useState<WarehouseUnit>(existingItem?.unit ?? 'Dona');
   const [quantity, setQuantity] = useState<number>(existingItem?.quantity ?? 0);
@@ -134,20 +139,28 @@ const WarehouseProductForm: React.FC<{ existingItem: WarehouseItem | null }> = (
 
   const handleImageUpload = (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
+    e.target.value = '';
     if (!file) return;
+    if (!file.type.startsWith('image/')) {
+      showToast('Rasm faylini tanlang', 'error');
+      return;
+    }
     const reader = new FileReader();
     reader.onload = () => {
       if (typeof reader.result === 'string') {
+        setImageFile(file);
         setImageUrl(reader.result);
-        showToast('Mahsulot rasmi yuklandi', 'add_a_photo');
       }
     };
     reader.readAsDataURL(file);
-    e.target.value = '';
   };
 
   const handleGenerateBarcode = () => {
-    const generated = `47800${Math.floor(10000000 + Math.random() * 89999999)}`;
+    const taken = new Set(
+      [...products, ...posCatalog, ...warehouseItems].map((p) => p.barcode?.trim())
+    );
+    // Oxirgi so‘z serverda: band kodni u ham rad etadi.
+    const generated = generateInternalEan13((code) => taken.has(code));
     setBarcode(generated);
     showToast(`Shtrix-kod yaratildi: ${generated}`, 'qr_code_scanner');
   };
@@ -184,13 +197,14 @@ const WarehouseProductForm: React.FC<{ existingItem: WarehouseItem | null }> = (
           barcode: barcode.trim(),
           sku: sku.trim(),
         });
-        if (Object.keys(updates).length === 0) {
+        if (Object.keys(updates).length === 0 && !imageFile) {
           showToast('O‘zgarish yo‘q', 'info');
           return;
         }
         const ok = await updateWarehouseItem(existingItem.id, {
           ...updates,
           ...(updates.quantity !== undefined ? { expectedQuantity: before.quantity } : {}),
+          ...(imageFile ? { imageFile } : {}),
         });
         if (ok) {
           navigate('warehouse', { storeId: selectedStoreId });
@@ -204,7 +218,8 @@ const WarehouseProductForm: React.FC<{ existingItem: WarehouseItem | null }> = (
           minQuantity: Math.max(0, minQuantity),
           barcode: barcode.trim() || undefined,
           sku: sku.trim() || undefined,
-          imageUrl,
+          imageUrl: '',
+          imageFile,
           costPrice: parsedCost,
           sellingPrice: parsedSelling,
         });
@@ -285,7 +300,7 @@ const WarehouseProductForm: React.FC<{ existingItem: WarehouseItem | null }> = (
                 Mahsulot rasmi
               </p>
               <p className="text-xs text-on-surface-variant dark:text-slate-400 mb-2.5">
-                Kvadrat formatda (1:1), JPG yoki PNG
+                {imageFile ? 'Rasm «Saqlash» bosilganda yuklanadi' : 'Kvadrat formatda (1:1), JPG yoki PNG'}
               </p>
               <label className="inline-flex items-center gap-2 px-3.5 h-9 rounded-lg bg-surface-container-low dark:bg-slate-800 text-primary dark:text-emerald-400 text-xs font-semibold border border-outline-variant/50 dark:border-slate-700 hover:bg-secondary-container/40 transition-colors cursor-pointer">
                 <span className="material-symbols-outlined text-[17px]">photo_camera</span>
@@ -482,7 +497,7 @@ const WarehouseProductForm: React.FC<{ existingItem: WarehouseItem | null }> = (
                 onClick={handleGenerateBarcode}
                 className="absolute right-1.5 flex items-center justify-center w-9 h-9 rounded-lg text-primary hover:bg-surface-container-low dark:hover:bg-slate-700 cursor-pointer"
               >
-                <span className="material-symbols-outlined text-[19px]">qr_code_scanner</span>
+                <span className="material-symbols-outlined text-[19px]">autorenew</span>
               </button>
             </div>
           </div>

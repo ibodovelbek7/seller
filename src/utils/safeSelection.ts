@@ -39,6 +39,32 @@ export function changedFields<T extends object>(before: T, after: T): Partial<T>
   return changed;
 }
 
+/**
+ * `skip/limit` bilan keladigan katta ro‘yxatning hammasi: birinchi sahifa jami sonni beradi,
+ * qolganlari bir nechtadan parallel olinadi. Tartib va takrorlanmaslik saqlanadi.
+ */
+export async function loadAllByOffset<T extends { id: string | number }>(
+  load: (skip: number, limit: number) => Promise<{ items: T[]; total: number }>,
+  limit = 200,
+  parallel = 4
+): Promise<T[]> {
+  const first = await load(0, limit);
+  const pages: T[][] = [first.items];
+  const offsets: number[] = [];
+  if (first.items.length === limit) {
+    for (let skip = limit; skip < first.total; skip += limit) offsets.push(skip);
+  }
+  for (let i = 0; i < offsets.length; i += parallel) {
+    const batch = await Promise.all(offsets.slice(i, i + parallel).map((skip) => load(skip, limit)));
+    pages.push(...batch.map((page) => page.items));
+  }
+  const byId = new Map<string, T>();
+  for (const item of pages.flat()) {
+    if (!byId.has(String(item.id))) byId.set(String(item.id), item);
+  }
+  return [...byId.values()];
+}
+
 /** Sahifalangan ro‘yxatning hammasini yig‘adi. */
 export async function loadAllPages<T>(
   load: (page: number) => Promise<{ items: T[]; hasNext: boolean }>

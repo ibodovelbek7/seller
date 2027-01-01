@@ -1,9 +1,13 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { EmptyStateCard } from '../components/ApiStateNotice';
 import { AppShell } from '../components/AppShell';
 import { useApp } from '../context/AppContext';
 import { formatSum } from '../data/seedData';
+import { generateIdempotencyKey, getReadableErrorMessage } from '../services/apiClient';
+import { staffApi } from '../services/staffApi';
 import { pickById, salaryAmountError } from '../utils/safeSelection';
+
+const MAX_RECEIPT_MB = 10;
 
 type PaymentMethodType = 'Naqd' | 'Karta' | 'Hisob raqam';
 
@@ -44,7 +48,10 @@ export const SalaryPaymentScreen: React.FC = () => {
   const [note, setNote] = useState<string>(
     record ? `${record.periodLabel} oylik ish haqi to‘lovi` : 'Oylik ish haqi to‘lovi'
   );
-  const [attachedFile, setAttachedFile] = useState<string>('');
+  const [receiptFile, setReceiptFile] = useState<File | null>(null);
+  // Yuklangan fayl qayta urinishda yana yuklanmaydi.
+  const uploaded = useRef<{ file: File; url: string } | null>(null);
+  const attempt = useRef<{ body: string; key: string } | null>(null);
   const [submitting, setSubmitting] = useState(false);
 
   useEffect(() => {
@@ -52,6 +59,8 @@ export const SalaryPaymentScreen: React.FC = () => {
     const rem = record.remainingAmount ?? Math.max(0, record.baseSalary - record.paidAmount);
     setAmountInput(rem > 0 ? String(rem) : '');
     setNote(`${record.periodLabel} oylik ish haqi to‘lovi`);
+    setVoucherNumber('');
+    setReceiptFile(null);
   }, [record?.id]);
 
   if (!record || !store) {
@@ -80,6 +89,21 @@ export const SalaryPaymentScreen: React.FC = () => {
     .slice(0, 2)
     .toUpperCase();
 
+  const handleReceiptPick = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    if (!file) return;
+    if (!file.type.startsWith('image/') && file.type !== 'application/pdf') {
+      showToast('Rasm yoki PDF fayl tanlang', 'error');
+      return;
+    }
+    if (file.size > MAX_RECEIPT_MB * 1024 * 1024) {
+      showToast(`Fayl ${MAX_RECEIPT_MB} MB dan katta bo‘lmasin`, 'error');
+      return;
+    }
+    setReceiptFile(file);
+  };
+
   const handleConfirm = async (e: React.FormEvent) => {
     e.preventDefault();
     if (amountError) {
@@ -90,13 +114,37 @@ export const SalaryPaymentScreen: React.FC = () => {
       method === 'Karta' ? 'card' : method === 'Hisob raqam' ? 'bank_transfer' : 'cash';
     setSubmitting(true);
     try {
-      const ok = await recordSalaryPayment({
+      let receiptUrl: string | undefined;
+      if (receiptFile) {
+        if (uploaded.current?.file !== receiptFile) {
+          try {
+            const { url } = await staffApi.uploadPayrollReceipt(store.id, receiptFile);
+            uploaded.current = { file: receiptFile, url };
+          } catch (err) {
+            // To‘lov kvitansiyasiz yozilib ketmasin: foydalanuvchi faylni almashtiradi yoki olib tashlaydi.
+            showToast(
+              `To‘lov yozilmadi. ${getReadableErrorMessage(err, 'Kvitansiyani yuklab bo‘lmadi')}`,
+              'error'
+            );
+            return;
+          }
+        }
+        receiptUrl = uploaded.current!.url;
+      }
+      const payment = {
         staffId: Number(record.staffId),
         amount: numericAmount,
         method: serverMethod,
         period: record.periodKey,
         note: note.trim() || `${record.periodLabel} oylik ish haqi to‘lovi`,
-      });
+        voucherNumber: voucherNumber.trim() || undefined,
+        receiptUrl,
+      };
+      const body = JSON.stringify(payment);
+      if (attempt.current?.body !== body) {
+        attempt.current = { body, key: generateIdempotencyKey() };
+      }
+      const ok = await recordSalaryPayment({ ...payment, idempotencyKey: attempt.current.key });
       if (ok) {
         goBack();
       }
@@ -286,6 +334,7 @@ export const SalaryPaymentScreen: React.FC = () => {
               </label>
               <input
                 type="text"
+                maxLength={64}
                 value={voucherNumber}
                 onChange={(e) => setVoucherNumber(e.target.value)}
                 className="w-full h-11 px-3 rounded-xl bg-surface-container-low dark:bg-slate-800 text-sm font-mono font-bold text-on-surface dark:text-white focus:outline-none focus:ring-2 focus:ring-primary"
@@ -315,22 +364,36 @@ export const SalaryPaymentScreen: React.FC = () => {
               </span>
               <div className="min-w-0">
                 <div className="text-xs font-semibold text-on-surface dark:text-white truncate">
-                  {attachedFile || 'Kvitansiya fayli biriktirilmagan'}
+                  {receiptFile ? receiptFile.name : 'Kvitansiya fayli biriktirilmagan'}
                 </div>
-                <div className="text-[11px] text-outline">Tasdiqlovchi imzo varaqasi</div>
+                <div className="text-[11px] text-outline">
+                  {receiptFile
+                    ? 'To‘lov tasdiqlanganda yuklanadi'
+                    : `Rasm yoki PDF, ${MAX_RECEIPT_MB} MB gacha (ixtiyoriy)`}
+                </div>
               </div>
             </div>
-            <button
-              type="button"
-              onClick={() =>
-                setAttachedFile((prev) =>
-                  prev ? '' : `Chiqim_Order_${voucherNumber.replace(/\W/g, '')}.jpg`
-                )
-              }
-              className="text-xs font-bold text-primary hover:underline shrink-0 cursor-pointer"
-            >
-              {attachedFile ? 'Olib tashlash' : 'Biriktirish'}
-            </button>
+            {receiptFile ? (
+              <button
+                type="button"
+                disabled={submitting}
+                onClick={() => setReceiptFile(null)}
+                className="text-xs font-bold text-primary hover:underline shrink-0 cursor-pointer"
+              >
+                Olib tashlash
+              </button>
+            ) : (
+              <label className="text-xs font-bold text-primary hover:underline shrink-0 cursor-pointer focus-within:ring-2 focus-within:ring-primary rounded">
+                Biriktirish
+                <input
+                  type="file"
+                  accept="image/*,application/pdf"
+                  aria-label="Kvitansiya faylini tanlash"
+                  className="sr-only"
+                  onChange={handleReceiptPick}
+                />
+              </label>
+            )}
           </div>
         </section>
 
@@ -342,8 +405,8 @@ export const SalaryPaymentScreen: React.FC = () => {
           <p className="leading-relaxed">
             Tasdiqlangach, summa avtomatik ravishda{' '}
             <strong className="text-on-surface dark:text-white">“Xodimlar oyligi”</strong>{' '}
-            toifasida filial xarajatlariga qo‘shiladi va vaucher raqami dublikat nazoratidan
-            o‘tkaziladi.
+            toifasida filial xarajatlariga qo‘shiladi. Bitta vaucher raqami bilan ikkinchi marta
+            to‘lab bo‘lmaydi.
           </p>
         </section>
 
