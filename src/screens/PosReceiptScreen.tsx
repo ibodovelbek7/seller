@@ -109,6 +109,7 @@ export const PosReceiptScreen: React.FC = () => {
       }));
 
   const finalTotal = Number(detail?.final_amount ?? detail?.total_amount ?? fallbackReceipt?.totalAmount ?? 0);
+  const refunded = Number(detail?.refunded_amount ?? fallbackReceipt?.refundedAmount ?? 0);
   const subtotal = Number(
     detail?.subtotal_amount ??
       fallbackReceipt?.subtotalAmount ??
@@ -229,6 +230,19 @@ export const PosReceiptScreen: React.FC = () => {
                 {formatSum(finalTotal)} so‘m
               </span>
             </div>
+
+            {refunded > 0 && (
+              <>
+                <div className="flex justify-between text-error">
+                  <span>Qaytarilgan</span>
+                  <span className="font-bold tabular-nums">-{formatSum(refunded)} so‘m</span>
+                </div>
+                <div className="flex justify-between text-base font-extrabold text-on-surface dark:text-white">
+                  <span>Yakuniy summa</span>
+                  <span className="tabular-nums">{formatSum(Math.max(0, finalTotal - refunded))} so‘m</span>
+                </div>
+              </>
+            )}
 
             {(cashAmount > 0 || cardAmount > 0 || debtAmount > 0) && (
               <div className="pt-2 space-y-1 text-xs text-outline border-t border-surface-container dark:border-slate-800">

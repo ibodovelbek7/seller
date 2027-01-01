@@ -167,13 +167,13 @@ export const ShiftReceipts: React.FC<{
                   </div>
                 </div>
                 <div className="text-right shrink-0">
-                  <div className="text-sm font-extrabold tabular-nums">{formatSum(sale.final_amount)} so‘m</div>
+                  <div className="text-sm font-extrabold tabular-nums">{formatSum(sale.refunded_amount > 0 ? sale.net_amount : sale.final_amount)} so‘m</div>
                   <div className="text-[11px] text-outline">
                     {mapPosPaymentMethodLabelUz(sale.payment_method, sale.card_channel)}
                   </div>
                   {sale.refunded_amount > 0 && (
                     <div className="text-[11px] text-error tabular-nums">
-                      Qaytarilgan: {formatSum(sale.refunded_amount)}
+                      Sotilgan {formatSum(sale.final_amount)}, qaytarilgan {formatSum(sale.refunded_amount)}
                     </div>
                   )}
                 </div>

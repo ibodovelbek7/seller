@@ -437,12 +437,12 @@ export const PosHistoryScreen: React.FC = () => {
                     </span>
                     <div className="text-right">
                       <div className="text-base font-extrabold tabular-nums">
-                        {formatSum(tx.final_amount ?? tx.total_amount)}{' '}
+                        {formatSum(tx.refunded_amount > 0 ? tx.net_amount : tx.final_amount ?? tx.total_amount)}{' '}
                         <span className="text-xs font-semibold text-primary">so‘m</span>
                       </div>
                       {tx.refunded_amount > 0 && (
                         <div className="text-[10px] text-outline tabular-nums">
-                          Sof: {formatSum(tx.net_amount)} so‘m
+                          Sotilgan: {formatSum(tx.final_amount ?? tx.total_amount)} so‘m
                         </div>
                       )}
                     </div>

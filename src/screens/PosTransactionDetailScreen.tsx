@@ -290,7 +290,7 @@ export const PosTransactionDetailScreen: React.FC = () => {
                     Yakuniy summa
                   </span>
                   <div className="text-3xl font-extrabold mt-1 tabular-nums">
-                    {formatSum(finalAmount)} <span className="text-sm font-normal">so‘m</span>
+                    {formatSum(netAmount)} <span className="text-sm font-normal">so‘m</span>
                   </div>
                   <div className="text-xs text-emerald-100 mt-1">
                     {soldAtLabel} · To‘lov usuli: <strong>{paymentLabel}</strong>
@@ -298,13 +298,16 @@ export const PosTransactionDetailScreen: React.FC = () => {
                 </div>
                 {refundedAmount > 0 && (
                   <div className="px-3 py-1.5 rounded-xl bg-rose-500/30 text-rose-100 text-xs font-bold tabular-nums text-right">
+                    <div className="text-[10px] text-emerald-100">Sotilgan: {formatSum(finalAmount)} so‘m</div>
                     <div>Qaytarilgan: -{formatSum(refundedAmount)} so‘m</div>
-                    <div className="text-[10px] text-emerald-100">Sof: {formatSum(netAmount)} so‘m</div>
                   </div>
                 )}
               </div>
 
               <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5 pt-3 border-t border-white/15 text-xs">
+                {refundedAmount > 0 && (
+                  <div className="col-span-full text-[11px] text-emerald-200">Sotuv paytida to‘langan:</div>
+                )}
                 <div>
                   <span className="text-emerald-200 block">Naqd</span>
                   <strong className="tabular-nums">{formatSum(cashAmount)} so‘m</strong>

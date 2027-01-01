@@ -41,13 +41,15 @@ test('sale receipt carries discount, total and change', () => {
   assert.match(text, /JAMI: 180 000 so‘m/);
   assert.match(text, /Qabul qilindi: 200 000 so‘m\nQaytim: 20 000 so‘m/);
   assert.doesNotMatch(text, /Naqd:/);
+  assert.doesNotMatch(text, /YAKUNIY/);
 });
 
 test('mixed sale lists each part, refund is shown', () => {
   const mixed = { ...sale, payment_method: 'mixed', cash_amount: 80000, card_amount: 50000, debt_amount: 50000, change_amount: 0, refunded_amount: 10000 };
   const text = receiptToText(buildSaleReceipt(store, mixed)!);
   assert.match(text, /Naqd: 80 000 so‘m\nKarta: 50 000 so‘m\nNasiyaga: 50 000 so‘m/);
-  assert.match(text, /vozvrat\): -10 000 so‘m/);
+  assert.match(text, /JAMI: 180 000 so‘m/);
+  assert.match(text, /vozvrat\): -10 000 so‘m\nYAKUNIY SUMMA: 170 000 so‘m/);
 });
 
 test('no sale means no receipt to print or share', () => {

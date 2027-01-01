@@ -82,7 +82,10 @@ export function buildSaleReceipt(
     totals.push({ label: 'Qabul qilindi', value: money(paid) });
     totals.push({ label: 'Qaytim', value: money(change) });
   }
-  if (refunded > 0) totals.push({ label: 'Qaytarilgan (vozvrat)', value: `-${money(refunded)}` });
+  if (refunded > 0) {
+    totals.push({ label: 'Qaytarilgan (vozvrat)', value: `-${money(refunded)}` });
+    totals.push({ label: 'YAKUNIY SUMMA', value: money(Math.max(0, total - refunded)), strong: true });
+  }
 
   return {
     storeName: store.name,
