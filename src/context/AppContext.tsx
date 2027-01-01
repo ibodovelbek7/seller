@@ -113,6 +113,7 @@ import {
   normalizeStaffListResponse,
   StaffSummaryCounts,
 } from '../utils/staffHelpers';
+import { readNavSession, screenWithoutSelection, writeNavSession } from '../utils/navSession';
 import {
   mapLegacyWarehouseItemDto,
   singleLinkedProductId,
@@ -1303,6 +1304,8 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   const prefs = loadUiPrefs();
 
   const initialAuth = Boolean(apiConfig.getAccessToken());
+  // Faqat birinchi renderda: keyin bu kalitni shu komponentning o‘zi yozadi.
+  const [restored] = useState(() => (initialAuth ? readNavSession(() => sessionStorage) : null));
   const [isAuthenticated, setIsAuthenticated] = useState<boolean>(initialAuth);
   const [userRole, setUserRole] = useState<string | null>(apiConfig.getUserRole());
   const [authUser, setAuthUser] = useState<LoginUserInfo | null>(null);
@@ -1318,29 +1321,69 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   );
   const [darkMode, setDarkMode] = useState<boolean>(Boolean(prefs?.darkMode));
   const [screen, setScreen] = useState<ScreenId>(
-    !initialAuth ? 'login' : prefs?.screen && prefs.screen !== 'login' ? prefs.screen : 'dashboard'
+    !initialAuth
+      ? 'login'
+      : restored
+      ? restored.screen
+      : prefs?.screen && prefs.screen !== 'login'
+      ? screenWithoutSelection(prefs.screen)
+      : 'dashboard'
   );
-  const [history, setHistory] = useState<ScreenId[]>([initialAuth ? 'dashboard' : 'login']);
-  const [selectedStoreId, setSelectedStoreId] = useState<string>(prefs?.selectedStoreId || '');
-  const [selectedProductId, setSelectedProductId] = useState<string | null>(null);
-  const [selectedOrderId, setSelectedOrderId] = useState<string | null>(null);
-  const [selectedWarehouseItemId, setSelectedWarehouseItemId] = useState<string | null>(null);
-  const [selectedSettlementId, setSelectedSettlementId] = useState<string | null>(null);
+  const [history, setHistory] = useState<ScreenId[]>(
+    restored?.history ?? [initialAuth ? 'dashboard' : 'login']
+  );
+  const [selectedStoreId, setSelectedStoreId] = useState<string>(
+    restored?.storeId || prefs?.selectedStoreId || ''
+  );
+  const [selectedProductId, setSelectedProductId] = useState<string | null>(
+    restored?.selection.productId ?? null
+  );
+  const [selectedOrderId, setSelectedOrderId] = useState<string | null>(
+    restored?.selection.orderId ?? null
+  );
+  const [selectedWarehouseItemId, setSelectedWarehouseItemId] = useState<string | null>(
+    restored?.selection.warehouseItemId ?? null
+  );
+  const [selectedSettlementId, setSelectedSettlementId] = useState<string | null>(
+    restored?.selection.settlementId ?? null
+  );
   const [settlementPeriod, setSettlementPeriod] = useState<SettlementPeriod>(() => {
     const [year, month] = getTashkentTodayIso().split('-').map(Number);
     return { year, month };
   });
-  const [selectedSmsId, setSelectedSmsId] = useState<string | null>(null);
-  const [selectedStaffId, setSelectedStaffId] = useState<string | null>(null);
-  const [selectedPayrollId, setSelectedPayrollId] = useState<string | null>(null);
-  const [selectedCustomRoleId, setSelectedCustomRoleId] = useState<string | null>(null);
-  const [selectedInvitationId, setSelectedInvitationId] = useState<string | null>(null);
-  const [selectedExpenseId, setSelectedExpenseId] = useState<string | null>(null);
-  const [selectedDebtorId, setSelectedDebtorId] = useState<string | null>(null);
-  const [selectedDebtDocId, setSelectedDebtDocId] = useState<string | null>(null);
-  const [selectedRepaymentReceiptId, setSelectedRepaymentReceiptId] = useState<string | null>(null);
-  const [selectedPosTransactionId, setSelectedPosTransactionId] = useState<string | null>(null);
-  const [selectedPosShiftId, setSelectedPosShiftId] = useState<number | null>(null);
+  const [selectedSmsId, setSelectedSmsId] = useState<string | null>(
+    restored?.selection.smsId ?? null
+  );
+  const [selectedStaffId, setSelectedStaffId] = useState<string | null>(
+    restored?.selection.staffId ?? null
+  );
+  const [selectedPayrollId, setSelectedPayrollId] = useState<string | null>(
+    restored?.selection.payrollId ?? null
+  );
+  const [selectedCustomRoleId, setSelectedCustomRoleId] = useState<string | null>(
+    restored?.selection.customRoleId ?? null
+  );
+  const [selectedInvitationId, setSelectedInvitationId] = useState<string | null>(
+    restored?.selection.invitationId ?? null
+  );
+  const [selectedExpenseId, setSelectedExpenseId] = useState<string | null>(
+    restored?.selection.expenseId ?? null
+  );
+  const [selectedDebtorId, setSelectedDebtorId] = useState<string | null>(
+    restored?.selection.debtorId ?? null
+  );
+  const [selectedDebtDocId, setSelectedDebtDocId] = useState<string | null>(
+    restored?.selection.debtDocId ?? null
+  );
+  const [selectedRepaymentReceiptId, setSelectedRepaymentReceiptId] = useState<string | null>(
+    restored?.selection.repaymentReceiptId ?? null
+  );
+  const [selectedPosTransactionId, setSelectedPosTransactionId] = useState<string | null>(
+    restored?.selection.posTransactionId ?? null
+  );
+  const [selectedPosShiftId, setSelectedPosShiftId] = useState<number | null>(
+    restored?.selection.posShiftId ?? null
+  );
   const [smsRecipientFilter, setSmsRecipientFilter] = useState<string>('');
 
   const [sellerProfile, setSellerProfile] = useState<SellerProfileDataDto | null>(null);
@@ -1482,6 +1525,50 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       // ignore storage errors
     }
   }, [language, darkMode, screen, selectedStoreId, posCart, posDiscount, posOrderNote]);
+
+  useEffect(() => {
+    writeNavSession(() => sessionStorage, {
+      screen,
+      history,
+      storeId: selectedStoreId,
+      selection: {
+        productId: selectedProductId,
+        orderId: selectedOrderId,
+        warehouseItemId: selectedWarehouseItemId,
+        settlementId: selectedSettlementId,
+        smsId: selectedSmsId,
+        staffId: selectedStaffId,
+        payrollId: selectedPayrollId,
+        customRoleId: selectedCustomRoleId,
+        invitationId: selectedInvitationId,
+        expenseId: selectedExpenseId,
+        debtorId: selectedDebtorId,
+        debtDocId: selectedDebtDocId,
+        repaymentReceiptId: selectedRepaymentReceiptId,
+        posTransactionId: selectedPosTransactionId,
+        posShiftId: selectedPosShiftId,
+      },
+    });
+  }, [
+    screen,
+    history,
+    selectedStoreId,
+    selectedProductId,
+    selectedOrderId,
+    selectedWarehouseItemId,
+    selectedSettlementId,
+    selectedSmsId,
+    selectedStaffId,
+    selectedPayrollId,
+    selectedCustomRoleId,
+    selectedInvitationId,
+    selectedExpenseId,
+    selectedDebtorId,
+    selectedDebtDocId,
+    selectedRepaymentReceiptId,
+    selectedPosTransactionId,
+    selectedPosShiftId,
+  ]);
 
   const ordersRequestRef = useRef(0);
 

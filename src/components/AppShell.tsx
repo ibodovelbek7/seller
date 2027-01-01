@@ -40,6 +40,7 @@ export const AppShell: React.FC<AppShellProps> = ({
     markNotificationRead,
     stores,
     storesLoading,
+    bootstrapLoading,
     selectedStoreId,
     selectStore,
     ownerProfile,
@@ -127,7 +128,7 @@ export const AppShell: React.FC<AppShellProps> = ({
           <div className="text-[11px] font-semibold uppercase tracking-wider text-outline dark:text-slate-400 mb-2">
             Joriy filial
           </div>
-          {storesLoading && stores.length === 0 ? (
+          {(storesLoading || bootstrapLoading) && stores.length === 0 ? (
             <div className="h-10 rounded-xl skeleton-shimmer" />
           ) : stores.length === 0 ? (
             <div className="h-10 px-3 rounded-xl bg-surface-container-low dark:bg-slate-800 text-xs text-outline flex items-center">
