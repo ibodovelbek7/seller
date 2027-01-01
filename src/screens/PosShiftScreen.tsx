@@ -1,6 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import { AppShell } from '../components/AppShell';
 import { PosStepBar } from '../components/PosStepBar';
+import { ShiftCashierSelect } from '../components/ShiftCashierSelect';
 import { useApp } from '../context/AppContext';
 import { formatDateTime, formatSum } from '../data/seedData';
 
@@ -34,6 +35,7 @@ export const PosShiftScreen: React.FC = () => {
   const [confirmCloseOpen, setConfirmCloseOpen] = useState(false);
   const [openModalOpen, setOpenModalOpen] = useState(false);
   const [openingCashInput, setOpeningCashInput] = useState('300000');
+  const [cashierId, setCashierId] = useState<number | null>(null);
   const [submitting, setSubmitting] = useState(false);
 
   useEffect(() => {
@@ -57,7 +59,7 @@ export const PosShiftScreen: React.FC = () => {
     setSubmitting(true);
     try {
       const amount = Math.max(0, Number(openingCashInput.replace(/\D/g, '')) || 0);
-      const res = await openPosShift(store.id, amount);
+      const res = await openPosShift(store.id, amount, cashierId);
       if (res) {
         setOpenModalOpen(false);
       }
@@ -141,11 +143,14 @@ export const PosShiftScreen: React.FC = () => {
             </div>
           </div>
 
-          <div className="flex items-center gap-2">
+          <div className="flex flex-wrap items-center gap-2">
             {!isOpen ? (
               <button
                 type="button"
-                onClick={() => setOpenModalOpen(true)}
+                onClick={() => {
+                  setCashierId(null);
+                  setOpenModalOpen(true);
+                }}
                 className="h-10 px-4 rounded-xl bg-primary text-on-primary text-xs font-bold flex items-center gap-1.5 cursor-pointer"
               >
                 <span className="material-symbols-outlined text-[18px]">lock_open</span>
@@ -167,6 +172,13 @@ export const PosShiftScreen: React.FC = () => {
               className="h-10 px-3.5 rounded-xl bg-surface-container dark:bg-slate-800 text-xs font-bold cursor-pointer"
             >
               Cheklar ({salesCount})
+            </button>
+            <button
+              type="button"
+              onClick={() => navigate('pos-shifts')}
+              className="h-10 px-3.5 rounded-xl bg-surface-container dark:bg-slate-800 text-xs font-bold cursor-pointer"
+            >
+              Smenalar tarixi
             </button>
           </div>
         </section>
@@ -449,6 +461,7 @@ export const PosShiftScreen: React.FC = () => {
                 className="w-full h-12 px-3.5 rounded-xl bg-surface-container-low dark:bg-slate-800 text-lg font-extrabold tabular-nums focus:outline-none focus:ring-2 focus:ring-primary"
               />
             </div>
+            <ShiftCashierSelect storeId={store.id} value={cashierId} onChange={setCashierId} />
             <div className="grid grid-cols-2 gap-2.5">
               <button
                 type="button"

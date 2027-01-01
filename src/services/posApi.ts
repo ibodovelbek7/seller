@@ -69,6 +69,52 @@ export interface PosShiftDto {
   difference?: number | null;
   note?: string | null;
   closed_at?: string | null;
+  opened_by_id?: number | null;
+  opened_by_name?: string | null;
+  closed_by_id?: number | null;
+  closed_by_name?: string | null;
+}
+
+/** Smenalar tarixidagi yozuv: Z-hisobot hamda nasiya va qaytarishlar. */
+export interface PosShiftReportDto extends PosShiftDto {
+  debt_revenue: number;
+  unallocated_revenue: number;
+  debt_cancelled: number;
+  refunds_count: number;
+  total_revenue: number;
+  total_refunds: number;
+  net_revenue: number;
+}
+
+export interface PosShiftDetailDto extends PosShiftReportDto {
+  sellers: Array<{ id: number | null; name: string | null; sales_count: number; total_amount: number }>;
+}
+
+export interface PosShiftsResponseDto {
+  summary: {
+    shifts_count: number;
+    open_count: number;
+    sales_count: number;
+    total_revenue: number;
+    total_refunds: number;
+    shortage: number;
+    surplus: number;
+  };
+  cashiers: Array<{ id: number; name: string | null }>;
+  items: PosShiftReportDto[];
+  pagination: {
+    current_page: number;
+    total_pages: number;
+    total_items: number;
+    has_next: boolean;
+  };
+}
+
+export interface PosShiftCashierDto {
+  user_id: number;
+  full_name: string | null;
+  role: string | null;
+  is_me: boolean;
 }
 
 /** How the card money came in, as recorded by the server. */
@@ -365,10 +411,46 @@ export const posApi = {
     }
   },
 
-  openShift(storeId: number | string, openingCash: number): Promise<PosShiftDto> {
+  getShifts(
+    storeId: number | string,
+    params: {
+      from?: string;
+      to?: string;
+      cashier_id?: number;
+      status?: 'open' | 'closed';
+      page?: number;
+      limit?: number;
+    },
+    signal?: AbortSignal
+  ): Promise<PosShiftsResponseDto> {
+    return apiEnvelope<PosShiftsResponseDto>(`/api/v1/stores/${storeId}/pos/shifts`, {
+      query: params,
+      signal,
+    });
+  },
+
+  getShift(storeId: number | string, shiftId: number, signal?: AbortSignal): Promise<PosShiftDetailDto> {
+    return apiEnvelope<PosShiftDetailDto>(`/api/v1/stores/${storeId}/pos/shifts/${shiftId}`, { signal });
+  },
+
+  /** Yangi smenani kimga yozish mumkin. */
+  getShiftCashiers(
+    storeId: number | string,
+    signal?: AbortSignal
+  ): Promise<{ items: PosShiftCashierDto[] }> {
+    return apiEnvelope<{ items: PosShiftCashierDto[] }>(`/api/v1/stores/${storeId}/pos/shifts/cashiers`, {
+      signal,
+    });
+  },
+
+  openShift(
+    storeId: number | string,
+    openingCash: number,
+    cashierId?: number | null
+  ): Promise<PosShiftDto> {
     return apiEnvelope<PosShiftDto>(`/api/v1/stores/${storeId}/pos/shifts/open`, {
       method: 'POST',
-      body: { opening_cash: openingCash },
+      body: { opening_cash: openingCash, ...(cashierId ? { cashier_id: cashierId } : {}) },
     });
   },
 
@@ -414,6 +496,7 @@ export const posApi = {
       payment_method?: 'all' | 'cash' | 'card' | 'debt' | 'mixed' | 'mix' | 'online';
       status?: 'all' | 'completed' | 'refunded' | 'partially_refunded';
       cashier_id?: number | 'all';
+      shift_id?: number;
       from?: string;
       to?: string;
       page?: number;

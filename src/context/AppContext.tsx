@@ -905,6 +905,7 @@ interface AppContextValue {
   selectedDebtDocId: string | null;
   selectedRepaymentReceiptId: string | null;
   selectedPosTransactionId: string | null;
+  selectedPosShiftId: number | null;
   smsRecipientFilter: string;
   ownerProfile: OwnerProfile;
   stores: Store[];
@@ -999,6 +1000,7 @@ interface AppContextValue {
       debtDocId?: string | null;
       repaymentReceiptId?: string | null;
       posTransactionId?: string | null;
+      posShiftId?: number | null;
       smsRecipientFilter?: string;
     }
   ) => void;
@@ -1051,7 +1053,12 @@ interface AppContextValue {
     note?: string;
     sendSms?: boolean;
   }) => Promise<DebtRepaymentReceipt | null>;
-  openPosShift: (storeId: string, openingCash: number) => Promise<PosShiftDto | null>;
+  /** cashierId — smena yoziladigan xodim; berilmasa, ochayotgan odamning o‘zi. */
+  openPosShift: (
+    storeId: string,
+    openingCash: number,
+    cashierId?: number | null
+  ) => Promise<PosShiftDto | null>;
   /** Adds the smallest sellable amount or one more step. `seen` is a fresher answer than the catalog. */
   addPosCartItem: (productId: string, seen?: Partial<Omit<SellableProduct, 'id'>>) => boolean;
   updatePosCartQty: (productId: string, direction: 1 | -1) => void;
@@ -1303,6 +1310,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   const [selectedDebtDocId, setSelectedDebtDocId] = useState<string | null>(null);
   const [selectedRepaymentReceiptId, setSelectedRepaymentReceiptId] = useState<string | null>(null);
   const [selectedPosTransactionId, setSelectedPosTransactionId] = useState<string | null>(null);
+  const [selectedPosShiftId, setSelectedPosShiftId] = useState<number | null>(null);
   const [smsRecipientFilter, setSmsRecipientFilter] = useState<string>('');
 
   const [sellerProfile, setSellerProfile] = useState<SellerProfileDataDto | null>(null);
@@ -2434,6 +2442,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       setSelectedRepaymentReceiptId(options.repaymentReceiptId);
     if (options?.posTransactionId !== undefined)
       setSelectedPosTransactionId(options.posTransactionId);
+    if (options?.posShiftId !== undefined) setSelectedPosShiftId(options.posShiftId);
     if (options?.smsRecipientFilter !== undefined)
       setSmsRecipientFilter(options.smsRecipientFilter);
     setHistory((prev) => (prev[prev.length - 1] === next ? prev : [...prev, next]));
@@ -2852,9 +2861,13 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     }
   };
 
-  const openPosShift: AppContextValue['openPosShift'] = async (storeId, openingCash) => {
+  const openPosShift: AppContextValue['openPosShift'] = async (storeId, openingCash, cashierId) => {
     try {
-      const opened = await posApi.openShift(storeId, Math.max(0, Number(openingCash) || 0));
+      const opened = await posApi.openShift(
+        storeId,
+        Math.max(0, Number(openingCash) || 0),
+        cashierId
+      );
       setLastClosedShift(null);
       setPosCurrentShift(opened);
       await refreshPosState(storeId);
@@ -4174,6 +4187,8 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     screen === 'pos-new-debtor' ||
     screen === 'pos-receipt' ||
     screen === 'pos-shift' ||
+    screen === 'pos-shifts' ||
+    screen === 'pos-shift-detail' ||
     screen === 'pos-history' ||
     screen === 'pos-transaction-detail' ||
     screen === 'pos-analytics';
@@ -4395,6 +4410,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         selectedDebtDocId,
         selectedRepaymentReceiptId,
         selectedPosTransactionId,
+        selectedPosShiftId,
         smsRecipientFilter,
         ownerProfile,
         stores,

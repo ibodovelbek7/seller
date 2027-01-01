@@ -62,6 +62,8 @@ export type ScreenId =
   | 'debt-disputes'
   | 'pos-history'
   | 'pos-shift'
+  | 'pos-shifts'
+  | 'pos-shift-detail'
   | 'pos-analytics'
   | 'pos-transaction-detail'
   | 'pos-scanner'

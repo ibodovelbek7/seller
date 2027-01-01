@@ -4,6 +4,7 @@ import { PosQtyControl } from '../components/PosQtyControl';
 import { PosStepBar } from '../components/PosStepBar';
 import { SafeImage } from '../components/SafeImage';
 import { CardGridSkeleton } from '../components/Skeleton';
+import { ShiftCashierSelect } from '../components/ShiftCashierSelect';
 import { useApp } from '../context/AppContext';
 import { formatDateTime, formatSum } from '../data/seedData';
 import { cartTotals, lineAmount, sellableFromDto, unitLabel } from '../utils/posCart';
@@ -129,6 +130,7 @@ export const PosScreen: React.FC = () => {
   const [loadingCat, setLoadingCat] = useState<boolean>(false);
 
   const [openShiftModal, setOpenShiftModal] = useState(false);
+  const [shiftCashierId, setShiftCashierId] = useState<number | null>(null);
   const [openingCashStr, setOpeningCashStr] = useState('300000');
   const [closeShiftModal, setCloseShiftModal] = useState(false);
   const [actualCashStr, setActualCashStr] = useState('');
@@ -284,9 +286,10 @@ export const PosScreen: React.FC = () => {
     e.preventDefault();
     const numeric = Number(openingCashStr.replace(/\D/g, '') || 0);
     setShiftBusy(true);
-    const opened = await openPosShift(store.id, numeric);
+    const opened = await openPosShift(store.id, numeric, shiftCashierId);
     setShiftBusy(false);
     if (opened) {
+      setShiftCashierId(null);
       setOpenShiftModal(false);
     }
   };
@@ -892,6 +895,7 @@ export const PosScreen: React.FC = () => {
                 ))}
               </div>
             </div>
+            <ShiftCashierSelect storeId={store.id} value={shiftCashierId} onChange={setShiftCashierId} />
             <div className="grid grid-cols-2 gap-2.5">
               <button
                 type="button"

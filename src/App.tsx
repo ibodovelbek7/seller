@@ -55,7 +55,9 @@ import { PosReceiptScreen } from './screens/PosReceiptScreen';
 import { PosScannerScreen } from './screens/PosScannerScreen';
 import { PosScreen } from './screens/PosScreen';
 import { PosSearchScreen } from './screens/PosSearchScreen';
+import { PosShiftDetailScreen } from './screens/PosShiftDetailScreen';
 import { PosShiftScreen } from './screens/PosShiftScreen';
+import { PosShiftsScreen } from './screens/PosShiftsScreen';
 import { PosTransactionDetailScreen } from './screens/PosTransactionDetailScreen';
 import { ProductAnalyticsScreen } from './screens/ProductAnalyticsScreen';
 import { ProductsScreen } from './screens/ProductsScreen';
@@ -292,6 +294,10 @@ const AppRouter: React.FC = () => {
         return <PosHistoryScreen />;
       case 'pos-shift':
         return <PosShiftScreen />;
+      case 'pos-shifts':
+        return <PosShiftsScreen />;
+      case 'pos-shift-detail':
+        return <PosShiftDetailScreen />;
       case 'pos-analytics':
         return <PosAnalyticsScreen />;
       case 'pos-transaction-detail':
