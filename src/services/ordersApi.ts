@@ -1,4 +1,5 @@
 import { apiDirect, apiEnvelope } from './apiClient';
+import { cancelReasonPayload } from '../utils/cancelReason';
 
 export type OrderListStatus =
   | 'NEW'
@@ -174,7 +175,7 @@ export const ordersApi = {
       method: 'PATCH',
       body: {
         status,
-        ...(canceledReason ? { canceled_reason: canceledReason } : {}),
+        ...(status === 'cancelled' ? cancelReasonPayload(canceledReason) : {}),
       },
     });
   },

@@ -12,6 +12,7 @@ import { OrderStatus } from '../types';
 import { courierState, dialablePhone } from '../utils/orderCourier';
 import { mapOrderLines, parseItemsSummary } from '../utils/orderItems';
 import { customerPayment, formatRate, payoutState } from '../utils/orderPayment';
+import { REJECT_PRESETS } from '../utils/cancelReason';
 
 const STEPS: { status: OrderStatus; label: string; icon: string }[] = [
   { status: 'pending', label: 'Yangi', icon: 'notifications_active' },
@@ -19,13 +20,6 @@ const STEPS: { status: OrderStatus; label: string; icon: string }[] = [
   { status: 'ready', label: 'Tayyor', icon: 'package_2' },
   { status: 'delivering', label: 'Kuryerda', icon: 'two_wheeler' },
   { status: 'delivered', label: 'Yetkazildi', icon: 'task_alt' },
-];
-
-const REJECT_PRESETS = [
-  'Mahsulot tugagan',
-  'Hozir buyurtma juda ko‘p, vaqtida tayyorlab bo‘lmaydi',
-  'Mijoz bilan bog‘lanib bo‘lmadi',
-  'Do‘kon yopilishi arafasida',
 ];
 
 const PAYOUT_TONES = {
@@ -683,7 +677,7 @@ export const OrderDetailScreen: React.FC = () => {
               <button
                 type="button"
                 onClick={() => {
-                  void changeStatus('cancelled', `Sabab: ${rejectReason}`);
+                  void changeStatus('cancelled', rejectReason);
                   setRejectOpen(false);
                 }}
                 className="h-11 rounded-xl bg-error text-on-error text-xs font-bold cursor-pointer"

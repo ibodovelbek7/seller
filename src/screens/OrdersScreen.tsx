@@ -5,6 +5,7 @@ import { useApp } from '../context/AppContext';
 import { formatSum } from '../data/seedData';
 import { Order, OrderStatus } from '../types';
 import { formatQuantity } from '../utils/orderItems';
+import { REJECT_PRESETS } from '../utils/cancelReason';
 
 type OrderTab = 'all' | OrderStatus;
 
@@ -55,13 +56,6 @@ const STATUS_META: Record<
     badgeClass: 'bg-red-100 text-red-700 dark:bg-red-900/50 dark:text-red-300',
   },
 };
-
-const REJECT_PRESETS = [
-  'Mahsulot tugagan',
-  'Hozir buyurtma juda ko‘p, vaqtida tayyorlab bo‘lmaydi',
-  'Mijoz bilan bog‘lanib bo‘lmadi',
-  'Do‘kon yopilishi arafasida',
-];
 
 const PAGE_SIZE = 20;
 
@@ -178,11 +172,7 @@ export const OrdersScreen: React.FC = () => {
 
   const handleConfirmReject = () => {
     if (!rejectOrderTarget) return;
-    updateOrderStatus(
-      rejectOrderTarget.id,
-      'cancelled',
-      `Sabab: ${rejectReason.trim() || 'Do‘kon tomonidan rad etildi'}`
-    );
+    updateOrderStatus(rejectOrderTarget.id, 'cancelled', rejectReason);
     setRejectOrderTarget(null);
   };
 
