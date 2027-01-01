@@ -275,12 +275,32 @@ export interface ProductReportDto {
 
 export type ProductReportGroup = 'day' | 'week' | 'month';
 
+/** Shu davrda bitta kelish narxidan sotilganlari. */
+export interface ProductCostBatchDto {
+  unit_cost: number | null;
+  sold_quantity: number;
+  revenue: number;
+  profit: number | null;
+  profit_per_unit: number | null;
+}
+
+/** Omborda qolgan partiya; eng eskisi birinchi sotiladi. */
+export interface ProductStockBatchDto {
+  received_at: string | null;
+  invoice_number: string | null;
+  remaining: number;
+  unit_cost: number | null;
+  expected_profit_per_unit: number | null;
+}
+
 export interface ProductReportDetailDto {
   period: { from: string; to: string };
   group: ProductReportGroup;
   product: ProductReportInfoDto;
   totals: ProductFiguresDto;
   points: Array<ProductFiguresDto & { from: string; to: string }>;
+  cost_batches?: ProductCostBatchDto[];
+  stock_batches?: ProductStockBatchDto[];
 }
 
 export interface MultiStoreAnalyticsDto {

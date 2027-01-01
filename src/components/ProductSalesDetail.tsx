@@ -4,10 +4,12 @@ import { useServerData } from '../hooks/useServerData';
 import {
   financeAnalyticsApi,
   type ProductFiguresDto,
+  type ProductReportDetailDto,
   type ProductReportGroup,
   type ProductReportPeriod,
 } from '../services/financeAnalyticsApi';
 import { formatQuantityWithUnit } from '../utils/orderItems';
+import { formatDateShort } from '../utils/dateFormat';
 import { defaultGroup, pointLabel, profitView } from '../utils/productReport';
 import { ErrorRetryBanner } from './ApiStateNotice';
 import { ListRowSkeleton } from './Skeleton';
@@ -34,6 +36,89 @@ export const ProfitText: React.FC<{ figures: ProductFiguresDto; className?: stri
       {view.amount < 0 ? '−' : ''}
       {formatSum(Math.abs(view.amount))}
     </span>
+  );
+};
+
+const Money: React.FC<{ value: number | null }> = ({ value }) =>
+  value === null ? (
+    <span className="text-outline">noma’lum</span>
+  ) : (
+    <span className={value < 0 ? 'text-error' : ''}>
+      {value < 0 ? '−' : ''}
+      {formatSum(Math.abs(value))}
+    </span>
+  );
+
+const BatchTable: React.FC<{ title: string; heads: string[]; rows: React.ReactNode[][] }> = ({
+  title,
+  heads,
+  rows,
+}) => (
+  <div className="min-w-0 overflow-x-auto">
+    <h4 className="text-xs font-bold text-on-surface dark:text-white mb-1">{title}</h4>
+    <table className="w-full text-xs tabular-nums">
+      <thead className="text-on-surface-variant dark:text-slate-400">
+        <tr>
+          {heads.map((head, i) => (
+            <th key={head} className={`py-1.5 font-medium ${i ? 'pl-2 text-right' : 'text-left'}`}>
+              {head}
+            </th>
+          ))}
+        </tr>
+      </thead>
+      <tbody className="divide-y divide-surface-container dark:divide-slate-800 text-on-surface dark:text-white">
+        {rows.map((cells, r) => (
+          <tr key={r}>
+            {cells.map((cell, i) => (
+              <td key={i} className={`py-1.5 ${i ? 'pl-2 text-right' : ''}`}>
+                {cell}
+              </td>
+            ))}
+          </tr>
+        ))}
+      </tbody>
+    </table>
+  </div>
+);
+
+/** Kelish narxi o‘zgarganda har bir narxdan nechta sotilgani, foydasi va omborda qolgani. */
+const CostBatches: React.FC<{ data: ProductReportDetailDto }> = ({ data }) => {
+  const unit = data.product.sale_unit;
+  const sold = data.cost_batches ?? [];
+  const stock = data.stock_batches ?? [];
+  if (!sold.some((b) => b.unit_cost !== null) && stock.length === 0) return null;
+  return (
+    <div className="space-y-2">
+      <div className="grid gap-4 lg:gap-8 lg:grid-cols-2">
+        {sold.length > 0 && (
+          <BatchTable
+            title="Kelish narxi bo‘yicha sotilgani"
+            heads={['Kelish narxi', 'Sotildi', '1 tadan foyda', 'Jami foyda']}
+            rows={sold.map((b) => [
+              <Money value={b.unit_cost} />,
+              formatQuantityWithUnit(b.sold_quantity, unit),
+              <Money value={b.profit_per_unit} />,
+              <Money value={b.profit} />,
+            ])}
+          />
+        )}
+        {stock.length > 0 && (
+          <BatchTable
+            title="Omborda qolgan partiyalar"
+            heads={['Kelgan sana', 'Qoldi', 'Kelish narxi', '1 tadan foyda']}
+            rows={stock.map((b) => [
+              b.received_at ? formatDateShort(b.received_at) : 'Oldingi qoldiq',
+              formatQuantityWithUnit(b.remaining, unit),
+              <Money value={b.unit_cost} />,
+              <Money value={b.expected_profit_per_unit} />,
+            ])}
+          />
+        )}
+      </div>
+      <p className="text-[11px] text-on-surface-variant dark:text-slate-400">
+        Avval kelgan partiya avval sotiladi. Ombordagi foyda hozirgi sotuv narxida, platforma komissiyasisiz.
+      </p>
+    </div>
   );
 };
 
@@ -101,6 +186,8 @@ export const ProductSalesDetail: React.FC<{
               uchun to‘liq foyda noma’lum. Omborda kelish narxini kiritsangiz, keyingi sotuvlar hisoblanadi.
             </p>
           )}
+
+          <CostBatches data={data} />
 
           {max > 0 && (
             <div>
