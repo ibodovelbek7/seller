@@ -664,6 +664,8 @@ export interface WarehouseItem {
   warehouseItemId?: number;
   linkedProductId?: number;
   linkedProductIds?: number[];
+  /** false: yagona bog‘langan mahsulot retsept, ya’ni 1:1 emas — ombordan tahrirlanmaydi. */
+  linkIsDirect?: boolean;
   costIsKnown?: boolean;
   isActive?: boolean;
   imageUrl: string;

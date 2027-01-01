@@ -8,8 +8,10 @@ import {
   mapLegacyWarehouseItemDto,
   linkedCatalogProductIds,
   singleLinkedProductId,
+  directLinkFromInsights,
   withLineProduct,
 } from './warehouseHelpers';
+import type { LegacyWarehouseItemDto } from '../services/warehouseApi';
 
 describe('warehouseHelpers', () => {
   it('computes multi-line intake totals and remaining debt accurately', () => {
@@ -121,6 +123,31 @@ describe('warehouseHelpers', () => {
   it('uses only a recorded single link between a warehouse item and a product', () => {
     assert.equal(singleLinkedProductId({ id: '41', warehouseItemId: 41 }, catalog), 812);
     assert.equal(singleLinkedProductId({ id: '5', linkedProductIds: [812] }, catalog), 812);
+  });
+
+  it('reads the links sent with the warehouse list', () => {
+    const map = (linked_products: LegacyWarehouseItemDto['linked_products']) =>
+      mapLegacyWarehouseItemDto({ id: 9, name: 'Cola', current_quantity: 1, linked_products }, '3');
+
+    const direct = map([{ product_id: 812, price: 12000, is_direct: true }]);
+    assert.equal(singleLinkedProductId(direct, []), 812);
+    assert.equal(direct.sellingPrice, 12000);
+
+    const recipe = map([{ product_id: 812, price: 12000, is_direct: false }]);
+    assert.deepEqual(recipe.linkedProductIds, [812]);
+    assert.equal(singleLinkedProductId(recipe, []), null);
+    assert.equal(recipe.sellingPrice, undefined);
+
+    assert.equal(map([]).linkedProductIds, undefined);
+  });
+
+  it('reads the links of an item analysis from used_in', () => {
+    const row = { product_id: 812, name: 'Cola', quantity_required: 1 };
+    assert.equal(directLinkFromInsights({ used_in: [row] })?.productId, 812);
+    assert.equal(directLinkFromInsights({ used_in: [{ ...row, is_direct: false }] }), null);
+    assert.equal(directLinkFromInsights({ used_in: [{ ...row, quantity_required: 2 }] }), null);
+    assert.equal(directLinkFromInsights({ used_in: [row, { ...row, product_id: 813 }] }), null);
+    assert.equal(directLinkFromInsights({ used_in: [] }), null);
   });
 
   it('never guesses for an unlinked or an ambiguous warehouse item', () => {

@@ -8,6 +8,7 @@ import { EmptyStateCard } from '../components/ApiStateNotice';
 import { WarehouseItem, WarehouseUnit } from '../types';
 import { generateInternalEan13 } from '../utils/ean13';
 import { changedFields, pickById } from '../utils/safeSelection';
+import { directLinkFromInsights } from '../utils/warehouseHelpers';
 
 const UNITS: WarehouseUnit[] = ['Dona', 'Kg', 'Litr', 'Blok'];
 
@@ -112,21 +113,11 @@ const WarehouseProductForm: React.FC<{ existingItem: WarehouseItem | null }> = (
       .getItemInsights(selectedStoreId, existingItem.id)
       .then((raw) => {
         if (cancelled) return;
-        const rawLinked = Array.isArray((raw as { linked_products?: unknown[] }).linked_products)
-          ? ((raw as { linked_products: unknown[] }).linked_products)
-          : Array.isArray((raw as { products?: unknown[] }).products)
-          ? ((raw as { products: unknown[] }).products)
-          : [];
-        if (rawLinked.length !== 1) {
-          setDirectMappingWarning(true);
-        } else {
-          setDirectMappingWarning(false);
-          const first = rawLinked[0] as Record<string, unknown>;
-          const sp = Number(first?.selling_price ?? first?.price);
-          if (!sellingPrice && Number.isFinite(sp) && sp > 0) {
-            opened.current = { ...opened.current, sellingPrice: sp };
-            setSellingPrice(String(sp));
-          }
+        const link = directLinkFromInsights(raw);
+        setDirectMappingWarning(!link);
+        if (link?.price && !sellingPrice) {
+          opened.current = { ...opened.current, sellingPrice: link.price };
+          setSellingPrice(String(link.price));
         }
       })
       .catch(() => {

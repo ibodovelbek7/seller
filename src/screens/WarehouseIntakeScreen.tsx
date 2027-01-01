@@ -11,6 +11,7 @@ import {
   mapWarehouseUnitFromApi,
   PAYMENT_METHOD_OPTIONS,
   linkedCatalogProductIds,
+  linksFromInsights,
   WarehousePaymentMethod,
   withLineProduct,
 } from '../utils/warehouseHelpers';
@@ -146,19 +147,7 @@ export const WarehouseIntakeScreen: React.FC = () => {
       .getItemInsights(currentStore.id, selectedWarehouseItem.id)
       .then((raw) => {
         if (cancelled) return;
-        const rawLinked = Array.isArray((raw as { linked_products?: unknown[] }).linked_products)
-          ? ((raw as { linked_products: unknown[] }).linked_products)
-          : Array.isArray((raw as { products?: unknown[] }).products)
-          ? ((raw as { products: unknown[] }).products)
-          : [];
-        const ids = rawLinked
-          .map((lp) => {
-            if (!lp || typeof lp !== 'object') return NaN;
-            const rec = lp as Record<string, unknown>;
-            return Number(rec.product_id ?? rec.id);
-          })
-          .filter((n) => Number.isFinite(n) && n > 0);
-        applyLinks([...new Set(ids)]);
+        applyLinks(linksFromInsights(raw).map((link) => link.productId));
       })
       .catch(() => {
         if (!cancelled) applyLinks([]);

@@ -116,6 +116,7 @@ import {
 import {
   mapLegacyWarehouseItemDto,
   singleLinkedProductId,
+  directLinkFromInsights,
 } from '../utils/warehouseHelpers';
 import {
   CustomRole,
@@ -3712,22 +3713,8 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     if (localResolved) return localResolved;
 
     try {
-      const rawInsights = await warehouseApi.getItemInsights(storeId, existing.id);
-      const rawLinked = Array.isArray((rawInsights as { linked_products?: unknown[] }).linked_products)
-        ? ((rawInsights as { linked_products: unknown[] }).linked_products)
-        : Array.isArray((rawInsights as { products?: unknown[] }).products)
-        ? ((rawInsights as { products: unknown[] }).products)
-        : [];
-      const linkedIds = rawLinked
-        .map((lp) => {
-          if (!lp || typeof lp !== 'object') return NaN;
-          const rec = lp as Record<string, unknown>;
-          return Number(rec.product_id ?? rec.id);
-        })
-        .filter((n) => Number.isFinite(n) && n > 0);
-      if (linkedIds.length === 1) {
-        return linkedIds[0];
-      }
+      const link = directLinkFromInsights(await warehouseApi.getItemInsights(storeId, existing.id));
+      if (link) return link.productId;
     } catch {
       // fall through to validation toast below
     }

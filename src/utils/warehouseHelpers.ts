@@ -185,6 +185,8 @@ export function mapLegacyWarehouseItemDto(
   }
 
   const linkedProductIds = Array.from(linkedProductIdsSet);
+  const onlyLink = linkedProductIds.length === 1 ? dto.linked_products?.[0] : undefined;
+  const linkIsDirect = onlyLink?.is_direct;
   const parsedUpdated =
     typeof dto.updated_at === 'string'
       ? Date.parse(dto.updated_at)
@@ -204,9 +206,13 @@ export function mapLegacyWarehouseItemDto(
     sellingPrice:
       dto.selling_price !== undefined && dto.selling_price !== null
         ? Number(dto.selling_price)
+        : onlyLink?.price != null && linkIsDirect !== false
+        ? Number(onlyLink.price)
         : undefined,
     warehouseItemId: Number(dto.id),
-    linkedProductId: linkedProductIds.length === 1 ? linkedProductIds[0] : undefined,
+    linkedProductId:
+      linkedProductIds.length === 1 && linkIsDirect !== false ? linkedProductIds[0] : undefined,
+    linkIsDirect,
     linkedProductIds: linkedProductIds.length > 0 ? linkedProductIds : undefined,
     costIsKnown: dto.cost_is_known ?? undefined,
     isActive: dto.is_active !== undefined ? Boolean(dto.is_active) : true,
@@ -221,8 +227,40 @@ export function mapLegacyWarehouseItemDto(
 
 type LinkedItem = Pick<
   WarehouseItem,
-  'id' | 'warehouseItemId' | 'linkedProductId' | 'linkedProductIds'
+  'id' | 'warehouseItemId' | 'linkedProductId' | 'linkedProductIds' | 'linkIsDirect'
 >;
+
+export interface InsightsLink {
+  productId: number;
+  price?: number;
+  isDirect: boolean;
+}
+
+/** Ombor elementi tahlilidagi bog‘langan mahsulotlar (`used_in`). */
+export function linksFromInsights(raw: unknown): InsightsLink[] {
+  const rows = (raw as { used_in?: unknown } | null)?.used_in;
+  if (!Array.isArray(rows)) return [];
+  const links = new Map<number, InsightsLink>();
+  for (const row of rows) {
+    const rec = (row ?? {}) as Record<string, unknown>;
+    const productId = Number(rec.product_id);
+    if (!Number.isFinite(productId) || productId <= 0) continue;
+    const price = Number(rec.price);
+    links.set(productId, {
+      productId,
+      price: price > 0 ? price : undefined,
+      isDirect:
+        typeof rec.is_direct === 'boolean' ? rec.is_direct : Number(rec.quantity_required) === 1,
+    });
+  }
+  return [...links.values()];
+}
+
+/** Yagona va 1:1 bog‘langan mahsulot; aks holda null. */
+export function directLinkFromInsights(raw: unknown): InsightsLink | null {
+  const links = linksFromInsights(raw);
+  return links.length === 1 && links[0].isDirect ? links[0] : null;
+}
 
 /** Faqat yozilgan bog‘lanishlar. Nomi yoki shtrix-kodi o‘xshagani bog‘lanish hisoblanmaydi. */
 export function linkedCatalogProductIds(
@@ -245,6 +283,7 @@ export function singleLinkedProductId(
   item: LinkedItem,
   catalogProducts: ReadonlyArray<Pick<Product, 'id' | 'ingredientWarehouseItemIds'>>
 ): number | null {
+  if (item.linkIsDirect === false) return null;
   const ids = linkedCatalogProductIds(item, catalogProducts);
   return ids.length === 1 ? ids[0] : null;
 }

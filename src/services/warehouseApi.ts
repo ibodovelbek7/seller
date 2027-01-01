@@ -120,7 +120,13 @@ export interface LegacyWarehouseItemDto {
   is_active?: boolean;
   product_id?: number | null;
   product_ids?: number[];
-  linked_products?: Array<{ id?: number; product_id?: number; name?: string | LocalizedTextDto }>;
+  linked_products?: Array<{
+    id?: number;
+    product_id?: number;
+    name?: string | LocalizedTextDto;
+    price?: number;
+    is_direct?: boolean;
+  }> | null;
   selling_price?: number | null;
   updated_at?: string | null;
   created_at?: string | null;
