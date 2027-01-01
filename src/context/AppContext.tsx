@@ -1079,6 +1079,8 @@ interface AppContextValue {
     storeId: string;
     actualCash: number;
     note?: string;
+    /** Berilmasa — shu qurilmadagi joriy smena. */
+    shiftId?: number;
   }) => Promise<ZReportRecord | null>;
   refundPosTransaction: (payload: {
     transactionId: string;
@@ -2869,9 +2871,10 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         cashierId
       );
       setLastClosedShift(null);
-      setPosCurrentShift(opened);
+      // Another cashier's shift must not replace the one this person is selling in.
+      setPosCurrentShift((prev) => (prev?.is_open ? prev : opened));
       await refreshPosState(storeId);
-      showToast(`Smena #${opened.id} ochildi`, 'lock_open');
+      showToast(`Smena #${opened.id} ochildi · ${opened.cashier_name || 'Kassir'}`, 'lock_open');
       return opened;
     } catch (err) {
       showToast(getReadableErrorMessage(err, 'Smena ochishda xatolik'), 'error');
@@ -3198,12 +3201,13 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   };
 
   const closePosShiftWithZReport: AppContextValue['closePosShiftWithZReport'] = async (payload) => {
-    if (!posCurrentShift?.is_open) return null;
+    const shiftId = payload.shiftId ?? (posCurrentShift?.is_open ? posCurrentShift.id : undefined);
+    if (!shiftId) return null;
     try {
       // A sale still waiting on this device belongs to this shift and could not be sent after closing.
       await flushPosOutbox(payload.storeId);
       const waiting = loadPosOutbox(payload.storeId).filter(
-        (entry) => entry.payload.shift_id === posCurrentShift.id
+        (entry) => entry.payload.shift_id === shiftId
       ).length;
       if (waiting > 0) {
         showToast(`Avval navbatdagi ${waiting} ta chekni yuboring, keyin smenani yoping`, 'warning');
@@ -3213,7 +3217,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         actualCash: payload.actualCash,
         note: payload.note,
       });
-      const closed = await posApi.closeShift(payload.storeId, posCurrentShift.id, body);
+      const closed = await posApi.closeShift(payload.storeId, shiftId, body);
       setLastClosedShift(closed);
       const report: ZReportRecord = {
         id: String(closed.id),

@@ -73,6 +73,9 @@ export interface PosShiftDto {
   opened_by_name?: string | null;
   closed_by_id?: number | null;
   closed_by_name?: string | null;
+  /** Shu foydalanuvchining o‘z smenasimi va uni yopa oladimi (joriy smena va ro‘yxatda keladi). */
+  is_mine?: boolean;
+  can_close?: boolean;
 }
 
 /** Smenalar tarixidagi yozuv: Z-hisobot hamda nasiya va qaytarishlar. */
@@ -115,6 +118,8 @@ export interface PosShiftCashierDto {
   full_name: string | null;
   role: string | null;
   is_me: boolean;
+  /** Har bir kassirda bittadan ochiq smena bo‘ladi. */
+  has_open_shift?: boolean;
 }
 
 /** How the card money came in, as recorded by the server. */

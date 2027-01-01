@@ -1,9 +1,12 @@
 import React, { useEffect, useState } from 'react';
 import { AppShell } from '../components/AppShell';
+import { OpenShiftsPanel } from '../components/OpenShiftsPanel';
 import { PosStepBar } from '../components/PosStepBar';
 import { ShiftCashierSelect } from '../components/ShiftCashierSelect';
 import { useApp } from '../context/AppContext';
 import { formatDateTime, formatSum } from '../data/seedData';
+import { useServerData } from '../hooks/useServerData';
+import { posApi } from '../services/posApi';
 
 export const PosShiftScreen: React.FC = () => {
   const {
@@ -48,6 +51,17 @@ export const PosShiftScreen: React.FC = () => {
     setCountedCashStr('');
   }, [posCurrentShift?.id]);
 
+  // `posCurrentShift` also changes after a sale or a close, so the list follows it.
+  const openShifts = useServerData(
+    store?.id ? `open-shifts|${store.id}|${posCurrentShift?.id ?? 0}|${posCurrentShift?.sales_count ?? 0}` : null,
+    (signal) => posApi.getShifts(store.id, { status: 'open', limit: 50 }, signal),
+    { scope: store?.id }
+  );
+  const reloadShifts = openShifts.reload;
+  const openItems = openShifts.data?.items ?? [];
+  const hasOthers = openItems.some((s) => s.id !== posCurrentShift?.id);
+  const isForeign = isOpen && posCurrentShift?.is_mine === false;
+
   const isCounted = countedCashStr.trim() !== '';
   const countedCash = Math.max(0, Number(countedCashStr.replace(/[^\d.]/g, '')) || 0);
   const discrepancy = Math.round((countedCash - expectedCash) * 100) / 100;
@@ -62,6 +76,7 @@ export const PosShiftScreen: React.FC = () => {
       const res = await openPosShift(store.id, amount, cashierId);
       if (res) {
         setOpenModalOpen(false);
+        reloadShifts();
       }
     } finally {
       setSubmitting(false);
@@ -80,6 +95,7 @@ export const PosShiftScreen: React.FC = () => {
       if (report) {
         setConfirmCloseOpen(false);
         setCloseNote('');
+        reloadShifts();
       }
     } finally {
       setSubmitting(false);
@@ -98,13 +114,20 @@ export const PosShiftScreen: React.FC = () => {
               : 'bg-error-container text-error'
           }`}
         >
-          {isOpen ? `Smena #${posCurrentShift?.id} ochiq` : 'Smena yopiq'}
+          {openItems.length > 1
+            ? `${openItems.length} ta smena ochiq`
+            : isOpen
+            ? `Smena #${posCurrentShift?.id} ochiq`
+            : 'Smena yopiq'}
         </span>
       }
       rightAction={
         <button
           type="button"
-          onClick={() => void refreshPosState(store.id)}
+          onClick={() => {
+            void refreshPosState(store.id);
+            reloadShifts();
+          }}
           className="h-9 px-3 rounded-xl bg-surface-container dark:bg-slate-800 text-xs font-bold flex items-center gap-1.5 cursor-pointer"
         >
           <span className="material-symbols-outlined text-[17px] text-primary">refresh</span>
@@ -131,7 +154,9 @@ export const PosShiftScreen: React.FC = () => {
             </div>
             <div>
               <div className="text-sm font-extrabold text-on-surface dark:text-white">
-                {isOpen ? `${store.name} · Smena #${posCurrentShift?.id}` : `${store.name} · Smena yopiq`}
+                {isOpen
+                  ? `${store.name} · Smena #${posCurrentShift?.id}`
+                  : `${store.name} · ${openItems.length > 0 ? 'Sizning smenangiz ochilmagan' : 'Smena yopiq'}`}
               </div>
               <div className="text-xs text-outline mt-0.5">
                 {isOpen && posCurrentShift
@@ -166,6 +191,19 @@ export const PosShiftScreen: React.FC = () => {
                 <span>Kassaga o‘tish</span>
               </button>
             )}
+            {isOpen && (
+              <button
+                type="button"
+                onClick={() => {
+                  setCashierId(null);
+                  setOpenModalOpen(true);
+                }}
+                className="h-10 px-3.5 rounded-xl bg-secondary-container text-primary text-xs font-bold flex items-center gap-1.5 cursor-pointer"
+              >
+                <span className="material-symbols-outlined text-[18px]">add</span>
+                <span>Yana smena ochish</span>
+              </button>
+            )}
             <button
               type="button"
               onClick={() => navigate('pos-history')}
@@ -182,6 +220,17 @@ export const PosShiftScreen: React.FC = () => {
             </button>
           </div>
         </section>
+
+        {isForeign && (
+          <p className="px-4 py-3 rounded-2xl bg-amber-50 dark:bg-amber-950/40 text-amber-800 dark:text-amber-300 text-xs">
+            Bu {posCurrentShift?.cashier_name || 'boshqa kassir'}ning smenasi: siz sotgan naqd pul ham shu kassaga
+            yoziladi. Alohida kassada ishlasangiz, «Yana smena ochish» orqali o‘z smenangizni oching.
+          </p>
+        )}
+
+        {hasOthers && (
+          <OpenShiftsPanel storeId={store.id} shifts={openItems} onClosed={reloadShifts} />
+        )}
 
         {isOpen && posCurrentShift && (
           <>
