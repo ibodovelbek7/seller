@@ -65,7 +65,7 @@ export const OpenShiftsPanel: React.FC<{
                 </strong>
               </div>
               <div className="tabular-nums">
-                {shift.sales_count} ta savdo · {formatSum(shift.total_revenue)} so‘m
+                {shift.sales_count} ta savdo · sof {formatSum(shift.net_revenue)} so‘m
               </div>
             </div>
             <div className="flex gap-2">

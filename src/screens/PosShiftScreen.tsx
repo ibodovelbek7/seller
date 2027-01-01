@@ -7,6 +7,7 @@ import { useApp } from '../context/AppContext';
 import { formatDateTime, formatSum } from '../data/seedData';
 import { useServerData } from '../hooks/useServerData';
 import { posApi } from '../services/posApi';
+import { shiftNetTurnover } from '../utils/shiftReport';
 
 export const PosShiftScreen: React.FC = () => {
   const {
@@ -31,7 +32,7 @@ export const PosShiftScreen: React.FC = () => {
   const cardRefunds = Number(posCurrentShift?.card_refunds ?? 0);
   const expectedCash = Number(posCurrentShift?.expected_cash ?? 0);
   const salesCount = Number(posCurrentShift?.sales_count ?? 0);
-  const totalTurnover = cashRevenue + cardRevenue;
+  const netTurnover = shiftNetTurnover(posCurrentShift);
 
   const [countedCashStr, setCountedCashStr] = useState<string>('');
   const [closeNote, setCloseNote] = useState<string>('');
@@ -339,12 +340,12 @@ export const PosShiftScreen: React.FC = () => {
             {/* Card & Total Turnover Breakdown */}
             <section className="rounded-2xl bg-surface-container-lowest dark:bg-slate-900 border border-surface-container dark:border-slate-800 p-5 shadow-xs space-y-3">
               <div className="flex items-center justify-between">
-                <h3 className="text-sm font-extrabold">Jami smena aylanmasi (Naqd + Karta)</h3>
+                <h3 className="text-sm font-extrabold">Sof savdo (qaytarilgan pul ayirilgan)</h3>
                 <span className="text-base font-extrabold text-primary tabular-nums">
-                  {formatSum(totalTurnover)} so‘m
+                  {formatSum(netTurnover)} so‘m
                 </span>
               </div>
-              <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5 text-xs">
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 text-xs">
                 <div className="p-3 rounded-xl bg-surface-container-low dark:bg-slate-800">
                   <span className="text-outline block">Naqd savdo</span>
                   <strong className="text-sm tabular-nums mt-0.5 block">
@@ -364,6 +365,12 @@ export const PosShiftScreen: React.FC = () => {
                         ` · kanali yozilmagan ${formatSum(posCurrentShift?.card_unspecified_amount ?? 0)}`}
                     </span>
                   )}
+                </div>
+                <div className="p-3 rounded-xl bg-rose-50/70 dark:bg-rose-950/30">
+                  <span className="text-error block font-semibold">Naqd qaytarishlar</span>
+                  <strong className="text-sm text-error tabular-nums mt-0.5 block">
+                    -{formatSum(cashRefunds)} so‘m
+                  </strong>
                 </div>
                 <div className="p-3 rounded-xl bg-rose-50/70 dark:bg-rose-950/30">
                   <span className="text-error block font-semibold">Karta qaytarishlar</span>
@@ -416,7 +423,8 @@ export const PosShiftScreen: React.FC = () => {
               <div className="p-2.5 rounded-xl bg-white/80 dark:bg-slate-900/60">
                 <span className="text-outline block">Savdolar / Karta</span>
                 <strong className="tabular-nums">
-                  {lastClosedShift.sales_count} ta · {formatSum(lastClosedShift.card_revenue)}
+                  {lastClosedShift.sales_count} ta ·{' '}
+                  {formatSum(lastClosedShift.card_revenue - (lastClosedShift.card_refunds ?? 0))}
                 </strong>
               </div>
             </div>

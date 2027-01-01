@@ -7,6 +7,7 @@ import { CardGridSkeleton } from '../components/Skeleton';
 import { ShiftCashierSelect } from '../components/ShiftCashierSelect';
 import { useApp } from '../context/AppContext';
 import { formatDateTime, formatSum } from '../data/seedData';
+import { shiftNetTurnover } from '../utils/shiftReport';
 import { cartTotals, lineAmount, sellableFromDto, unitLabel } from '../utils/posCart';
 import { roundQuantity } from '../utils/orderItems';
 import { ApiClientError, getReadableErrorMessage, resolveMediaUrl } from '../services/apiClient';
@@ -218,11 +219,14 @@ export const PosScreen: React.FC = () => {
 
   const storeReceipts = posTransactions.filter((t) => t.storeId === store.id);
   const shiftSalesTotal = isShiftOpen
-    ? (posCurrentShift?.cash_revenue ?? 0) + (posCurrentShift?.card_revenue ?? 0)
+    ? shiftNetTurnover(posCurrentShift)
     : posSalesSummary?.net_amount ??
       storeReceipts
         .filter((t) => t.status !== 'refunded')
         .reduce((acc, r) => acc + r.totalAmount, 0);
+
+  const refundedCash = Number(posCurrentShift?.cash_refunds ?? 0);
+  const refundedCard = Number(posCurrentShift?.card_refunds ?? 0);
 
   const shiftReceiptsCount = isShiftOpen
     ? posCurrentShift?.sales_count ?? 0
@@ -430,7 +434,7 @@ export const PosScreen: React.FC = () => {
           </div>
 
           {isShiftOpen && posCurrentShift && (
-            <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 pt-2.5 border-t border-surface-container/60 dark:border-slate-800 text-xs">
+            <div className="grid grid-cols-2 sm:grid-cols-5 gap-2 pt-2.5 border-t border-surface-container/60 dark:border-slate-800 text-xs">
               <div className="px-3 py-2 rounded-xl bg-surface-container-low dark:bg-slate-800/80">
                 <span className="text-[10px] text-outline block">Boshlang‘ich naqd</span>
                 <strong className="tabular-nums">{formatSum(posCurrentShift.opening_cash)} so‘m</strong>
@@ -447,7 +451,19 @@ export const PosScreen: React.FC = () => {
                   {formatSum(posCurrentShift.card_revenue)} so‘m
                 </strong>
               </div>
-              <div className="px-3 py-2 rounded-xl bg-secondary-container/50">
+              <div className="px-3 py-2 rounded-xl bg-surface-container-low dark:bg-slate-800/80">
+                <span className="text-[10px] text-outline block">Qaytarilgan</span>
+                <strong className={`tabular-nums ${refundedCash + refundedCard > 0 ? 'text-error' : ''}`}>
+                  {refundedCash + refundedCard > 0 && '-'}
+                  {formatSum(refundedCash + refundedCard)} so‘m
+                </strong>
+                {refundedCard > 0 && (
+                  <span className="text-[11px] text-outline block tabular-nums">
+                    naqd {formatSum(refundedCash)} · karta {formatSum(refundedCard)}
+                  </span>
+                )}
+              </div>
+              <div className="px-3 py-2 rounded-xl bg-secondary-container/50 col-span-2 sm:col-span-1">
                 <span className="text-[10px] text-on-secondary-container block">Kutilayotgan naqd</span>
                 <strong className="text-primary tabular-nums">
                   {formatSum(posCurrentShift.expected_cash)} so‘m

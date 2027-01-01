@@ -74,7 +74,7 @@ export const PosShiftsScreen: React.FC = () => {
   const summary = data?.summary;
   const cards = [
     { label: 'Smenalar', value: summary ? `${summary.shifts_count} ta` : '—' },
-    { label: 'Jami savdo', value: summary ? `${formatSum(summary.total_revenue)} so‘m` : '—' },
+    { label: 'Sof savdo', value: summary ? `${formatSum(summary.net_revenue)} so‘m` : '—' },
     { label: 'Kam chiqqan pul', value: summary ? `${formatSum(summary.shortage)} so‘m` : '—', alert: Boolean(summary?.shortage) },
     { label: 'Ortiq chiqqan pul', value: summary ? `${formatSum(summary.surplus)} so‘m` : '—' },
   ];
@@ -193,9 +193,14 @@ export const PosShiftsScreen: React.FC = () => {
                   <ShiftDifferenceBadge shift={shift} />
                   <div className="text-right ml-auto">
                     <div className="text-sm font-extrabold tabular-nums">
-                      {formatSum(shift.total_revenue ?? shift.cash_revenue + shift.card_revenue)} so‘m
+                      {formatSum(shift.net_revenue)} so‘m
                     </div>
-                    <div className="text-xs text-outline">{shift.sales_count} ta savdo</div>
+                    <div className="text-xs text-outline tabular-nums">{shift.sales_count} ta savdo</div>
+                    {shift.total_refunds > 0 && (
+                      <div className="text-xs text-error tabular-nums">
+                        Qaytarilgan: {formatSum(shift.total_refunds)}
+                      </div>
+                    )}
                   </div>
                   <span className="material-symbols-outlined text-[20px] text-outline">chevron_right</span>
                 </button>

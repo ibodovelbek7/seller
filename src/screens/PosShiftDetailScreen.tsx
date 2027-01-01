@@ -99,14 +99,14 @@ export const PosShiftDetailScreen: React.FC = () => {
                   <div>
                     <Line label="Karta va QR" amount={shift.card_revenue} />
                     {Boolean(shift.card_terminal_amount) && <Line sub label="Terminal" amount={shift.card_terminal_amount!} />}
-                    {Boolean(shift.card_qr_amount) && <Line sub label="QR (Click, Payme)" amount={shift.card_qr_amount!} />}
+                    {Boolean(shift.card_qr_amount) && <Line sub label="QR (Click, Payme, Uzum)" amount={shift.card_qr_amount!} />}
                     {Boolean(shift.card_unspecified_amount) && (
                       <Line sub label="Turi yozilmagan" amount={shift.card_unspecified_amount!} />
                     )}
                   </div>
                   <Line label="Nasiya" amount={shift.debt_revenue} />
                   {shift.unallocated_revenue > 0 && <Line label="Taqsimlanmagan" amount={shift.unallocated_revenue} />}
-                  <Line label="Jami savdo" amount={shift.total_revenue} strong />
+                  <Line label="Jami sotilgan" amount={shift.total_revenue} />
                   <Line label="Shu smenada qaytarilgan" amount={shift.total_refunds} minus />
                   <Line label="Sof savdo" amount={shift.net_revenue} strong />
                 </div>
@@ -115,14 +115,19 @@ export const PosShiftDetailScreen: React.FC = () => {
 
             {shift.sellers.length > 0 && (
               <section className={cardClass}>
-                <h3 className="text-sm font-extrabold mb-1">Kim qancha sotdi</h3>
+                <h3 className="text-sm font-extrabold mb-1">Kim qancha sotdi (sof)</h3>
                 <div className="divide-y divide-surface-container dark:divide-slate-800">
                   {shift.sellers.map((seller) => (
                     <div key={seller.id ?? 'none'} className="py-2 flex items-center justify-between gap-3 text-xs">
                       <span className="font-bold">
-                        {seller.name || 'Noma’lum'} <span className="text-outline font-normal">· {seller.sales_count} ta savdo</span>
+                        {seller.name || 'Noma’lum'}{' '}
+                        <span className="text-outline font-normal">
+                          · {seller.sales_count} ta savdo
+                          {seller.refunded_amount > 0 &&
+                            ` · sotgan ${formatSum(seller.total_amount)}, qaytarilgan ${formatSum(seller.refunded_amount)}`}
+                        </span>
                       </span>
-                      <span className="font-bold tabular-nums">{formatSum(seller.total_amount)} so‘m</span>
+                      <span className="font-bold tabular-nums">{formatSum(seller.net_amount)} so‘m</span>
                     </div>
                   ))}
                 </div>

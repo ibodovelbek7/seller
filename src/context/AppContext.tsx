@@ -31,6 +31,7 @@ import {
   PosSalesHistoryResponseDto,
   PosShiftDto,
   PosSyncProductDto,
+  type PosRefundMethod,
 } from '../services/posApi';
 import {
   addToPosOutbox,
@@ -93,6 +94,7 @@ import {
   debtorBalance,
   mapPosPaymentMethodLabelUz,
 } from '../utils/posDebtsHelpers';
+import { shiftNetTurnover } from '../utils/shiftReport';
 import { computeNextSseBackoff } from '../utils/requestDedupe';
 import {
   extractProductListResponse,
@@ -1085,7 +1087,7 @@ interface AppContextValue {
   refundPosTransaction: (payload: {
     transactionId: string;
     reason: string;
-    refundMethod: 'cash' | 'card';
+    refundMethod: PosRefundMethod;
     items: Array<{ sale_item_id: number; quantity: number } | { product_id: number; quantity: number }>;
   }) => Promise<PosRefundResponseDto | null>;
   addExpense: (
@@ -3229,7 +3231,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         expectedCash: closed.expected_cash,
         countedCash: closed.actual_cash ?? payload.actualCash,
         discrepancy: closed.difference ?? payload.actualCash - closed.expected_cash,
-        totalRevenue: (closed.cash_revenue ?? 0) + (closed.card_revenue ?? 0),
+        totalRevenue: shiftNetTurnover(closed),
         cashRevenue: closed.cash_revenue ?? 0,
         cardRevenue: (closed.card_revenue ?? 0) - (closed.card_qr_amount ?? 0),
         onlineRevenue: closed.card_qr_amount ?? 0,

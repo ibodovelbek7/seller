@@ -1,4 +1,4 @@
-import type { PosCardChannel, PosSaleRequestDto } from '../services/posApi';
+import type { PosCardChannel, PosRefundMethod, PosSaleRequestDto } from '../services/posApi';
 import { lineAmount } from './posCart';
 
 export interface PosCheckoutLineInput {
@@ -332,11 +332,11 @@ export interface RefundLineCandidate {
  */
 export function buildRefundPayload(input: {
   reason: string;
-  refundMethod: 'cash' | 'card';
+  refundMethod: PosRefundMethod;
   lines: RefundLineCandidate[];
 }): {
   reason: string;
-  refund_method: 'cash' | 'card';
+  refund_method: PosRefundMethod;
   items: Array<{ sale_item_id: number; quantity: number } | { product_id: number; quantity: number }>;
 } {
   const reason = input.reason.trim();

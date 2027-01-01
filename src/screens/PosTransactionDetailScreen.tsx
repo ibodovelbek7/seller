@@ -9,6 +9,7 @@ import {
   posApi,
   PosRefundResponseDto,
   PosSaleDetailDto,
+  type PosRefundMethod,
 } from '../services/posApi';
 import {
   buildRefundPayload,
@@ -52,7 +53,7 @@ export const PosTransactionDetailScreen: React.FC = () => {
   const [refundQuantities, setRefundQuantities] = useState<Record<number, number>>({});
   const [reasonPreset, setReasonPreset] = useState(REFUND_REASONS[0]);
   const [customReason, setCustomReason] = useState('');
-  const [refundMethod, setRefundMethod] = useState<'cash' | 'card'>('cash');
+  const [refundMethod, setRefundMethod] = useState<PosRefundMethod>('original');
   const [confirmOpen, setConfirmOpen] = useState(false);
   const [submitting, setSubmitting] = useState(false);
   const [refundResult, setRefundResult] = useState<PosRefundResponseDto | null>(null);
@@ -71,7 +72,7 @@ export const PosTransactionDetailScreen: React.FC = () => {
       const res = await posApi.getSaleDetail(store.id, saleNumericId);
       if (!isLatest()) return;
       setDetail(res);
-      setRefundMethod(res.payment_method === 'card' ? 'card' : 'cash');
+      setRefundMethod('original');
     } catch (err) {
       if (!isLatest()) return;
       setError(err instanceof Error ? err.message : 'Chek tafsilotlarini yuklab bo‘lmadi');
@@ -135,6 +136,22 @@ export const PosTransactionDetailScreen: React.FC = () => {
   const selectedRefundTotal = Math.round(
     selectedLines.reduce((acc, l) => acc + l.requestedQty * l.unitEffective, 0)
   );
+  // Nasiyasi bor chekda avval qarz kamayadi, shuning uchun naqd va karta ulushini server aytadi.
+  const originalCash = Math.min(selectedRefundTotal, Number(detail?.refundable_cash ?? 0));
+  const originalCard = Math.min(selectedRefundTotal - originalCash, Number(detail?.refundable_card ?? 0));
+  const refundSplitLabel =
+    refundMethod === 'cash'
+      ? 'hammasi naqd'
+      : refundMethod === 'card'
+      ? 'hammasi kartaga'
+      : debtAmount > 0
+      ? 'avval nasiya qarzidan, qolgani to‘langan usulda'
+      : [
+          originalCash > 0 && `naqd ${formatSum(originalCash)} so‘m`,
+          originalCard > 0 && `kartaga ${formatSum(originalCard)} so‘m`,
+        ]
+          .filter(Boolean)
+          .join(', ') || 'to‘langan usulda';
   const effectiveReason =
     reasonPreset === 'Boshqa sabab' ? customReason.trim() : reasonPreset;
 
@@ -251,7 +268,11 @@ export const PosTransactionDetailScreen: React.FC = () => {
                   <span className="tabular-nums">-{formatSum(refundResult.total_refund)} so‘m</span>
                 </div>
                 <div className="grid grid-cols-2 gap-2 text-[11px] text-outline">
-                  <span>Usul: {mapPosPaymentMethodLabelUz(refundResult.refund_method)}</span>
+                  <span>
+                    {refundResult.refund_method === 'mix'
+                      ? `Naqd ${formatSum(refundResult.cash_amount ?? 0)}, karta ${formatSum(refundResult.card_amount ?? 0)} so‘m`
+                      : `Usul: ${refundResult.refund_method === 'card' ? 'Karta' : 'Naqd'}`}
+                  </span>
                   <span className="text-right">
                     Bekor qilingan nasiya: {formatSum(refundResult.debt_cancelled)} so‘m
                   </span>
@@ -488,13 +509,14 @@ export const PosTransactionDetailScreen: React.FC = () => {
 
                 <div>
                   <span className="text-[11px] font-semibold text-outline block mb-1.5">
-                    Pul qaytarish usuli (refund_method)
+                    Pul qaytarish usuli
                   </span>
-                  <div className="grid grid-cols-2 gap-2">
+                  <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
                     {(
                       [
-                        { id: 'cash', label: 'Naqd pul (Kassa qutisi)' },
-                        { id: 'card', label: 'Bank kartasi' },
+                        { id: 'original', label: 'To‘langanidek' },
+                        { id: 'cash', label: 'Hammasi naqd' },
+                        { id: 'card', label: 'Hammasi kartaga' },
                       ] as const
                     ).map((m) => (
                       <button
@@ -511,6 +533,9 @@ export const PosTransactionDetailScreen: React.FC = () => {
                       </button>
                     ))}
                   </div>
+                  <p className="text-xs text-outline mt-1.5">
+                    Mijozga beriladi: <strong>{refundSplitLabel}</strong>. Kassadagi naqd pul shunga qarab kamayadi.
+                  </p>
                 </div>
 
                 <div>
@@ -606,7 +631,7 @@ export const PosTransactionDetailScreen: React.FC = () => {
             <p className="text-xs text-outline leading-relaxed">
               Chek <strong>{receiptNumber}</strong> bo‘yicha {selectedLines.length} xil tovar
               ombor qoldig‘iga qaytariladi va{' '}
-              <strong>{formatSum(selectedRefundTotal)} so‘m</strong> ({mapPosPaymentMethodLabelUz(refundMethod)}) qaytariladi.
+              <strong>{formatSum(selectedRefundTotal)} so‘m</strong> ({refundSplitLabel}) qaytariladi.
             </p>
             <div className="grid grid-cols-2 gap-2.5">
               <button

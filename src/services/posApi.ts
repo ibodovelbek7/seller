@@ -90,7 +90,14 @@ export interface PosShiftReportDto extends PosShiftDto {
 }
 
 export interface PosShiftDetailDto extends PosShiftReportDto {
-  sellers: Array<{ id: number | null; name: string | null; sales_count: number; total_amount: number }>;
+  sellers: Array<{
+    id: number | null;
+    name: string | null;
+    sales_count: number;
+    total_amount: number;
+    refunded_amount: number;
+    net_amount: number;
+  }>;
 }
 
 export interface PosShiftsResponseDto {
@@ -100,6 +107,7 @@ export interface PosShiftsResponseDto {
     sales_count: number;
     total_revenue: number;
     total_refunds: number;
+    net_revenue: number;
     shortage: number;
     surplus: number;
   };
@@ -121,6 +129,9 @@ export interface PosShiftCashierDto {
   /** Har bir kassirda bittadan ochiq smena bo‘ladi. */
   has_open_shift?: boolean;
 }
+
+/** `original` — sotuvda qanday to‘langan bo‘lsa, shunday qaytariladi (avval naqd, keyin karta). */
+export type PosRefundMethod = 'original' | 'cash' | 'card';
 
 /** How the card money came in, as recorded by the server. */
 export type PosCardChannel = 'terminal' | PaymentQrProvider;
@@ -194,6 +205,9 @@ export interface PosSalesHistoryItemDto {
 }
 
 export interface PosSaleDetailDto extends PosSalesHistoryItemDto {
+  /** To‘langan usulida hali qaytarilmagan pul. */
+  refundable_cash?: number;
+  refundable_card?: number;
   items: Array<{
     id: number;
     sale_item_id: number;
@@ -245,7 +259,9 @@ export interface PosRefundResponseDto {
   amount: number;
   total_refund: number;
   debt_cancelled: number;
-  refund_method: 'cash' | 'card';
+  refund_method: 'cash' | 'card' | 'mix';
+  cash_amount?: number;
+  card_amount?: number;
   reason: string;
   items: Array<{ product_id: number | null; sale_item_id: number | null; quantity: number }>;
   refunded_at: string;
@@ -562,7 +578,7 @@ export const posApi = {
     saleId: number,
     payload: {
       reason: string;
-      refund_method: 'cash' | 'card';
+      refund_method: PosRefundMethod;
       items: Array<{ sale_item_id: number; quantity: number } | { product_id: number; quantity: number }>;
     },
     idempotencyKey = generateIdempotencyKey()
