@@ -79,7 +79,7 @@ export const ExpensesScreen: React.FC = () => {
   );
   const { data: obligationsData } = useServerData(
     store?.id ? `${store.id}|${selectedMonthKey}` : null,
-    (signal) => expensesApi.getObligations(store!.id, { month: selectedMonthKey }, signal)
+    (signal) => expensesApi.getObligations(store!.id, { month: selectedMonthKey, by_cycle: true }, signal)
   );
   const obligations = useMemo(
     () => (obligationsData ? normalizeExpenseObligations(obligationsData) : null),

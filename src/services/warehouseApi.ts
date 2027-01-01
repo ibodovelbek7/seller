@@ -325,6 +325,8 @@ export const warehouseApi = {
       cost_price: number;
       selling_price: number;
       stock_qty: number;
+      /** Tahrirlovchi ko‘rgan qoldiq: shu orada sotuv bo‘lsa server saqlamaydi. */
+      expected_stock_qty: number;
       min_stock_alert: number;
       unit: 'dona' | 'piece' | 'kg' | 'liter';
     }>

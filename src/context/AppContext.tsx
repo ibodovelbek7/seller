@@ -1162,7 +1162,11 @@ interface AppContextValue {
   ) => Promise<WarehouseItem | null>;
   updateWarehouseItem: (
     itemId: string,
-    updates: Partial<WarehouseItem> & { costPrice?: number; sellingPrice?: number }
+    updates: Partial<WarehouseItem> & {
+      costPrice?: number;
+      sellingPrice?: number;
+      expectedQuantity?: number;
+    }
   ) => Promise<boolean>;
   deleteWarehouseItem: (itemId: string) => Promise<void>;
   addSupplier: (
@@ -1210,6 +1214,8 @@ interface AppContextValue {
   }) => Promise<void>;
   recordRecurringExpensePayment: (payload: {
     recurringId: string;
+    /** Tasdiqlangan davr muddati: ro‘yxat eskirgan bo‘lsa keyingi davr to‘lanib ketmaydi. */
+    dueDateIso?: string;
   }) => Promise<{ expense_id: number; next_due_date: string } | null>;
   updateStaffSalary: (params: {
     storeId?: string;
@@ -3719,7 +3725,9 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         ...(updates.name !== undefined ? { name: updates.name } : {}),
         ...(updates.barcode !== undefined ? { barcode: updates.barcode || null } : {}),
         ...(updates.sku !== undefined ? { sku: updates.sku || null } : {}),
-        ...(updates.quantity !== undefined ? { stock_qty: updates.quantity } : {}),
+        ...(updates.quantity !== undefined
+          ? { stock_qty: updates.quantity, expected_stock_qty: updates.expectedQuantity }
+          : {}),
         ...(updates.minQuantity !== undefined ? { min_stock_alert: updates.minQuantity } : {}),
         ...(updates.costPrice !== undefined
           ? { cost_price: updates.costPrice }
@@ -3734,6 +3742,8 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       return true;
     } catch (err) {
       showToast(getReadableErrorMessage(err, 'Ombor mahsulotini yangilab bo‘lmadi'), 'error');
+      // Qoldiq shu orada o‘zgargan bo‘lsa, ekran yangisini ko‘rsatsin.
+      if (updates.quantity !== undefined) await refreshWarehouse(selectedStoreId);
       return false;
     }
   };
@@ -3967,7 +3977,11 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     if (!sid || !Number.isFinite(numericId) || numericId <= 0) return null;
 
     try {
-      const result = await expensesApi.payRecurring(sid, numericId);
+      const result = await expensesApi.payRecurring(
+        sid,
+        numericId,
+        payload.dueDateIso?.slice(0, 10)
+      );
       await refreshExpenses(sid);
       showToast(
         `${rec?.title || 'Takroriy xarajat'} to‘landi. Keyingi sana: ${result.next_due_date}`,

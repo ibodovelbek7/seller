@@ -5,7 +5,9 @@ import { useApp } from '../context/AppContext';
 import { formatSum } from '../data/seedData';
 import { getReadableErrorMessage } from '../services/apiClient';
 import { staffApi, StaffDetailDto, StaffTelegramLinkDto } from '../services/staffApi';
+import { EmptyStateCard } from '../components/ApiStateNotice';
 import { StaffRole } from '../types';
+import { pickById } from '../utils/safeSelection';
 import {
   getPermissionLabelUz,
   mapSalaryTypeLabelUz,
@@ -23,6 +25,7 @@ export const StaffProfileScreen: React.FC = () => {
     stores,
     selectedStoreId,
     staffMembers,
+    staffLoading,
     selectedStaffId,
     payrollRecords,
     toggleStaffSuspended,
@@ -33,10 +36,7 @@ export const StaffProfileScreen: React.FC = () => {
   } = useApp();
 
   const store = stores.find((s) => s.id === selectedStoreId) || stores[0];
-  const member =
-    staffMembers.find((m) => m.id === selectedStaffId) ||
-    (store ? staffMembers.find((m) => m.storeId === store.id) : undefined) ||
-    staffMembers[0];
+  const member = pickById(staffMembers, selectedStaffId);
 
   const [detail, setDetail] = useState<StaffDetailDto | null>(null);
   const [detailLoading, setDetailLoading] = useState(false);
@@ -52,6 +52,9 @@ export const StaffProfileScreen: React.FC = () => {
     const staffIdNum = Number(member.id);
     if (!Number.isFinite(staffIdNum) || staffIdNum <= 0) return;
     let cancelled = false;
+    setDetail(null);
+    setTgLinkData(null);
+    setTerminateModalOpen(false);
     setDetailLoading(true);
     staffApi
       .getStaffDetail(memberStore.id, staffIdNum)
@@ -72,9 +75,13 @@ export const StaffProfileScreen: React.FC = () => {
   if (!member || !memberStore) {
     return (
       <AppShell mode="stack" title="Xodim Profili">
-        <div className="bg-surface-container-lowest dark:bg-slate-900 rounded-2xl p-8 text-center">
-          <p className="text-sm text-outline">Xodim topilmadi.</p>
-        </div>
+        <EmptyStateCard
+          icon="badge"
+          title={staffLoading ? 'Yuklanmoqda...' : 'Xodim topilmadi'}
+          description={staffLoading ? undefined : 'Xodimni ro‘yxatdan qayta tanlang.'}
+          actionLabel="Xodimlar ro‘yxati"
+          onAction={() => navigate('staff', { storeId: store?.id })}
+        />
       </AppShell>
     );
   }

@@ -165,7 +165,7 @@ export const NasiyaScreen: React.FC = () => {
           </button>
           <button
             type="button"
-            onClick={() => navigate('add-debt')}
+            onClick={() => navigate('add-debt', { debtorId: null })}
             className="h-9 px-3 rounded-xl bg-primary text-on-primary text-xs font-bold flex items-center gap-1 whitespace-nowrap shrink-0 cursor-pointer shadow-xs"
           >
             <span className="material-symbols-outlined text-[17px]">add</span>
@@ -354,7 +354,7 @@ export const NasiyaScreen: React.FC = () => {
             </p>
             <button
               type="button"
-              onClick={() => navigate('add-debt')}
+              onClick={() => navigate('add-debt', { debtorId: null })}
               className="h-10 px-4 rounded-xl bg-primary text-on-primary text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer"
             >
               <span className="material-symbols-outlined text-[17px]">add</span>
@@ -508,7 +508,7 @@ export const NasiyaScreen: React.FC = () => {
                     {remaining > 0 && (
                       <button
                         type="button"
-                        onClick={() => navigate('repay-debt', { debtorId: String(d.id) })}
+                        onClick={() => navigate('repay-debt', { debtorId: String(d.id), debtDocId: null })}
                         className="flex-1 h-10 px-3 rounded-xl bg-primary hover:bg-primary-container text-on-primary text-xs font-bold flex items-center justify-center gap-1.5 whitespace-nowrap cursor-pointer"
                       >
                         <span className="material-symbols-outlined text-[17px]">payments</span>
@@ -562,7 +562,7 @@ export const NasiyaScreen: React.FC = () => {
         </button>
         <button
           type="button"
-          onClick={() => navigate('add-debt')}
+          onClick={() => navigate('add-debt', { debtorId: null })}
           className="flex-1 h-12 rounded-xl bg-primary text-on-primary font-bold text-sm shadow-lg flex items-center justify-center gap-2 cursor-pointer"
         >
           <span className="material-symbols-outlined text-[20px]">add_card</span>

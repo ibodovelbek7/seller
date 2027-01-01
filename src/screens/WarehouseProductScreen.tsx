@@ -1,18 +1,44 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { AppShell } from '../components/AppShell';
 import { SafeImage } from '../components/SafeImage';
 import { formatSum } from '../data/seedData';
 import { useApp } from '../context/AppContext';
 import { warehouseApi } from '../services/warehouseApi';
-import { WarehouseUnit } from '../types';
+import { EmptyStateCard } from '../components/ApiStateNotice';
+import { WarehouseItem, WarehouseUnit } from '../types';
+import { changedFields, pickById } from '../utils/safeSelection';
 
 const UNITS: WarehouseUnit[] = ['Dona', 'Kg', 'Litr', 'Blok'];
 
+/** Ro‘yxat yuklanib bo‘lgach ochiladi: aks holda tahrirlash bo‘sh «yangi mahsulot» formasiga aylanadi. */
 export const WarehouseProductScreen: React.FC = () => {
+  const { selectedStoreId, selectedWarehouseItemId, warehouseItems, warehouseLoading, navigate } =
+    useApp();
+  const item = pickById(
+    warehouseItems.filter((w) => w.storeId === selectedStoreId),
+    selectedWarehouseItemId
+  );
+  if (selectedWarehouseItemId && !item) {
+    return (
+      <AppShell mode="stack" title="Ombor mahsuloti">
+        <EmptyStateCard
+          icon="inventory_2"
+          title={warehouseLoading ? 'Yuklanmoqda...' : 'Mahsulot topilmadi'}
+          description={warehouseLoading ? undefined : 'Mahsulotni ombor ro‘yxatidan qayta tanlang.'}
+          actionLabel="Omborga qaytish"
+          onAction={() => navigate('warehouse', { storeId: selectedStoreId })}
+        />
+      </AppShell>
+    );
+  }
+  return <WarehouseProductForm key={item?.id ?? 'new'} existingItem={item} />;
+};
+
+const WarehouseProductForm: React.FC<{ existingItem: WarehouseItem | null }> = ({
+  existingItem,
+}) => {
   const {
     selectedStoreId,
-    selectedWarehouseItemId,
-    warehouseItems,
     addWarehouseItem,
     updateWarehouseItem,
     deleteWarehouseItem,
@@ -21,9 +47,6 @@ export const WarehouseProductScreen: React.FC = () => {
     showToast,
   } = useApp();
 
-  const existingItem = selectedWarehouseItemId
-    ? warehouseItems.find((w) => w.id === selectedWarehouseItemId) || null
-    : null;
   const isEditing = Boolean(existingItem);
 
   const [imageUrl, setImageUrl] = useState<string>(existingItem?.imageUrl ?? '');
@@ -37,12 +60,29 @@ export const WarehouseProductScreen: React.FC = () => {
   const [sellingPrice, setSellingPrice] = useState<string>(
     existingItem?.sellingPrice !== undefined
       ? String(existingItem.sellingPrice)
-      : existingItem?.lastUnitPrice !== undefined
-      ? String(existingItem.lastUnitPrice)
       : ''
   );
   const [barcode, setBarcode] = useState<string>(existingItem?.barcode ?? '');
   const [sku, setSku] = useState<string>(existingItem?.sku ?? '');
+  // Forma ochilgandagi qiymatlar: faqat shulardan farq qilgan maydonlar yuboriladi.
+  const opened = useRef({
+    name,
+    unit,
+    quantity,
+    minQuantity,
+    costPrice: Number(costPrice || 0),
+    sellingPrice: Number(sellingPrice || 0),
+    barcode,
+    sku,
+  });
+  const serverQuantity = existingItem?.quantity;
+  useEffect(() => {
+    // Sotuv yoki kirimdan keyin qoldiq yangilandi: qo‘lda o‘zgartirilmagan bo‘lsa yangisi ko‘rinadi.
+    if (serverQuantity === undefined || serverQuantity === opened.current.quantity) return;
+    const before = opened.current.quantity;
+    opened.current = { ...opened.current, quantity: serverQuantity };
+    setQuantity((current) => (current === before ? serverQuantity : current));
+  }, [serverQuantity]);
   const [saving, setSaving] = useState(false);
   const [deleteConfirmOpen, setDeleteConfirmOpen] = useState(false);
   const [directMappingWarning, setDirectMappingWarning] = useState(false);
@@ -79,6 +119,7 @@ export const WarehouseProductScreen: React.FC = () => {
           const first = rawLinked[0] as Record<string, unknown>;
           const sp = Number(first?.selling_price ?? first?.price);
           if (!sellingPrice && Number.isFinite(sp) && sp > 0) {
+            opened.current = { ...opened.current, sellingPrice: sp };
             setSellingPrice(String(sp));
           }
         }
@@ -132,16 +173,24 @@ export const WarehouseProductScreen: React.FC = () => {
     setSaving(true);
     try {
       if (existingItem) {
-        const ok = await updateWarehouseItem(existingItem.id, {
+        const before = opened.current;
+        const updates = changedFields(before, {
           name: name.trim(),
           unit,
           quantity: Math.max(0, quantity),
           minQuantity: Math.max(0, minQuantity),
-          barcode: barcode.trim() || undefined,
-          sku: sku.trim() || undefined,
-          imageUrl,
-          costPrice: parsedCost,
-          ...(sellingPrice.trim() ? { sellingPrice: Math.max(0, parsedSelling) } : {}),
+          costPrice: costPrice.trim() ? parsedCost : before.costPrice,
+          sellingPrice: sellingPrice.trim() ? Math.max(0, parsedSelling) : before.sellingPrice,
+          barcode: barcode.trim(),
+          sku: sku.trim(),
+        });
+        if (Object.keys(updates).length === 0) {
+          showToast('O‘zgarish yo‘q', 'info');
+          return;
+        }
+        const ok = await updateWarehouseItem(existingItem.id, {
+          ...updates,
+          ...(updates.quantity !== undefined ? { expectedQuantity: before.quantity } : {}),
         });
         if (ok) {
           navigate('warehouse', { storeId: selectedStoreId });
@@ -370,6 +419,11 @@ export const WarehouseProductScreen: React.FC = () => {
                   {unitLower}
                 </span>
               </div>
+              {serverQuantity !== undefined && quantity !== serverQuantity && (
+                <p className="mt-1.5 text-xs font-semibold text-amber-800 dark:text-amber-200">
+                  Omborda hozir: {serverQuantity} {unitLower}. Saqlansa, qoldiq {quantity} bo‘ladi.
+                </p>
+              )}
             </div>
 
             <div>

@@ -5,6 +5,7 @@ import { SafeImage } from '../components/SafeImage';
 import { ProductCatalogSection } from '../components/products/ProductCatalogSection';
 import { ProductComboAndRecoPanel } from '../components/products/ProductComboAndRecoPanel';
 import { useApp } from '../context/AppContext';
+import { pickById } from '../utils/safeSelection';
 import { formatSum } from '../data/seedData';
 import { getReadableErrorMessage, resolveMediaUrl } from '../services/apiClient';
 import {
@@ -38,6 +39,7 @@ export const EditProductScreen: React.FC = () => {
     stores,
     selectedStoreId,
     products,
+    productsLoading,
     selectedProductId,
     updateProduct,
     toggleProductActive,
@@ -48,7 +50,7 @@ export const EditProductScreen: React.FC = () => {
     showToast,
   } = useApp();
 
-  const product = products.find((p) => p.id === selectedProductId) || products[0];
+  const product = pickById(products, selectedProductId);
   const currentStore =
     stores.find((s) => s.id === (product?.storeId || selectedStoreId)) || stores[0];
   const isRestaurant = Boolean(currentStore?.isRestaurant);
@@ -315,7 +317,11 @@ export const EditProductScreen: React.FC = () => {
 
   if (!product) {
     return (
-      <AppShell mode="stack" title="Mahsulot topilmadi" useCloseIcon>
+      <AppShell
+        mode="stack"
+        title={productsLoading ? 'Yuklanmoqda...' : 'Mahsulot topilmadi'}
+        useCloseIcon
+      >
         <div className="p-8 text-center">
           <button
             type="button"

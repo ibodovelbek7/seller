@@ -1,6 +1,7 @@
 import React, { useState } from 'react';
 import { AppShell } from '../components/AppShell';
 import { useApp } from '../context/AppContext';
+import { pickById } from '../utils/safeSelection';
 import { getPermissionLabelUz } from '../utils/staffHelpers';
 
 export const StaffInvitationScreen: React.FC = () => {
@@ -17,10 +18,7 @@ export const StaffInvitationScreen: React.FC = () => {
   } = useApp();
 
   const store = stores.find((s) => s.id === selectedStoreId) || stores[0];
-  const invitation =
-    staffInvitations.find((i) => i.id === selectedInvitationId) ||
-    staffInvitations.find((i) => i.storeId === store.id) ||
-    staffInvitations[0];
+  const invitation = pickById(staffInvitations, selectedInvitationId);
 
   const [rejectModalOpen, setRejectModalOpen] = useState(false);
   const [cancelModalOpen, setCancelModalOpen] = useState(false);

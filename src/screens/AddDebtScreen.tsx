@@ -4,7 +4,9 @@ import { AppShell } from '../components/AppShell';
 import { useApp } from '../context/AppContext';
 import { formatDateShort, formatSum } from '../data/seedData';
 import { DebtorDto, debtsApi } from '../services/debtsApi';
+import { getReadableErrorMessage } from '../services/apiClient';
 import { DebtReason } from '../types';
+import { pickById } from '../utils/safeSelection';
 
 const REASONS: DebtReason[] = [
   'Qo‘lda kiritilgan qarz',
@@ -36,12 +38,16 @@ export const AddDebtScreen: React.FC = () => {
     [nasiyaRecords, store.id]
   );
 
-  const initialDebtor =
-    storeDebtors.find((r) => r.id === selectedDebtorId) || storeDebtors[0] || null;
+  // Faqat aniq tanlangan mijoz: topilmasa serverdan olinadi, boshqasi qo‘yilmaydi.
+  const initialDebtor = pickById(storeDebtors, selectedDebtorId);
 
-  const [mode, setMode] = useState<'existing' | 'new'>(initialDebtor ? 'existing' : 'new');
-  const [chosenDebtorId, setChosenDebtorId] = useState<string>(initialDebtor?.id || '');
-  const [chosenDebtorSnapshot, setChosenDebtorSnapshot] = useState<{
+  const [mode, setMode] = useState<'existing' | 'new'>(
+    selectedDebtorId || storeDebtors.length > 0 ? 'existing' : 'new'
+  );
+  const [debtorLoading, setDebtorLoading] = useState(false);
+  const [debtorError, setDebtorError] = useState<string | null>(null);
+  const [pickedDebtor, setPickedDebtor] = useState<{
+    storeId: string;
     id: string;
     name: string;
     phone: string;
@@ -50,6 +56,7 @@ export const AddDebtScreen: React.FC = () => {
   } | null>(
     initialDebtor
       ? {
+          storeId: store.id,
           id: initialDebtor.id,
           name: initialDebtor.customerName,
           phone: initialDebtor.customerPhone,
@@ -58,6 +65,10 @@ export const AddDebtScreen: React.FC = () => {
         }
       : null
   );
+
+  // Do‘kon almashsa, oldingi do‘kon mijozi tanlovdan chiqadi.
+  const chosenDebtorSnapshot = pickedDebtor?.storeId === store.id ? pickedDebtor : null;
+  const chosenDebtorId = chosenDebtorSnapshot?.id ?? '';
 
   const [pickerOpen, setPickerOpen] = useState(false);
   const [pickerSearch, setPickerSearch] = useState('');
@@ -69,13 +80,53 @@ export const AddDebtScreen: React.FC = () => {
   const [newAddress, setNewAddress] = useState('');
   const [newCreditLimit, setNewCreditLimit] = useState('');
 
-  const [amountStr, setAmountStr] = useState('250000');
+  const [amountStr, setAmountStr] = useState('');
   const [reason, setReason] = useState<DebtReason>('Qo‘lda kiritilgan qarz');
   const [durationDays, setDurationDays] = useState<7 | 15 | 30 | null>(15);
   const [dueIsoDate, setDueIsoDate] = useState<string>(() => addDaysIso(15));
   const [note, setNote] = useState('');
   const [sendSms, setSendSms] = useState(true);
   const [submitting, setSubmitting] = useState(false);
+
+  const needsDebtorLoad = Boolean(selectedDebtorId) && !initialDebtor;
+  useEffect(() => {
+    const id = Number(selectedDebtorId);
+    if (!needsDebtorLoad || !store?.id || !Number.isFinite(id) || id <= 0) return;
+    let cancelled = false;
+    setDebtorLoading(true);
+    setDebtorError(null);
+    debtsApi
+      .getDebtorDetail(store.id, id, { limit: 1 })
+      .then(({ debtor }) => {
+        if (cancelled) return;
+        // Foydalanuvchi shu orada o‘zi tanlagan bo‘lsa, uning tanlovi qoladi.
+        setPickedDebtor((prev) =>
+          prev?.storeId === store.id
+            ? prev
+            : {
+                storeId: store.id,
+                id: String(debtor.id),
+                name: debtor.full_name,
+                phone: debtor.phone || '',
+                remaining: Number(debtor.total_debt || 0),
+                creditLimit: debtor.credit_limit ?? null,
+              }
+        );
+      })
+      .catch((err) => {
+        if (!cancelled) {
+          setDebtorError(
+            `${getReadableErrorMessage(err, 'Mijoz topilmadi')}. Mijozni ro‘yxatdan tanlang.`
+          );
+        }
+      })
+      .finally(() => {
+        if (!cancelled) setDebtorLoading(false);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [needsDebtorLoad, selectedDebtorId, store?.id]);
 
   useEffect(() => {
     if (!pickerOpen || !store?.id) return;
@@ -247,13 +298,20 @@ export const AddDebtScreen: React.FC = () => {
                 </button>
               </div>
             ) : (
-              <button
-                type="button"
-                onClick={() => setPickerOpen(true)}
-                className="w-full h-11 rounded-xl border border-dashed border-primary text-primary text-xs font-bold cursor-pointer"
-              >
-                Ro‘yxatdan qarzdor tanlash
-              </button>
+              <div className="space-y-2">
+                {debtorError && (
+                  <p role="alert" className="text-xs font-semibold text-error">
+                    {debtorError}
+                  </p>
+                )}
+                <button
+                  type="button"
+                  onClick={() => setPickerOpen(true)}
+                  className="w-full h-11 rounded-xl border border-dashed border-primary text-primary text-xs font-bold cursor-pointer"
+                >
+                  {debtorLoading ? 'Mijoz yuklanmoqda...' : 'Ro‘yxatdan qarzdor tanlash'}
+                </button>
+              </div>
             )
           ) : (
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
@@ -316,6 +374,7 @@ export const AddDebtScreen: React.FC = () => {
             required
             min={1000}
             value={amountStr}
+            placeholder="0"
             onChange={(e) => setAmountStr(e.target.value)}
             className="w-full h-14 px-4 rounded-2xl bg-surface-container-low dark:bg-slate-800 text-2xl font-extrabold text-primary tabular-nums focus:outline-none focus:ring-2 focus:ring-primary"
           />
@@ -492,8 +551,9 @@ export const AddDebtScreen: React.FC = () => {
                     key={d.id}
                     type="button"
                     onClick={() => {
-                      setChosenDebtorId(String(d.id));
-                      setChosenDebtorSnapshot({
+                      setDebtorError(null);
+                      setPickedDebtor({
+                        storeId: store.id,
                         id: String(d.id),
                         name: d.full_name,
                         phone: d.phone || '',

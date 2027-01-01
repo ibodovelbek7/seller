@@ -318,7 +318,7 @@ export const DebtorProfileScreen: React.FC = () => {
               <button
                 type="button"
                 disabled={remainingTotal <= 0}
-                onClick={() => navigate('repay-debt', { debtorId: String(debtor.id) })}
+                onClick={() => navigate('repay-debt', { debtorId: String(debtor.id), debtDocId: null })}
                 className="h-12 px-4 rounded-2xl bg-primary hover:bg-primary-container disabled:opacity-40 text-on-primary text-xs sm:text-sm font-bold flex items-center justify-center gap-2 shadow-xs cursor-pointer"
               >
                 <span className="material-symbols-outlined text-[20px]">payments</span>

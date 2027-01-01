@@ -47,7 +47,7 @@ export const ExpenseObligationsScreen: React.FC = () => {
     store ? `${store.id}:${selectedMonth}` : null,
     async (signal) =>
       normalizeExpenseObligations(
-        await expensesApi.getObligations(store!.id, { month: selectedMonth }, signal)
+        await expensesApi.getObligations(store!.id, { month: selectedMonth, by_cycle: true }, signal)
       ),
     { errorText: 'Xarajat majburiyatlarini yuklab bo‘lmadi' }
   );
@@ -61,9 +61,13 @@ export const ExpenseObligationsScreen: React.FC = () => {
     if (!store?.id || !confirmPayItem?.recurringId) return;
     setPayingId(confirmPayItem.id);
     try {
-      const res = await expensesApi.payRecurring(store.id, confirmPayItem.recurringId);
+      await expensesApi.payRecurring(
+        store.id,
+        confirmPayItem.recurringId,
+        confirmPayItem.dueDate
+      );
       showToast(
-        `"${confirmPayItem.title}" to‘landi · Keyingi muddat: ${res.next_due_date}`,
+        `"${confirmPayItem.title}" to‘landi · Davr: ${confirmPayItem.dueDate}`,
         'check_circle'
       );
       setConfirmPayItem(null);
@@ -302,7 +306,8 @@ export const ExpenseObligationsScreen: React.FC = () => {
                     item.recurringId !== null &&
                     item.isActive &&
                     item.status !== 'inactive' &&
-                    item.status !== 'paid';
+                    item.status !== 'paid' &&
+                    /^\d{4}-\d{2}-\d{2}$/.test(item.dueDate);
 
                   return (
                     <div
@@ -460,7 +465,7 @@ export const ExpenseObligationsScreen: React.FC = () => {
                 </span>
               </div>
               <div className="flex items-center justify-between">
-                <span className="text-outline">Muddat</span>
+                <span className="text-outline">To‘lanayotgan davr muddati</span>
                 <span className="font-semibold tabular-nums">{confirmPayItem.dueDate}</span>
               </div>
               <div className="flex items-center justify-between">

@@ -6,6 +6,7 @@ import { useApp } from '../context/AppContext';
 import { formatDateShort, formatSum } from '../data/seedData';
 import { DebtDocumentDto, DebtorDto, debtsApi } from '../services/debtsApi';
 import { NasiyaPayment } from '../types';
+import { loadAllPages, pickById, sortDebtsForFifo } from '../utils/safeSelection';
 
 const PAYMENT_METHODS: Array<{
   id: NasiyaPayment['method'];
@@ -45,6 +46,7 @@ export const RepayDebtScreen: React.FC = () => {
     selectedDebtDocId ? 'manual' : 'fifo'
   );
   const [selectedDocId, setSelectedDocId] = useState<string>(selectedDebtDocId || '');
+  const [docNotice, setDocNotice] = useState<string | null>(null);
   const [note, setNote] = useState('');
   const [sendSms, setSendSms] = useState(true);
   const [submitting, setSubmitting] = useState(false);
@@ -60,30 +62,41 @@ export const RepayDebtScreen: React.FC = () => {
     setLoading(true);
     setError(null);
     try {
-      const res = await debtsApi.getDebtorDetail(store.id, debtorIdNum, {
-        status: 'all',
-        limit: 50,
+      let loadedDebtor: DebtorDto | null = null;
+      const list = await loadAllPages(async (page) => {
+        const res = await debtsApi.getDebtorDetail(store.id, debtorIdNum, {
+          status: 'all',
+          page,
+          limit: 100,
+        });
+        loadedDebtor ??= res.debtor;
+        return { items: res.debts || [], hasNext: Boolean(res.pagination?.has_next) };
       });
-      if (!isLatest()) return;
-      setDebtor(res.debtor);
-      const list = res.debts || [];
+      if (!isLatest() || !loadedDebtor) return;
+      const current: DebtorDto = loadedDebtor;
+      setDebtor(current);
       setDocs(list);
+      setDocNotice(null);
 
-      const unpaid = list.filter((d) => Number(d.remaining_amount) > 0);
-      const targetDoc =
-        unpaid.find((d) => String(d.id) === selectedDebtDocId) || unpaid[0] || null;
-      // Tanlangan qarz yopilgan bo‘lsa pul jimgina boshqa hujjatga yozilmaydi: navbat bilan (FIFO).
-      if (targetDoc && String(targetDoc.id) === selectedDebtDocId) {
+      if (selectedDebtDocId) {
+        // Aniq qarz uchun kelingan: u topilmasa yoki yopilgan bo‘lsa, pul qayerga yozilishini
+        // foydalanuvchi o‘zi tanlaydi. Boshqa hujjat ham, FIFO ham jimgina qo‘yilmaydi.
+        const targetDoc = pickById(list, selectedDebtDocId);
+        const payable = targetDoc && Number(targetDoc.remaining_amount) > 0 ? targetDoc : null;
         setAllocationMode('manual');
-        setSelectedDocId(String(targetDoc.id));
-        setAmountStr(String(targetDoc.remaining_amount));
+        setSelectedDocId(payable ? String(payable.id) : '');
+        setAmountStr(payable ? String(payable.remaining_amount) : '');
+        if (!payable) {
+          setDocNotice(
+            targetDoc
+              ? 'Tanlangan qarz allaqachon yopilgan. To‘lov qaysi qarzga yozilishini pastda tanlang.'
+              : 'Tanlangan qarz hujjati topilmadi. To‘lov qaysi qarzga yozilishini pastda tanlang.'
+          );
+        }
       } else {
         setAllocationMode('fifo');
-        if (targetDoc) setSelectedDocId(String(targetDoc.id));
-        const initAmt =
-          res.debtor.overdue_amount > 0
-            ? res.debtor.overdue_amount
-            : res.debtor.total_debt;
+        setSelectedDocId('');
+        const initAmt = current.overdue_amount > 0 ? current.overdue_amount : current.total_debt;
         setAmountStr(String(Math.max(0, initAmt)));
       }
     } catch (err) {
@@ -107,19 +120,19 @@ export const RepayDebtScreen: React.FC = () => {
   const overdueRemaining = Number(debtor?.overdue_amount ?? 0);
 
   const activeSelectedDoc = useMemo(
-    () => unpaidDocs.find((d) => String(d.id) === selectedDocId) || unpaidDocs[0] || null,
+    () => pickById(unpaidDocs, selectedDocId),
     [unpaidDocs, selectedDocId]
   );
 
   const maxPayable =
-    allocationMode === 'manual' && activeSelectedDoc
-      ? Number(activeSelectedDoc.remaining_amount)
+    allocationMode === 'manual'
+      ? Number(activeSelectedDoc?.remaining_amount ?? 0)
       : totalRemaining;
 
   const rawAmount = Number(amountStr.replace(/[^\d.]/g, '')) || 0;
   const effectiveAmount = Math.min(maxPayable, Math.max(0, rawAmount));
 
-  // Client-side preview matching backend FIFO order (nearest due / oldest first)
+  // Client-side preview matching backend FIFO order (oldest debt first)
   const fifoPreviewMap = useMemo(() => {
     const map = new Map<number, number>();
     if (allocationMode === 'manual') {
@@ -132,11 +145,7 @@ export const RepayDebtScreen: React.FC = () => {
       return map;
     }
 
-    const sorted = [...unpaidDocs].sort((a, b) => {
-      if (a.status === 'overdue' && b.status !== 'overdue') return -1;
-      if (b.status === 'overdue' && a.status !== 'overdue') return 1;
-      return (a.due_date || a.created_at).localeCompare(b.due_date || b.created_at);
-    });
+    const sorted = sortDebtsForFifo(unpaidDocs);
 
     let left = effectiveAmount;
     for (const d of sorted) {
@@ -155,12 +164,12 @@ export const RepayDebtScreen: React.FC = () => {
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!debtor || submitting) return;
-    if (effectiveAmount <= 0) {
-      showToast('To‘lov summasini kiriting', 'warning');
-      return;
-    }
     if (allocationMode === 'manual' && !activeSelectedDoc) {
       showToast('To‘lov uchun qarz hujjatini tanlang', 'warning');
+      return;
+    }
+    if (effectiveAmount <= 0) {
+      showToast('To‘lov summasini kiriting', 'warning');
       return;
     }
 
@@ -316,6 +325,7 @@ export const RepayDebtScreen: React.FC = () => {
                   type="button"
                   onClick={() => {
                     setAllocationMode('fifo');
+                    setDocNotice(null);
                     setAmountStr(String(totalRemaining));
                   }}
                   className={`px-3 py-1 rounded-lg text-xs font-bold cursor-pointer ${
@@ -329,10 +339,9 @@ export const RepayDebtScreen: React.FC = () => {
                   disabled={unpaidDocs.length === 0}
                   onClick={() => {
                     setAllocationMode('manual');
-                    if (activeSelectedDoc) {
-                      setSelectedDocId(String(activeSelectedDoc.id));
-                      setAmountStr(String(activeSelectedDoc.remaining_amount));
-                    }
+                    setAmountStr(
+                      activeSelectedDoc ? String(activeSelectedDoc.remaining_amount) : ''
+                    );
                   }}
                   className={`px-3 py-1 rounded-lg text-xs font-bold disabled:opacity-40 cursor-pointer ${
                     allocationMode === 'manual' ? 'bg-primary text-on-primary' : 'text-outline'
@@ -343,6 +352,14 @@ export const RepayDebtScreen: React.FC = () => {
               </div>
             </div>
 
+            {(docNotice || (allocationMode === 'manual' && !activeSelectedDoc)) && (
+              <p
+                role="alert"
+                className="p-3 rounded-xl bg-amber-50 dark:bg-amber-950/40 text-xs font-semibold text-amber-900 dark:text-amber-200"
+              >
+                {docNotice || 'To‘lov yoziladigan qarz hujjatini tanlang.'}
+              </p>
+            )}
             {unpaidDocs.length === 0 ? (
               <div className="p-4 rounded-xl bg-surface-container-low dark:bg-slate-800 text-xs text-outline text-center">
                 To‘lanmagan alohida qarz hujjatlari topilmadi
@@ -360,6 +377,7 @@ export const RepayDebtScreen: React.FC = () => {
                       disabled={allocationMode !== 'manual'}
                       onClick={() => {
                         setSelectedDocId(String(doc.id));
+                        setDocNotice(null);
                         setAmountStr(String(doc.remaining_amount));
                       }}
                       className={`w-full text-left p-3 rounded-xl border flex items-center justify-between gap-3 ${

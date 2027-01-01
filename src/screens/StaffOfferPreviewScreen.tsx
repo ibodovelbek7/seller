@@ -2,6 +2,7 @@ import React, { useState } from 'react';
 import { AppShell } from '../components/AppShell';
 import { SafeImage } from '../components/SafeImage';
 import { useApp } from '../context/AppContext';
+import { pickById } from '../utils/safeSelection';
 import { formatSum } from '../data/seedData';
 import { getPermissionLabelUz } from '../utils/staffHelpers';
 
@@ -17,9 +18,7 @@ export const StaffOfferPreviewScreen: React.FC = () => {
   } = useApp();
 
   const store = stores.find((s) => s.id === selectedStoreId) || stores[0];
-  const invitation =
-    staffInvitations.find((i) => i.id === selectedInvitationId) ||
-    staffInvitations[0];
+  const invitation = pickById(staffInvitations, selectedInvitationId);
 
   const [acceptOpen, setAcceptOpen] = useState(false);
   const [declineOpen, setDeclineOpen] = useState(false);

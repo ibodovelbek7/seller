@@ -1,9 +1,12 @@
 import { formatDateShort } from '../utils/dateFormat';
 import React, { useEffect, useMemo, useState } from 'react';
-import { EmptyStateCard } from '../components/ApiStateNotice';
+import { EmptyStateCard, ErrorRetryBanner } from '../components/ApiStateNotice';
 import { AppShell } from '../components/AppShell';
+import { StaffPicker } from '../components/StaffPicker';
 import { useApp } from '../context/AppContext';
 import { formatSum } from '../data/seedData';
+import { getReadableErrorMessage } from '../services/apiClient';
+import { pickById } from '../utils/safeSelection';
 import { staffApi } from '../services/staffApi';
 import {
   buildSalaryConfigPayload,
@@ -21,6 +24,7 @@ export const SalarySettingsScreen: React.FC = () => {
     stores,
     selectedStoreId,
     staffMembers,
+    staffLoading,
     selectedStaffId,
     payrollRecords,
     salaryAuditLogs,
@@ -36,26 +40,9 @@ export const SalarySettingsScreen: React.FC = () => {
     [staffMembers, store?.id]
   );
 
-  const [activeStaffId, setActiveStaffId] = useState<string>(
-    selectedStaffId && storeStaff.some((m) => m.id === selectedStaffId)
-      ? selectedStaffId
-      : storeStaff[0]?.id || ''
-  );
-
-  useEffect(() => {
-    if (!activeStaffId && storeStaff.length > 0) {
-      setActiveStaffId(
-        selectedStaffId && storeStaff.some((m) => m.id === selectedStaffId)
-          ? selectedStaffId
-          : storeStaff[0].id
-      );
-    }
-  }, [storeStaff, selectedStaffId, activeStaffId]);
-
-  const member =
-    storeStaff.find((m) => m.id === activeStaffId) ||
-    staffMembers.find((m) => m.id === selectedStaffId) ||
-    staffMembers[0];
+  const [activeStaffId, setActiveStaffId] = useState<string>(selectedStaffId || '');
+  // Topilmasa boshqa xodim qo‘yilmaydi: foydalanuvchi o‘zi tanlaydi.
+  const member = pickById(storeStaff, activeStaffId);
 
   const todayIso = getTashkentTodayIso();
   const currentMonthFirstIso = getCurrentMonthFirstIso(todayIso);
@@ -78,6 +65,10 @@ export const SalarySettingsScreen: React.FC = () => {
   const [paymentDay, setPaymentDay] = useState<number>(member?.paymentDay || 5);
   const [reason, setReason] = useState<string>('');
   const [configLoading, setConfigLoading] = useState<boolean>(false);
+  // Sozlama shu xodim uchun yuklangandagina saqlash mumkin: aks holda oldingi xodim raqamlari ketadi.
+  const [loadedFor, setLoadedFor] = useState<string | null>(null);
+  const [configAttempt, setConfigAttempt] = useState(0);
+  const [configError, setConfigError] = useState<string | null>(null);
   const [saving, setSaving] = useState<boolean>(false);
   const [saveError, setSaveError] = useState<string | null>(null);
 
@@ -89,6 +80,9 @@ export const SalarySettingsScreen: React.FC = () => {
 
     let cancelled = false;
     const freshToday = getTashkentTodayIso();
+    setLoadedFor(null);
+    setConfigError(null);
+    setReason('');
     setConfigLoading(true);
     staffApi
       .getSalaryConfig(store.id, staffIdNum)
@@ -119,18 +113,11 @@ export const SalarySettingsScreen: React.FC = () => {
             })
           );
         }
+        setLoadedFor(`${store.id}:${member.id}`);
       })
-      .catch(() => {
+      .catch((err) => {
         if (cancelled) return;
-        setSalaryType(member.salaryType || 'fixed');
-        setSalaryInput(String(member.monthlySalary || 0));
-        setPaymentDay(member.paymentDay || 5);
-        setEffectiveFromIso(
-          normalizeSalaryEffectiveDate(null, {
-            todayIso: freshToday,
-            isCurrentMonthLocked,
-          })
-        );
+        setConfigError(getReadableErrorMessage(err, 'Maosh sozlamasini yuklab bo‘lmadi'));
       })
       .finally(() => {
         if (!cancelled) setConfigLoading(false);
@@ -139,7 +126,7 @@ export const SalarySettingsScreen: React.FC = () => {
     return () => {
       cancelled = true;
     };
-  }, [store?.id, member?.id, isCurrentMonthLocked]);
+  }, [store?.id, member?.id, isCurrentMonthLocked, configAttempt]);
 
   const memberLogs = useMemo(
     () => salaryAuditLogs.filter((l) => l.staffId === member?.id),
@@ -149,13 +136,21 @@ export const SalarySettingsScreen: React.FC = () => {
   if (!member || !store) {
     return (
       <AppShell mode="stack" title="Oylik Maosh Sozlamalari" subtitle={store?.name}>
+        {storeStaff.length > 0 ? (
+          <StaffPicker
+            staff={storeStaff}
+            missing={Boolean(selectedStaffId)}
+            onPick={(id) => setActiveStaffId(id)}
+          />
+        ) : (
         <EmptyStateCard
           icon="payments"
-          title="Xodimlar topilmadi"
+          title={staffLoading ? 'Yuklanmoqda...' : 'Xodimlar topilmadi'}
           description="Maosh stavkasini sozlash uchun avval do‘konga xodim qo‘shing."
           actionLabel="Xodim taklif qilish"
           onAction={() => navigate('staff-invite', { storeId: store?.id })}
         />
+        )}
       </AppShell>
     );
   }
@@ -174,8 +169,11 @@ export const SalarySettingsScreen: React.FC = () => {
     .slice(0, 2)
     .toUpperCase();
 
+  const configReady = loadedFor === `${store.id}:${member.id}`;
+
   const handleSave = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (!configReady) return;
     setSaveError(null);
     const freshToday = getTashkentTodayIso();
     const { payload, error } = buildSalaryConfigPayload(
@@ -245,6 +243,12 @@ export const SalarySettingsScreen: React.FC = () => {
             </span>
             <span className="font-medium leading-relaxed">{saveError}</span>
           </div>
+        )}
+        {configError && (
+          <ErrorRetryBanner
+            message={`${configError}. Maosh yuklanmaguncha saqlab bo‘lmaydi.`}
+            onRetry={() => setConfigAttempt((n) => n + 1)}
+          />
         )}
         {/* Employee Switcher */}
         {storeStaff.length > 1 && (
@@ -586,7 +590,7 @@ export const SalarySettingsScreen: React.FC = () => {
             </button>
             <button
               type="submit"
-              disabled={saving}
+              disabled={saving || !configReady}
               className="flex-1 h-11 rounded-xl bg-primary hover:bg-primary-container text-on-primary text-xs font-bold flex items-center justify-center gap-2 shadow-sm disabled:opacity-50 cursor-pointer"
             >
               <span className="material-symbols-outlined text-[18px]">save</span>

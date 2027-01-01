@@ -3,6 +3,7 @@ import { EmptyStateCard } from '../components/ApiStateNotice';
 import { AppShell } from '../components/AppShell';
 import { useApp } from '../context/AppContext';
 import { formatSum } from '../data/seedData';
+import { pickById, salaryAmountError } from '../utils/safeSelection';
 
 type PaymentMethodType = 'Naqd' | 'Karta' | 'Hisob raqam';
 
@@ -11,6 +12,7 @@ export const SalaryPaymentScreen: React.FC = () => {
     stores,
     selectedStoreId,
     payrollRecords,
+    payrollLoading,
     selectedPayrollId,
     recordSalaryPayment,
     goBack,
@@ -28,11 +30,9 @@ export const SalaryPaymentScreen: React.FC = () => {
     [payrollRecords, store.id]
   );
 
-  const record =
-    payrollRecords.find((r) => r.id === selectedPayrollId) ||
-    candidateRecords[0] ||
-    payrollRecords.find((r) => r.storeId === store.id) ||
-    payrollRecords[0];
+  // Xodim va davr faqat aniq tanlangan yozuvdan olinadi, boshqasi bilan almashtirilmaydi.
+  const found = pickById(payrollRecords, selectedPayrollId);
+  const record = found && found.storeId === store?.id ? found : null;
 
   const remaining = record
     ? record.remainingAmount ?? Math.max(0, record.baseSalary - record.paidAmount)
@@ -50,7 +50,7 @@ export const SalaryPaymentScreen: React.FC = () => {
   useEffect(() => {
     if (!record) return;
     const rem = record.remainingAmount ?? Math.max(0, record.baseSalary - record.paidAmount);
-    setAmountInput(rem > 0 ? String(rem) : String(record.baseSalary));
+    setAmountInput(rem > 0 ? String(rem) : '');
     setNote(`${record.periodLabel} oylik ish haqi to‘lovi`);
   }, [record?.id]);
 
@@ -59,9 +59,11 @@ export const SalaryPaymentScreen: React.FC = () => {
       <AppShell mode="stack" title="Ish Haqini To‘lash" subtitle={store?.name}>
         <EmptyStateCard
           icon="account_balance_wallet"
-          title="To‘lov uchun yozuv topilmadi"
-          description="Ish haqi to‘lash uchun avval maosh sozlamalarini kiriting."
-          actionLabel="Payrollga qaytish"
+          title={payrollLoading ? 'Yuklanmoqda...' : 'To‘lov uchun yozuv topilmadi'}
+          description={
+            payrollLoading ? undefined : 'Xodim va oyni ish haqi jadvalidan qayta tanlang.'
+          }
+          actionLabel="Ish haqi jadvali"
           onAction={() => navigate('payroll', { storeId: store?.id })}
         />
       </AppShell>
@@ -69,6 +71,7 @@ export const SalaryPaymentScreen: React.FC = () => {
   }
 
   const numericAmount = Number(amountInput.replace(/\D/g, '')) || 0;
+  const amountError = salaryAmountError(numericAmount, remaining);
   const initials = (record.staffName || 'X')
     .split(' ')
     .filter(Boolean)
@@ -79,8 +82,8 @@ export const SalaryPaymentScreen: React.FC = () => {
 
   const handleConfirm = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (numericAmount <= 0) {
-      showToast('To‘lov summasini kiriting', 'error');
+    if (amountError) {
+      showToast(amountError, 'error');
       return;
     }
     const serverMethod: 'cash' | 'card' | 'bank_transfer' =
@@ -187,7 +190,7 @@ export const SalaryPaymentScreen: React.FC = () => {
             </label>
             {numericAmount > 0 && remaining > 0 && (
               <span className="text-[11px] font-semibold text-primary">
-                {numericAmount >= remaining ? 'To‘liq yopiladi' : 'Qisman to‘lov (avans)'}
+                {numericAmount > remaining ? 'Qoldiqdan katta' : numericAmount === remaining ? 'To‘liq yopiladi' : 'Qisman to‘lov (avans)'}
               </span>
             )}
           </div>
@@ -206,6 +209,12 @@ export const SalaryPaymentScreen: React.FC = () => {
             </span>
           </div>
 
+          {amountError && (numericAmount > 0 || remaining <= 0) && (
+            <p role="alert" className="text-xs font-semibold text-error">
+              {amountError}
+            </p>
+          )}
+
           {/* Quick Amount Chips */}
           <div className="flex flex-wrap gap-2">
             {remaining > 0 && (
@@ -217,7 +226,7 @@ export const SalaryPaymentScreen: React.FC = () => {
                 Qoldiqni to‘liq ({formatSum(remaining)})
               </button>
             )}
-            {[1000000, 500000].map((preset) => (
+            {[1000000, 500000].filter((preset) => preset < remaining).map((preset) => (
               <button
                 key={preset}
                 type="button"
@@ -350,7 +359,7 @@ export const SalaryPaymentScreen: React.FC = () => {
             </button>
             <button
               type="submit"
-              disabled={submitting}
+              disabled={submitting || Boolean(amountError)}
               className="flex-1 h-11 rounded-xl bg-primary hover:bg-primary-container disabled:opacity-60 text-on-primary text-xs font-bold flex items-center justify-center gap-2 shadow-sm cursor-pointer"
             >
               <span className="material-symbols-outlined text-[18px]">

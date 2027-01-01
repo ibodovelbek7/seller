@@ -1,7 +1,9 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { EmptyStateCard } from '../components/ApiStateNotice';
 import { AppShell } from '../components/AppShell';
+import { StaffPicker } from '../components/StaffPicker';
 import { useApp } from '../context/AppContext';
+import { pickById } from '../utils/safeSelection';
 import { getPermissionGroupMetaUz, getPermissionLabelUz } from '../utils/staffHelpers';
 
 export const StaffRolesScreen: React.FC = () => {
@@ -9,6 +11,7 @@ export const StaffRolesScreen: React.FC = () => {
     stores,
     selectedStoreId,
     staffMembers,
+    staffLoading,
     selectedStaffId,
     customRoles,
     backendPermissionGroups,
@@ -23,38 +26,20 @@ export const StaffRolesScreen: React.FC = () => {
     [staffMembers, store?.id]
   );
 
-  const [activeStaffId, setActiveStaffId] = useState<string>(
-    selectedStaffId && storeStaff.some((m) => m.id === selectedStaffId)
-      ? selectedStaffId
-      : storeStaff[0]?.id || ''
-  );
+  const [activeStaffId, setActiveStaffId] = useState<string>(selectedStaffId || '');
+  // Topilmasa boshqa xodim qo‘yilmaydi: foydalanuvchi o‘zi tanlaydi.
+  const member = pickById(storeStaff, activeStaffId);
 
-  useEffect(() => {
-    if (!activeStaffId && storeStaff.length > 0) {
-      setActiveStaffId(
-        selectedStaffId && storeStaff.some((m) => m.id === selectedStaffId)
-          ? selectedStaffId
-          : storeStaff[0].id
-      );
-    }
-  }, [storeStaff, selectedStaffId, activeStaffId]);
-
-  const member =
-    storeStaff.find((m) => m.id === activeStaffId) ||
-    staffMembers.find((m) => m.id === selectedStaffId) ||
-    staffMembers[0];
-
-  const [selectedRoleId, setSelectedRoleId] = useState<string>(
-    member?.customRoleId || customRoles[0]?.id || ''
-  );
+  const [selectedRoleId, setSelectedRoleId] = useState<string>(member?.customRoleId || '');
   const [saving, setSaving] = useState(false);
 
   useEffect(() => {
     if (!member) return;
     if (member.customRoleId && customRoles.some((r) => r.id === member.customRoleId)) {
       setSelectedRoleId(member.customRoleId);
-    } else if (customRoles.length > 0) {
-      setSelectedRoleId(customRoles[0].id);
+    } else {
+      // Roli aniqlanmagan xodimga birinchi rol o‘z-o‘zidan tayyorlab qo‘yilmaydi.
+      setSelectedRoleId('');
     }
   }, [member?.id, member?.customRoleId, customRoles]);
 
@@ -125,13 +110,21 @@ export const StaffRolesScreen: React.FC = () => {
   if (!member) {
     return (
       <AppShell mode="stack" title="Rollar va Vakolatlar" subtitle={store?.name}>
+        {storeStaff.length > 0 ? (
+          <StaffPicker
+            staff={storeStaff}
+            missing={Boolean(selectedStaffId)}
+            onPick={(id) => setActiveStaffId(id)}
+          />
+        ) : (
         <EmptyStateCard
           icon="badge"
-          title="Xodimlar topilmadi"
+          title={staffLoading ? 'Yuklanmoqda...' : 'Xodimlar topilmadi'}
           description="Rollar va ruxsatlarni sozlash uchun avval do‘konga xodim qo‘shing."
           actionLabel="Xodim taklif qilish"
           onAction={() => navigate('staff-invite', { storeId: store?.id })}
         />
+        )}
       </AppShell>
     );
   }

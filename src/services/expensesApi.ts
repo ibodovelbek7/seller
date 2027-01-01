@@ -358,12 +358,15 @@ export const expensesApi = {
 
   payRecurring(
     storeId: number | string,
-    recurringId: number
-  ): Promise<{ expense_id: number; next_due_date: string }> {
-    return apiEnvelope<{ expense_id: number; next_due_date: string }>(
+    recurringId: number,
+    /** To‘lanayotgan davr muddati (YYYY-MM-DD); berilmasa server navbatdagi davrni yopadi. */
+    dueDate?: string | null
+  ): Promise<{ expense_id: number; next_due_date: string; paid_due_date?: string }> {
+    return apiEnvelope<{ expense_id: number; next_due_date: string; paid_due_date?: string }>(
       `/api/v1/stores/${storeId}/expenses/recurring/${recurringId}/pay`,
       {
         method: 'POST',
+        ...(dueDate ? { body: { due_date: dueDate } } : {}),
       }
     );
   },
@@ -396,7 +399,8 @@ export const expensesApi = {
 
   getObligations(
     storeId: number | string,
-    params?: { month?: string },
+    /** `by_cycle`: doimiy xarajatlar shu oydagi har bir davr bo‘yicha alohida keladi. */
+    params?: { month?: string; by_cycle?: boolean },
     signal?: AbortSignal
   ): Promise<ExpenseObligationsResponseDto> {
     return apiEnvelope<ExpenseObligationsResponseDto>(

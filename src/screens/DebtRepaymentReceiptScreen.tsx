@@ -2,6 +2,7 @@ import React, { useMemo } from 'react';
 import { AppShell } from '../components/AppShell';
 import { ReceiptActions } from '../components/ReceiptActions';
 import { useApp } from '../context/AppContext';
+import { pickById } from '../utils/safeSelection';
 import { formatSum } from '../data/seedData';
 import { buildRepaymentReceipt } from '../utils/receiptDocument';
 
@@ -15,9 +16,7 @@ export const DebtRepaymentReceiptScreen: React.FC = () => {
   } = useApp();
 
   const receipt = useMemo(
-    () =>
-      repaymentReceipts.find((r) => r.id === selectedRepaymentReceiptId) ||
-      repaymentReceipts[0],
+    () => pickById(repaymentReceipts, selectedRepaymentReceiptId),
     [repaymentReceipts, selectedRepaymentReceiptId]
   );
 

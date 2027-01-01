@@ -212,7 +212,10 @@ export const RecurringExpensesScreen: React.FC = () => {
     if (!payModal) return;
     setPaying(true);
     try {
-      const res = await recordRecurringExpensePayment({ recurringId: payModal.id });
+      const res = await recordRecurringExpensePayment({
+        recurringId: payModal.id,
+        dueDateIso: payModal.nextDueDateIso,
+      });
       if (res) {
         setPayModal(null);
         await loadMonthlyExecution();
