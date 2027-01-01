@@ -303,7 +303,16 @@ export const PosAnalyticsScreen: React.FC = () => {
             <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
               {/* Top Selling Products */}
               <section className="rounded-2xl bg-surface-container-lowest dark:bg-slate-900 border border-surface-container dark:border-slate-800 p-4 space-y-3">
-                <h3 className="text-sm font-extrabold">Eng ko‘p sotilgan mahsulotlar</h3>
+                <div className="flex items-center justify-between gap-2">
+                  <h3 className="text-sm font-extrabold">Eng ko‘p sotilgan mahsulotlar</h3>
+                  <button
+                    type="button"
+                    onClick={() => navigate('product-analytics', { storeId: store.id })}
+                    className="text-xs font-semibold text-primary hover:underline cursor-pointer shrink-0"
+                  >
+                    Barcha mahsulotlar
+                  </button>
+                </div>
                 {topProducts.length === 0 ? (
                   <p className="text-xs text-outline py-4 text-center">
                     Tanlangan davrda mahsulot savdolari topilmadi

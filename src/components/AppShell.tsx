@@ -260,6 +260,7 @@ export const AppShell: React.FC<AppShellProps> = ({
               { target: 'store-financials' as ScreenId, label: 'Do‘kon Umumiy Moliyasi', icon: 'account_balance_wallet' },
               { target: 'global-analytics' as ScreenId, label: 'Umumiy Biznes Tahlili', icon: 'query_stats' },
               { target: 'store-analytics' as ScreenId, label: 'Filial Analitikasi', icon: 'analytics' },
+              { target: 'product-analytics' as ScreenId, label: 'Mahsulotlar Analitikasi', icon: 'inventory' },
               { target: 'expenses' as ScreenId, label: 'Do‘kon Xarajatlari', icon: 'receipt_long' },
               { target: 'expense-analytics' as ScreenId, label: 'Xarajatlar Analitikasi', icon: 'monitoring' },
               { target: 'recurring-expenses' as ScreenId, label: 'Doimiy Xarajatlar', icon: 'event_repeat' },

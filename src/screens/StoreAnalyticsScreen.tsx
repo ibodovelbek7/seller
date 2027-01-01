@@ -256,9 +256,18 @@ export const StoreAnalyticsScreen: React.FC = () => {
             {/* Top Products & Peak Hours */}
             <div className="grid grid-cols-1 lg:grid-cols-12 gap-4">
               <div className="lg:col-span-7 bg-surface-container-lowest dark:bg-slate-900 rounded-2xl p-5 border border-surface-container/80 dark:border-slate-800 space-y-3.5">
-                <h3 className="text-sm font-bold text-on-surface dark:text-white">
-                  Eng ko‘p sotilgan mahsulotlar
-                </h3>
+                <div className="flex items-center justify-between gap-2">
+                  <h3 className="text-sm font-bold text-on-surface dark:text-white">
+                    Eng ko‘p sotilgan mahsulotlar
+                  </h3>
+                  <button
+                    type="button"
+                    onClick={() => navigate('product-analytics', { storeId: store.id })}
+                    className="text-xs font-semibold text-primary hover:underline cursor-pointer shrink-0"
+                  >
+                    Barcha mahsulotlar
+                  </button>
+                </div>
                 {topProducts.length === 0 ? (
                   <div className="py-8 text-center text-xs text-on-surface-variant dark:text-slate-400">
                     Ushbu davrda sotilgan mahsulotlar topilmadi.

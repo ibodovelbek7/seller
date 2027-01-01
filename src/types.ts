@@ -14,6 +14,7 @@ export type ScreenId =
   | 'order-detail'
   | 'global-analytics'
   | 'store-analytics'
+  | 'product-analytics'
   | 'nasiya'
   | 'pos'
   | 'expenses'

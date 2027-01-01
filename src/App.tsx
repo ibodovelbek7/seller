@@ -57,6 +57,7 @@ import { PosScreen } from './screens/PosScreen';
 import { PosSearchScreen } from './screens/PosSearchScreen';
 import { PosShiftScreen } from './screens/PosShiftScreen';
 import { PosTransactionDetailScreen } from './screens/PosTransactionDetailScreen';
+import { ProductAnalyticsScreen } from './screens/ProductAnalyticsScreen';
 import { ProductsScreen } from './screens/ProductsScreen';
 import { ProfileScreen } from './screens/ProfileScreen';
 import { ProfitLossScreen } from './screens/ProfitLossScreen';
@@ -195,6 +196,8 @@ const AppRouter: React.FC = () => {
         return <GlobalAnalyticsScreen />;
       case 'store-analytics':
         return <StoreAnalyticsScreen />;
+      case 'product-analytics':
+        return <ProductAnalyticsScreen />;
       case 'nasiya':
         return <NasiyaScreen />;
       case 'pos':

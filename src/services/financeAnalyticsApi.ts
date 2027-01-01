@@ -208,6 +208,81 @@ export interface StoreAnalyticsDto {
   }>;
 }
 
+export type ProductReportPeriod = 'today' | 'week' | 'month' | 'year' | 'custom';
+export type ProductReportStatus = 'all' | 'sold' | 'unsold' | 'missing_cost' | 'loss';
+export type ProductReportSort =
+  | 'revenue'
+  | 'quantity'
+  | 'profit'
+  | 'margin'
+  | 'stock'
+  | 'name'
+  | 'last_sold';
+
+/** `profit` tannarxi yo‘q sotuv bo‘lsa null; `known_profit` faqat tannarxi ma’lum qismi. */
+export interface ProductFiguresDto {
+  sold_quantity: number;
+  sales_count: number;
+  revenue: number;
+  cost: number | null;
+  platform_fee: number;
+  profit: number | null;
+  margin_percent: number | null;
+  known_profit: number | null;
+  missing_cost_quantity: number;
+  profit_data_complete: boolean;
+}
+
+interface ProductReportInfoDto {
+  product_id: number;
+  name: string | null;
+  image_url: string | null;
+  price: number;
+  sale_unit: string;
+  is_active: boolean;
+  has_warehouse_item: boolean;
+  remaining_quantity: number | null;
+  sold_in_sets_quantity: number;
+  last_sold_at: string | null;
+}
+
+export interface ProductReportRowDto extends ProductReportInfoDto, ProductFiguresDto {
+  status: { sold: boolean; unsold: boolean; missing_cost: boolean; loss: boolean };
+}
+
+export interface ProductReportDto {
+  period: { from: string; to: string };
+  summary: {
+    products_count: number;
+    sold_count: number;
+    unsold_count: number;
+    missing_cost_count: number;
+    loss_count: number;
+    revenue: number;
+    known_profit: number;
+    profit_data_complete: boolean;
+    currency: string;
+  };
+  items: ProductReportRowDto[];
+  pagination: {
+    current_page: number;
+    total_pages: number;
+    total_items: number;
+    limit: number;
+    has_next: boolean;
+  };
+}
+
+export type ProductReportGroup = 'day' | 'week' | 'month';
+
+export interface ProductReportDetailDto {
+  period: { from: string; to: string };
+  group: ProductReportGroup;
+  product: ProductReportInfoDto;
+  totals: ProductFiguresDto;
+  points: Array<ProductFiguresDto & { from: string; to: string }>;
+}
+
 export interface MultiStoreAnalyticsDto {
   period?: { from: string; to: string; previous_from: string; previous_to: string };
   overall_kpi: {
@@ -374,6 +449,39 @@ export const financeAnalyticsApi = {
       query: params,
       signal,
     });
+  },
+
+  getProductReport(
+    storeId: number | string,
+    params: {
+      period: ProductReportPeriod;
+      from?: string;
+      to?: string;
+      search?: string;
+      status?: ProductReportStatus;
+      sort?: ProductReportSort;
+      order?: 'asc' | 'desc';
+      page?: number;
+      limit?: number;
+    },
+    signal?: AbortSignal
+  ): Promise<ProductReportDto> {
+    return apiEnvelope<ProductReportDto>(`/api/v1/stores/${storeId}/analytics/products`, {
+      query: params,
+      signal,
+    });
+  },
+
+  getProductReportDetail(
+    storeId: number | string,
+    productId: number,
+    params: { period: ProductReportPeriod; from?: string; to?: string; group: ProductReportGroup },
+    signal?: AbortSignal
+  ): Promise<ProductReportDetailDto> {
+    return apiEnvelope<ProductReportDetailDto>(
+      `/api/v1/stores/${storeId}/analytics/products/${productId}`,
+      { query: params, signal }
+    );
   },
 
   getMultiStoreAnalytics(
