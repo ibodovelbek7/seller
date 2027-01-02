@@ -374,7 +374,7 @@ export const ProfitLossScreen: React.FC = () => {
                 />
               ) : (
                 <div className="overflow-x-auto -mx-2 px-2">
-                  <table className={`w-full text-left border-collapse text-xs ${isPos ? 'min-w-[940px]' : 'min-w-[600px]'}`}>
+                  <table className={`w-full text-left border-collapse text-xs ${isPos ? 'min-w-[860px]' : 'min-w-[600px]'}`}>
                     <thead>
                       <tr className="border-b border-surface-container dark:border-slate-800 text-[11px] uppercase tracking-wider text-on-surface-variant dark:text-slate-400">
                         {(isSales
