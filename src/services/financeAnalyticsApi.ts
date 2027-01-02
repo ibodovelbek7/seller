@@ -256,6 +256,8 @@ export type ProductReportSort =
   | 'profit'
   | 'margin'
   | 'stock'
+  | 'price'
+  | 'cost'
   | 'name'
   | 'last_sold';
 
@@ -278,6 +280,8 @@ interface ProductReportInfoDto {
   name: string | null;
   image_url: string | null;
   price: number;
+  /** Bir birlikning hozirgi o‘rtacha kelish narxi; noma’lum bo‘lsa null. */
+  unit_cost: number | null;
   sale_unit: string;
   is_active: boolean;
   has_warehouse_item: boolean;
@@ -299,9 +303,19 @@ export interface ProductReportDto {
     missing_cost_count: number;
     loss_count: number;
     revenue: number;
+    cost: number;
     known_profit: number;
     profit_data_complete: boolean;
     currency: string;
+  };
+  /** Filtrga mos hamma mahsulot jami, faqat shu sahifa emas. */
+  totals: {
+    products_count: number;
+    revenue: number;
+    cost: number;
+    platform_fee: number;
+    known_profit: number;
+    missing_cost_count: number;
   };
   items: ProductReportRowDto[];
   pagination: {

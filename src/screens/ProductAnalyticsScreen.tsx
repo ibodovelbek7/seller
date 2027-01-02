@@ -1,9 +1,9 @@
 import React, { useState } from 'react';
 import { EmptyStateCard, ErrorRetryBanner } from '../components/ApiStateNotice';
 import { AppShell } from '../components/AppShell';
+import { ExportButtons } from '../components/ExportButtons';
 import { Pager } from '../components/Pager';
-import { ProductSalesDetail, ProfitText } from '../components/ProductSalesDetail';
-import { SafeImage } from '../components/SafeImage';
+import { ProductReportTable } from '../components/ProductReportTable';
 import { KpiRowSkeleton, ListRowSkeleton } from '../components/Skeleton';
 import { useApp } from '../context/AppContext';
 import { formatSum } from '../data/seedData';
@@ -12,20 +12,17 @@ import { useServerData } from '../hooks/useServerData';
 import {
   financeAnalyticsApi,
   type ProductReportPeriod,
-  type ProductReportRowDto,
   type ProductReportSort,
   type ProductReportStatus,
 } from '../services/financeAnalyticsApi';
 import { formatPeriodRange } from '../utils/analyticsPeriod';
-import { formatDateShort } from '../utils/dateFormat';
-import { formatQuantityWithUnit } from '../utils/orderItems';
-import { defaultSort, periodQuery, REPORT_PERIODS, SORT_CHOICES, type SortChoice } from '../utils/productReport';
+import { defaultSort, periodQuery, REPORT_PERIODS, SORT_CHOICES, toggleSort, type SortChoice } from '../utils/productReport';
 import { getTashkentTodayIso } from '../utils/expenseMeta';
 
 const card =
   'bg-surface-container-lowest dark:bg-slate-900 rounded-2xl border border-surface-container/80 dark:border-slate-800';
 const field =
-  'h-10 px-3 rounded-xl bg-surface-container-lowest dark:bg-slate-900 border border-surface-container dark:border-slate-800 text-xs text-on-surface dark:text-white';
+  'h-11 px-3 rounded-xl bg-surface-container-lowest dark:bg-slate-900 border border-surface-container dark:border-slate-800 text-xs text-on-surface dark:text-white';
 const chip = (on: boolean) =>
   `h-9 px-3.5 rounded-xl text-xs font-semibold whitespace-nowrap shrink-0 cursor-pointer transition-colors ${
     on
@@ -33,19 +30,8 @@ const chip = (on: boolean) =>
       : 'bg-surface-container-low dark:bg-slate-800 text-on-surface-variant dark:text-slate-300 hover:text-on-surface'
   }`;
 
-function rowNote(row: ProductReportRowDto): string {
-  const parts = [];
-  if (!row.status.sold) parts.push(row.last_sold_at ? `Oxirgi sotuv: ${formatDateShort(row.last_sold_at)}` : 'Hech qachon sotilmagan');
-  if (row.sold_in_sets_quantity > 0)
-    parts.push(`set ichida ${formatQuantityWithUnit(row.sold_in_sets_quantity, row.sale_unit)}`);
-  parts.push(
-    row.remaining_quantity === null
-      ? 'omborga bog‘lanmagan'
-      : `qoldiq ${formatQuantityWithUnit(row.remaining_quantity, row.sale_unit)}`
-  );
-  if (!row.is_active) parts.push('o‘chirilgan');
-  return parts.join(' · ');
-}
+const PAGE_SIZE = 50;
+const money = (value: number) => `${value < 0 ? '−' : ''}${formatSum(Math.abs(value))}`;
 
 export const ProductAnalyticsScreen: React.FC = () => {
   const { stores, selectedStoreId, navigate } = useApp();
@@ -70,7 +56,7 @@ export const ProductAnalyticsScreen: React.FC = () => {
       const [by, order] = sort.split(':') as [ProductReportSort, 'asc' | 'desc'];
       return financeAnalyticsApi.getProductReport(
         store!.id,
-        { ...query!, status, sort: by, order, page, limit: 20, search: term || undefined },
+        { ...query!, status, sort: by, order, page, limit: PAGE_SIZE, search: term || undefined },
         signal
       );
     },
@@ -155,20 +141,41 @@ export const ProductAnalyticsScreen: React.FC = () => {
         {summary ? (
           <section className="grid grid-cols-2 lg:grid-cols-4 gap-3.5">
             {[
-              { label: 'Tushum', value: formatSum(summary.revenue), note: 'so‘m, chegirma va qaytarish ayrilgan' },
+              { icon: 'payments', label: 'Tushum', value: money(summary.revenue), note: 'so‘m, chegirma va qaytarish ayrilgan' },
               {
-                label: 'Mahsulotlar foydasi',
-                value: `${summary.known_profit < 0 ? '−' : ''}${formatSum(Math.abs(summary.known_profit))}`,
+                icon: 'inventory_2',
+                label: 'Sotilganning tannarxi',
+                value: money(summary.cost),
+                note: summary.profit_data_complete
+                  ? 'so‘m, sotilgan paytdagi kelish narxida'
+                  : `so‘m, ${summary.missing_cost_count} ta mahsulotning tannarxsiz sotuvlari kirmagan`,
+              },
+              {
+                icon: summary.known_profit < 0 ? 'trending_down' : 'trending_up',
+                label: summary.known_profit < 0 ? 'Mahsulotlar zarari' : 'Mahsulotlar foydasi',
+                value: money(summary.known_profit),
                 note: summary.profit_data_complete
                   ? 'so‘m, tannarx va komissiya ayrilgan'
-                  : `so‘m, ${summary.missing_cost_count} ta tannarxsiz mahsulot kirmagan`,
+                  : `so‘m, ${summary.missing_cost_count} ta mahsulotning tannarxsiz sotuvlari kirmagan`,
+                tone: summary.known_profit < 0 ? 'text-error' : 'text-emerald-600 dark:text-emerald-400',
               },
-              { label: 'Sotilgan', value: `${summary.sold_count} ta`, note: `${summary.products_count} ta mahsulotdan` },
-              { label: 'Sotilmayotgan', value: `${summary.unsold_count} ta`, note: 'shu davrda bironta ham sotilmagan' },
+              {
+                icon: 'shopping_basket',
+                label: 'Sotilgan mahsulotlar',
+                value: `${summary.sold_count} / ${summary.products_count}`,
+                note: `${summary.unsold_count} ta mahsulot bu davrda sotilmagan`,
+              },
             ].map((kpi) => (
               <div key={kpi.label} className={`${card} p-4`}>
-                <div className="text-xs text-on-surface-variant dark:text-slate-400 font-medium">{kpi.label}</div>
-                <div className="mt-2 text-xl font-extrabold text-on-surface dark:text-white tabular-nums">{kpi.value}</div>
+                <div className="flex items-center gap-1.5 text-xs text-on-surface-variant dark:text-slate-400 font-medium">
+                  <span aria-hidden="true" className="material-symbols-outlined text-[18px] text-primary dark:text-emerald-400">
+                    {kpi.icon}
+                  </span>
+                  {kpi.label}
+                </div>
+                <div className={`mt-2 text-xl font-extrabold tabular-nums ${kpi.tone ?? 'text-on-surface dark:text-white'}`}>
+                  {kpi.value}
+                </div>
                 <div className="mt-1 text-[11px] text-on-surface-variant dark:text-slate-400">{kpi.note}</div>
               </div>
             ))}
@@ -207,11 +214,12 @@ export const ProductAnalyticsScreen: React.FC = () => {
               maxLength={100}
               className={`${field} sm:flex-1`}
             />
+            <div className="flex gap-2.5">
             <select
               value={sort}
               onChange={(e) => change(() => setSort(e.target.value as SortChoice))}
               aria-label="Saralash"
-              className={field}
+              className={`${field} flex-1 min-w-0 sm:flex-none`}
             >
               {SORT_CHOICES.map((s) => (
                 <option key={s.id} value={s.id}>
@@ -219,6 +227,16 @@ export const ProductAnalyticsScreen: React.FC = () => {
                 </option>
               ))}
             </select>
+            {query && (
+              <ExportButtons
+                endpoint={`/api/v1/stores/${store.id}/analytics/products/export`}
+                query={{ ...query, status, sort: sort.split(':')[0], order: sort.split(':')[1], search: term || undefined }}
+                filename={`mahsulotlar-${data ? `${data.period.from}_${data.period.to}` : period}`}
+                formats={['xlsx']}
+                disabled={!data || data.items.length === 0}
+              />
+            )}
+            </div>
           </div>
         </div>
 
@@ -233,59 +251,18 @@ export const ProductAnalyticsScreen: React.FC = () => {
             />
           )
         ) : (
-          <section
-            aria-busy={isLoading}
-            className={`${card} overflow-hidden divide-y divide-surface-container dark:divide-slate-800 ${isLoading ? 'opacity-60' : ''}`}
-          >
-            {data.items.map((row) => {
-              const open = openId === row.product_id;
-              return (
-                <div key={row.product_id}>
-                  <button
-                    type="button"
-                    aria-expanded={open}
-                    onClick={() => setOpenId(open ? null : row.product_id)}
-                    className="w-full text-left p-3.5 flex items-center gap-3 hover:bg-surface-container-low/60 dark:hover:bg-slate-800/40 cursor-pointer"
-                  >
-                    <div className="w-11 h-11 rounded-lg overflow-hidden shrink-0 bg-surface-container-high dark:bg-slate-800">
-                      <SafeImage src={row.image_url} alt="" className="w-full h-full object-cover" fallbackIcon="inventory_2" />
-                    </div>
-                    <div className="min-w-0 flex-1">
-                      <div className="text-sm font-semibold text-on-surface dark:text-white truncate">
-                        {row.name || `Mahsulot #${row.product_id}`}
-                      </div>
-                      <div className="text-xs text-on-surface-variant dark:text-slate-400">
-                        {row.sales_count > 0 && (
-                          <span className="font-semibold text-primary">
-                            {formatQuantityWithUnit(row.sold_quantity, row.sale_unit)} sotildi ·{' '}
-                          </span>
-                        )}
-                        {rowNote(row)}
-                      </div>
-                    </div>
-                    <div className="text-right shrink-0 tabular-nums">
-                      <div className="text-sm font-bold text-on-surface dark:text-white">{formatSum(row.revenue)}</div>
-                      {(row.sales_count > 0 || row.revenue !== 0) && (
-                        <div className="text-[11px]">
-                          <span className="text-on-surface-variant dark:text-slate-400">Foyda: </span>
-                          <ProfitText figures={row} className="font-semibold" />
-                          {row.margin_percent !== null && (
-                            <span className="text-on-surface-variant dark:text-slate-400"> ({String(Math.round(row.margin_percent)).replace('-', '−')}%)</span>
-                          )}
-                        </div>
-                      )}
-                    </div>
-                    <span className="material-symbols-outlined text-[20px] text-outline shrink-0">
-                      {open ? 'expand_less' : 'expand_more'}
-                    </span>
-                  </button>
-                  {open && query && (
-                    <ProductSalesDetail storeId={store.id} productId={row.product_id} query={query} range={data.period} />
-                  )}
-                </div>
-              );
-            })}
-          </section>
+          query && (
+            <ProductReportTable
+              storeId={store.id}
+              data={data}
+              query={query}
+              sort={sort}
+              busy={isLoading}
+              openId={openId}
+              onOpen={setOpenId}
+              onSort={(by) => change(() => setSort(toggleSort(sort, by)))}
+            />
+          )
         )}
         <Pager
           info={data?.pagination}
