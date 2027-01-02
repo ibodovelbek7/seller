@@ -1,7 +1,7 @@
-import React, { useState } from 'react';
+import React, { useCallback, useEffect, useState } from 'react';
 import { useApp } from '../context/AppContext';
 import { formatSum } from '../data/seedData';
-import { PosShiftReportDto } from '../services/posApi';
+import { posApi, PosShiftReportDto } from '../services/posApi';
 
 /** Istalgan ochiq smenani kassadagi pulni sanab yopish. */
 export const CloseShiftModal: React.FC<{
@@ -9,11 +9,23 @@ export const CloseShiftModal: React.FC<{
   shift: PosShiftReportDto;
   onCancel: () => void;
   onClosed: () => void;
-}> = ({ storeId, shift, onCancel, onClosed }) => {
+}> = ({ storeId, shift: opened, onCancel, onClosed }) => {
   const { closePosShiftWithZReport } = useApp();
+  const [shift, setShift] = useState(opened);
   const [cash, setCash] = useState('');
   const [note, setNote] = useState('');
   const [busy, setBusy] = useState(false);
+
+  // Sales go on in this shift while its cash is being counted.
+  const reload = useCallback(
+    () => posApi.getShift(storeId, opened.id).then(setShift, () => undefined),
+    [storeId, opened.id]
+  );
+  useEffect(() => {
+    void reload();
+    const timer = window.setInterval(() => void reload(), 5000);
+    return () => window.clearInterval(timer);
+  }, [reload]);
 
   const counted = cash.trim() !== '';
   const difference = Math.round(((Number(cash) || 0) - shift.expected_cash) * 100) / 100;
@@ -27,9 +39,11 @@ export const CloseShiftModal: React.FC<{
         storeId,
         shiftId: shift.id,
         actualCash: Math.max(0, Number(cash) || 0),
+        expectedCash: shift.expected_cash,
         note: note.trim() || undefined,
       });
       if (report) onClosed();
+      else await reload();
     } finally {
       setBusy(false);
     }

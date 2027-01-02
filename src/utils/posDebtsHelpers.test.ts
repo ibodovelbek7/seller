@@ -216,6 +216,7 @@ test('buildCloseShiftPayload uses actual_cash (never counted_cash) and maps labe
     actual_cash: 1000000,
     note: 'Hammasi joyida',
   });
+  assert.equal(buildCloseShiftPayload({ actualCash: 0, expectedCash: 1500.5 }).expected_cash, 1500.5);
   assert.equal(mapPosPaymentMethodLabelUz('mix'), 'Aralash');
   assert.equal(mapDebtPaymentMethodLabelUz('bank_transfer'), 'Bank o‘tkazma');
 });

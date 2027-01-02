@@ -478,7 +478,7 @@ export const posApi = {
   closeShift(
     storeId: number | string,
     shiftId: number,
-    payload: { actual_cash: number; note?: string | null }
+    payload: { actual_cash: number; expected_cash?: number; note?: string | null }
   ): Promise<PosShiftDto> {
     return apiEnvelope<PosShiftDto>(`/api/v1/stores/${storeId}/pos/shifts/${shiftId}/close`, {
       method: 'POST',

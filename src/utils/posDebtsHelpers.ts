@@ -378,14 +378,17 @@ export function buildRefundPayload(input: {
  */
 export function buildCloseShiftPayload(input: {
   actualCash: number;
+  /** What the cashier was shown: the server refuses when it is no longer right. */
+  expectedCash?: number;
   note?: string | null;
-}): { actual_cash: number; note: string | null } {
+}): { actual_cash: number; expected_cash?: number; note: string | null } {
   const actualCash = Number(input.actualCash);
   if (!Number.isFinite(actualCash) || actualCash < 0) {
     throw new Error('Haqiqiy naqd pul summasi 0 dan kam bo‘lmasligi kerak');
   }
   return {
     actual_cash: Math.round(actualCash * 100) / 100,
+    ...(input.expectedCash === undefined ? {} : { expected_cash: input.expectedCash }),
     note: input.note?.trim() ? input.note.trim() : null,
   };
 }
