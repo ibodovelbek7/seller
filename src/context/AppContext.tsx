@@ -3451,6 +3451,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
           sid,
           {
             title: expense.title,
+            ...(catId ? { category_id: catId } : {}),
             amount: expense.amount,
             frequency: expense.recurringCycle || 'monthly',
             next_due_date: planStart,

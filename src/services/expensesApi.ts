@@ -321,6 +321,7 @@ export const expensesApi = {
       end_date?: string;
       recurring_id?: number;
       title?: string;
+      category_id?: number;
     }
   ): Promise<RecurringPreviewDto> {
     return apiEnvelope<RecurringPreviewDto>(
