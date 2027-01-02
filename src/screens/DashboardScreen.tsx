@@ -9,6 +9,7 @@ import { AppShell } from '../components/AppShell';
 import { SafeImage } from '../components/SafeImage';
 import { useApp } from '../context/AppContext';
 import { formatSum } from '../data/seedData';
+import { ProfitSummaryCards } from '../components/ProfitSummaryCards';
 import { useServerData } from '../hooks/useServerData';
 import { financeAnalyticsApi, StoreAnalyticsDto } from '../services/financeAnalyticsApi';
 import {
@@ -501,6 +502,27 @@ export const DashboardScreen: React.FC = () => {
                 </button>
               </div>
             </div>
+
+            {scopeKey && stores.length > 0 && (
+              <ProfitSummaryCards
+                scope={scopeKey}
+                hidden={hideBalance}
+                load={async (forPeriod, signal) =>
+                  filterAllStores
+                    ? multiStorePeriodKpi(
+                        await financeAnalyticsApi.getMultiStoreAnalytics({ period: forPeriod }, signal)
+                      )
+                    : storePeriodKpi(
+                        await financeAnalyticsApi.getStoreAnalytics(activeStore!.id, { period: forPeriod }, signal)
+                      )
+                }
+                onOpen={() =>
+                  filterAllStores && stores.length > 1
+                    ? navigate('global-analytics')
+                    : navigate('profit-loss', { storeId: activeStore!.id })
+                }
+              />
+            )}
 
             {/* Tezkor Harakatlar */}
             <div className="flex flex-col gap-2">

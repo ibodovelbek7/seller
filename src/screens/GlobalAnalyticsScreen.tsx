@@ -4,6 +4,7 @@ import { AppShell } from '../components/AppShell';
 import { KpiRowSkeleton, ListRowSkeleton } from '../components/Skeleton';
 import { useApp } from '../context/AppContext';
 import { formatSum } from '../data/seedData';
+import { profitTone, signedSum } from '../components/ProfitBars';
 import { useServerData } from '../hooks/useServerData';
 import { financeAnalyticsApi } from '../services/financeAnalyticsApi';
 import { formatPeriodRange, multiStorePeriodKpi } from '../utils/analyticsPeriod';
@@ -105,15 +106,16 @@ export const GlobalAnalyticsScreen: React.FC = () => {
                 <div className="text-xs font-medium text-on-surface-variant dark:text-slate-400">
                   Umumiy sof foyda
                 </div>
-                <div className="mt-2 text-xl font-extrabold text-on-surface dark:text-white tabular-nums">
-                  {data.overall_kpi.total_net_profit !== null && data.overall_kpi.total_net_profit !== undefined
-                    ? formatSum(data.overall_kpi.total_net_profit)
-                    : 'To‘liq emas'}
+                <div
+                  className={`mt-2 text-xl font-extrabold tabular-nums ${profitTone(data.overall_kpi.total_net_profit)}`}
+                >
+                  {signedSum(data.overall_kpi.total_net_profit)}
                 </div>
                 <div className="mt-1 text-[11px] text-on-surface-variant dark:text-slate-400">
+                  Mahsulotlardan {signedSum(data.overall_kpi.total_product_profit)}
                   {data.overall_kpi.profit_data_complete
-                    ? 'Barcha filiallar to‘liq'
-                    : 'Ayrim filiallarda tannarx yo‘q'}
+                    ? ''
+                    : `. ${formatSum(data.overall_kpi.uncosted_revenue)} so‘mlik tannarxsiz savdo kirmagan`}
                 </div>
               </div>
 
@@ -180,7 +182,8 @@ export const GlobalAnalyticsScreen: React.FC = () => {
                                 {branch.store_name}
                               </div>
                               <div className="text-xs text-on-surface-variant dark:text-slate-400 tabular-nums">
-                                {branch.transactions_count} ta savdo • Xarajat: {formatSum(branch.expenses)}
+                                {branch.transactions_count} ta savdo • Xarajat: {formatSum(branch.expenses)} • Mahsulotlar
+                                foydasi: {signedSum(branch.product_profit)}
                               </div>
                             </div>
                           </div>

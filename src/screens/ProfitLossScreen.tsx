@@ -7,6 +7,7 @@ import { useApp } from '../context/AppContext';
 import { formatDateShort, formatSum } from '../data/seedData';
 import { ExportButtons } from '../components/ExportButtons';
 import { Pager } from '../components/Pager';
+import { ProfitBreakdown } from '../components/ProfitBreakdown';
 import { UncostedSalesNotice } from '../components/UncostedSalesNotice';
 import { useServerData } from '../hooks/useServerData';
 import { financeAnalyticsApi, ProfitLossDto, ProfitLossLineKind } from '../services/financeAnalyticsApi';
@@ -253,6 +254,8 @@ export const ProfitLossScreen: React.FC = () => {
             </section>
 
             <UncostedSalesNotice uncosted={summary.uncosted} />
+
+            <ProfitBreakdown storeId={store.id} range={dateRange} by={month === 'all' ? 'month' : 'day'} />
 
             <section className={`${cardClass} space-y-3`}>
               <h3 className="text-sm font-bold text-on-surface dark:text-white">Moddalar kesimi</h3>

@@ -31,6 +31,10 @@ export interface PeriodKpi {
   averageCheck: number | null;
   growthPercent: number | null;
   previousRevenue: number | null;
+  productProfit: number;
+  netProfit: number;
+  expenses: number;
+  uncostedRevenue: number;
   period: AnalyticsBounds | null;
 }
 
@@ -48,6 +52,10 @@ export function storePeriodKpi(dto: StoreAnalyticsDto): PeriodKpi {
     averageCheck: kpi.average_check,
     growthPercent: kpi.revenue_growth_percent,
     previousRevenue: kpi.previous_total_revenue ?? null,
+    productProfit: kpi.product_profit,
+    netProfit: kpi.net_profit,
+    expenses: kpi.total_expenses,
+    uncostedRevenue: kpi.uncosted_revenue,
     period: dto.period ?? null,
   };
 }
@@ -63,6 +71,10 @@ export function multiStorePeriodKpi(dto: MultiStoreAnalyticsDto): PeriodKpi {
         : averageOf(kpi.total_revenue, kpi.total_transactions),
     growthPercent: kpi.revenue_growth_percent ?? null,
     previousRevenue: kpi.previous_total_revenue ?? null,
+    productProfit: kpi.total_product_profit,
+    netProfit: kpi.total_net_profit,
+    expenses: kpi.total_expenses,
+    uncostedRevenue: kpi.uncosted_revenue,
     period: dto.period ?? dto.stores_comparison[0]?.period ?? null,
   };
 }

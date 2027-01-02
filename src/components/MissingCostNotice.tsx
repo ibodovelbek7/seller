@@ -7,14 +7,14 @@ export interface MissingCostProduct {
   lines: number;
 }
 
-/** Sof foyda nega chiqmayotganini aniq mahsulotlar bilan ko‘rsatadi. */
+/** Foydaga kirmagan savdoni aniq mahsulotlar bilan ko‘rsatadi. */
 export const MissingCostNotice: React.FC<{ products?: MissingCostProduct[] }> = ({ products }) => {
   const { navigate } = useApp();
   if (!products?.length) return null;
   return (
     <section className="p-4 rounded-2xl bg-amber-50 dark:bg-amber-950/30 border border-amber-200 dark:border-amber-900/50 text-xs text-amber-900 dark:text-amber-200 space-y-2">
       <p className="font-bold">
-        Sof foyda chiqishi uchun {products.length} ta mahsulotning tannarxini omborda kiriting
+        Tannarxi yo‘q savdo foydaga kirmagan. Shu {products.length} ta mahsulotning tannarxini omborda kiriting
       </p>
       <ul className="flex flex-wrap gap-1.5">
         {products.map((p) => (

@@ -6,6 +6,7 @@ import { formatDateShort, formatSum } from '../data/seedData';
 import { MissingCostNotice } from '../components/MissingCostNotice';
 import { formatQuantityWithUnit } from '../utils/orderItems';
 import { EmptyStateCard } from '../components/ApiStateNotice';
+import { profitTone, signedSum } from '../components/ProfitBars';
 import { useServerData } from '../hooks/useServerData';
 import { financeAnalyticsApi } from '../services/financeAnalyticsApi';
 import { percentShares } from '../utils/percentShares';
@@ -132,20 +133,10 @@ export const PosAnalyticsScreen: React.FC = () => {
           </div>
         ) : (
           <>
-            {kpi && !kpi.profit_data_complete && (
-              <div className="p-3.5 rounded-2xl bg-amber-50 dark:bg-amber-950/30 border border-amber-200 dark:border-amber-900/50 flex items-start gap-2.5 text-xs text-amber-900 dark:text-amber-200">
-                <span className="material-symbols-outlined text-[18px] text-amber-600 shrink-0">info</span>
-                <span>
-                  Tannarx ma’lumoti to‘liq emas ({kpi.missing_cost_lines_count} ta qatorda tannarx
-                  kiritilmagan), shu sabab sof foyda to‘liq hisoblanmasligi mumkin.
-                </span>
-              </div>
-            )}
-
             <MissingCostNotice products={kpi?.missing_cost_products} />
 
-            {/* 2x2 KPI Grid */}
-            <section className="grid grid-cols-2 lg:grid-cols-4 gap-3">
+            {/* KPI Grid */}
+            <section className="grid grid-cols-2 lg:grid-cols-5 gap-3">
               <div className="p-4 rounded-2xl bg-surface-container-lowest dark:bg-slate-900 border border-surface-container dark:border-slate-800">
                 <span className="text-[11px] font-bold uppercase tracking-wider text-outline">
                   Jami tushum
@@ -176,16 +167,20 @@ export const PosAnalyticsScreen: React.FC = () => {
 
               <div className="p-4 rounded-2xl bg-surface-container-lowest dark:bg-slate-900 border border-surface-container dark:border-slate-800">
                 <span className="text-[11px] font-bold uppercase tracking-wider text-outline">
+                  Mahsulotlar foydasi
+                </span>
+                <div className={`text-xl font-extrabold mt-1 tabular-nums ${profitTone(kpi?.product_profit ?? 0)}`}>
+                  {signedSum(kpi?.product_profit ?? 0)}
+                </div>
+                <div className="text-[11px] text-outline mt-0.5">Xarajat va ish haqisiz</div>
+              </div>
+
+              <div className="p-4 rounded-2xl bg-surface-container-lowest dark:bg-slate-900 border border-surface-container dark:border-slate-800">
+                <span className="text-[11px] font-bold uppercase tracking-wider text-outline">
                   Sof foyda
                 </span>
-                <div
-                  className={`text-xl font-extrabold mt-1 tabular-nums ${
-                    (kpi?.net_profit ?? 0) < 0 ? 'text-error' : 'text-emerald-600 dark:text-emerald-400'
-                  }`}
-                >
-                  {kpi?.net_profit !== null && kpi?.net_profit !== undefined
-                    ? formatSum(kpi.net_profit)
-                    : '—'}
+                <div className={`text-xl font-extrabold mt-1 tabular-nums ${profitTone(kpi?.net_profit ?? 0)}`}>
+                  {signedSum(kpi?.net_profit ?? 0)}
                 </div>
                 <div className="text-[11px] text-outline mt-0.5 tabular-nums">
                   {kpi?.net_profit_growth_percent !== null &&
@@ -342,8 +337,8 @@ export const PosAnalyticsScreen: React.FC = () => {
                             {formatSum(p.total_revenue)} so‘m
                           </div>
                           {p.profit !== null && p.profit !== undefined && (
-                            <div className="text-[10px] text-emerald-600 tabular-nums">
-                              Foyda: {formatSum(p.profit)}
+                            <div className={`text-[10px] tabular-nums ${profitTone(p.profit)}`}>
+                              {p.profit < 0 ? 'Zarar' : 'Foyda'}: {formatSum(Math.abs(p.profit))}
                             </div>
                           )}
                         </div>
@@ -355,7 +350,7 @@ export const PosAnalyticsScreen: React.FC = () => {
 
               {/* Daily Chart Breakdown */}
               <section className="rounded-2xl bg-surface-container-lowest dark:bg-slate-900 border border-surface-container dark:border-slate-800 p-4 space-y-3">
-                <h3 className="text-sm font-extrabold">Kunlik tushum va xarajatlar</h3>
+                <h3 className="text-sm font-extrabold">Kunlik tushum, foyda va xarajatlar</h3>
                 {dailyChart.length === 0 ? (
                   <p className="text-xs text-outline py-4 text-center">
                     Kunlik kesim ma’lumotlari mavjud emas
@@ -377,8 +372,11 @@ export const PosAnalyticsScreen: React.FC = () => {
                           <div className="font-extrabold text-primary">
                             {formatSum(d.pos_revenue + d.online_revenue)} so‘m
                           </div>
-                          <div className="text-[10px] text-error">
-                            Xarajat: -{formatSum(d.expenses)}
+                          <div className={`text-[11px] font-bold ${profitTone(d.product_profit)}`}>
+                            {d.product_profit < 0 ? 'Zarar' : 'Foyda'}: {formatSum(Math.abs(d.product_profit))}
+                          </div>
+                          <div className="text-[10px] text-outline">
+                            Xarajat: {formatSum(d.expenses)}
                           </div>
                         </div>
                       </div>

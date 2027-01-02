@@ -205,7 +205,11 @@ export interface StoreAnalyticsDto {
     cost_of_goods_sold: number | null;
     platform_fee: number;
     total_expenses: number;
-    net_profit: number | null;
+    /** Mahsulotlardan qolgan foyda: ijara, ish haqi va boshqa xarajatlar ayirilmagan. */
+    product_profit: number;
+    /** Tannarxi yo‘q savdo: foydaga kirmaydi. */
+    uncosted_revenue: number;
+    net_profit: number;
     net_profit_growth_percent: number | null;
     total_orders_and_sales_count: number;
     average_check: number | null;
@@ -230,7 +234,8 @@ export interface StoreAnalyticsDto {
     pos_unallocated?: number;
     online_revenue: number;
     expenses: number;
-    net_profit: number | null;
+    product_profit: number;
+    net_profit: number;
     profit_data_complete: boolean;
   }>;
   top_products: Array<{
@@ -362,7 +367,9 @@ export interface MultiStoreAnalyticsDto {
   overall_kpi: {
     total_stores: number;
     total_revenue: number;
-    total_net_profit: number | null;
+    total_net_profit: number;
+    total_product_profit: number;
+    uncosted_revenue: number;
     total_expenses: number;
     total_transactions: number;
     average_check?: number | null;
@@ -375,7 +382,8 @@ export interface MultiStoreAnalyticsDto {
     store_id: number;
     store_name: string;
     revenue: number;
-    net_profit: number | null;
+    net_profit: number;
+    product_profit: number;
     expenses: number;
     transactions_count: number;
     revenue_share_percent: number | null;
@@ -425,6 +433,43 @@ export interface ProfitLossDto {
   is_estimated: boolean;
   revenue_change_percent: number | null;
   net_profit_change_percent: number | null;
+}
+
+/** `date` kun yoki (by=month) oyning birinchi kuni. Foyda faqat tannarxi ma’lum savdodan. */
+export interface ProfitRowDto {
+  date: string;
+  sales_count: number;
+  sales: number;
+  uncosted_sales: number;
+  commission: number;
+  cogs: number;
+  product_profit: number;
+  operating_expenses: number;
+  payroll: number;
+  net_profit: number;
+}
+
+export interface ProfitProductDto {
+  product_id: number | null;
+  name: string | null;
+  sale_unit: string;
+  quantity: number;
+  sales: number;
+  uncosted_sales: number;
+  commission: number;
+  cogs: number;
+  /** Tannarxi umuman noma’lum bo‘lsa null. */
+  profit: number | null;
+}
+
+export interface ProfitBreakdownDto {
+  currency: string;
+  from: string;
+  to: string;
+  by: 'day' | 'month';
+  rows: ProfitRowDto[];
+  products: ProfitProductDto[];
+  expenses: Array<{ date: string; title: string; category: string; staff: string | null; amount: number }>;
 }
 
 export type ProfitLossLineKind = 'online' | 'pos' | 'expenses' | 'payroll';
@@ -581,6 +626,14 @@ export const financeAnalyticsApi = {
     signal?: AbortSignal
   ): Promise<ProfitLossDto> {
     return apiEnvelope(`/api/v1/stores/${storeId}/finance/profit-loss`, { query: range, signal });
+  },
+
+  getProfitBreakdown(
+    storeId: number | string,
+    query: { from: string; to: string; by: 'day' | 'month' },
+    signal?: AbortSignal
+  ): Promise<ProfitBreakdownDto> {
+    return apiEnvelope(`/api/v1/stores/${storeId}/finance/profit-loss/breakdown`, { query, signal });
   },
 
   getProfitLossLines(

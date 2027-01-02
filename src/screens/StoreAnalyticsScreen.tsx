@@ -7,6 +7,8 @@ import { KpiRowSkeleton, ListRowSkeleton } from '../components/Skeleton';
 import { useApp } from '../context/AppContext';
 import { formatSum } from '../data/seedData';
 import { formatQuantityWithUnit } from '../utils/orderItems';
+import { ProfitBars, profitTone, signedSum } from '../components/ProfitBars';
+import { groupProfitPoints } from '../utils/profitBreakdown';
 import { useServerData } from '../hooks/useServerData';
 import { financeAnalyticsApi } from '../services/financeAnalyticsApi';
 import { withPaymentBreakdown } from '../utils/chartHelpers';
@@ -35,6 +37,9 @@ export const StoreAnalyticsScreen: React.FC = () => {
     store ? `${store.id}:${period}` : null,
     (signal) => financeAnalyticsApi.getStoreAnalytics(store!.id, { period }, signal),
     { errorText: 'Do‘kon tahlilini yuklab bo‘lmadi' }
+  );
+  const profitChart = groupProfitPoints(
+    (data?.daily_chart ?? []).map((d) => ({ date: d.date, profit: d.product_profit }))
   );
   const dailyChart = withPaymentBreakdown(data?.daily_chart ?? []);
 
@@ -129,7 +134,7 @@ export const StoreAnalyticsScreen: React.FC = () => {
         ) : data?.kpi ? (
           <>
             {/* KPI Cards */}
-            <section className="grid grid-cols-2 lg:grid-cols-4 gap-3.5">
+            <section className="grid grid-cols-2 lg:grid-cols-5 gap-3.5">
               <div className="bg-surface-container-lowest dark:bg-slate-900 rounded-2xl p-4 border border-surface-container/80 dark:border-slate-800">
                 <div className="flex items-center justify-between">
                   <span className="text-xs text-on-surface-variant dark:text-slate-400 font-medium">
@@ -157,6 +162,18 @@ export const StoreAnalyticsScreen: React.FC = () => {
               </div>
 
               <div className="bg-surface-container-lowest dark:bg-slate-900 rounded-2xl p-4 border border-surface-container/80 dark:border-slate-800">
+                <div className="text-xs text-on-surface-variant dark:text-slate-400 font-medium">
+                  Mahsulotlar foydasi
+                </div>
+                <div className={`mt-2 text-xl font-extrabold tabular-nums ${profitTone(data.kpi.product_profit)}`}>
+                  {signedSum(data.kpi.product_profit)}
+                </div>
+                <div className="mt-1 text-[11px] text-on-surface-variant dark:text-slate-400">
+                  Tannarx va komissiya ayirilgan
+                </div>
+              </div>
+
+              <div className="bg-surface-container-lowest dark:bg-slate-900 rounded-2xl p-4 border border-surface-container/80 dark:border-slate-800">
                 <div className="flex items-center justify-between">
                   <span className="text-xs text-on-surface-variant dark:text-slate-400 font-medium">
                     Sof foyda
@@ -174,13 +191,13 @@ export const StoreAnalyticsScreen: React.FC = () => {
                     </span>
                   )}
                 </div>
-                <div className="mt-2 text-xl font-extrabold text-on-surface dark:text-white tabular-nums">
-                  {data.kpi.net_profit !== null ? formatSum(data.kpi.net_profit) : 'To‘liq emas'}
+                <div className={`mt-2 text-xl font-extrabold tabular-nums ${profitTone(data.kpi.net_profit)}`}>
+                  {signedSum(data.kpi.net_profit)}
                 </div>
                 <div className="mt-1 text-[11px] text-on-surface-variant dark:text-slate-400">
                   {data.kpi.profit_data_complete
-                    ? 'Tannarx va xarajatlar ayirilgan'
-                    : `${data.kpi.missing_cost_lines_count} ta qator tannarxsiz`}
+                    ? 'Xarajat va ish haqi ham ayirilgan'
+                    : `${formatSum(data.kpi.uncosted_revenue)} so‘mlik tannarxsiz savdo kirmagan`}
                 </div>
               </div>
 
@@ -211,6 +228,22 @@ export const StoreAnalyticsScreen: React.FC = () => {
             </section>
 
             <MissingCostNotice products={data.kpi.missing_cost_products} />
+
+            <section className="bg-surface-container-lowest dark:bg-slate-900 rounded-2xl p-5 border border-surface-container/80 dark:border-slate-800">
+              <div className="flex items-center justify-between gap-2">
+                <h3 className="text-sm font-bold text-on-surface dark:text-white">
+                  {profitChart.by === 'month' ? 'Oyma-oy mahsulotlar foydasi' : 'Kunma-kun mahsulotlar foydasi'}
+                </h3>
+                <button
+                  type="button"
+                  onClick={() => navigate('profit-loss', { storeId: store.id })}
+                  className="text-xs font-semibold text-primary hover:underline cursor-pointer shrink-0"
+                >
+                  Nimadan foyda, nimadan zarar
+                </button>
+              </div>
+              <ProfitBars points={profitChart.points} by={profitChart.by} />
+            </section>
 
             {/* Daily Chart & Revenue Sources */}
             <div className="grid grid-cols-1 lg:grid-cols-12 gap-4">
