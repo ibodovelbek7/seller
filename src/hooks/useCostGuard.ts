@@ -25,12 +25,12 @@ export function useCostGuard() {
       // Tekshiruv ishlamasa kirim to‘xtab qolmasin.
       return true;
     }
-    const doubtful = found.items.flatMap((item, i) => (item.warnings.length ? [{ ...item, name: priced[i].name }] : []));
+    const doubtful = found.items.flatMap((item, i) => (item.warnings.length ? [{ ...item, name: priced[i].name, cost: priced[i].cost_price }] : []));
     if (!doubtful.length) return true;
     return askConfirm({
       title: 'Tannarxni tekshiring',
-      rows: doubtful.slice(0, 5).map((d) => ({ label: d.name, value: `${formatSum(d.cost_price)} so‘m` })),
-      text: [...new Set(doubtful.flatMap((d) => d.warnings.map((w) => w.message)))].slice(0, 4).join(' '),
+      rows: doubtful.slice(0, 5).map((d) => ({ label: d.name, value: `${formatSum(d.cost)} so‘m` })),
+      text: [...new Set(doubtful.flatMap((d) => d.warnings.map((w) => w.message)))].slice(0, 4).map((m) => `${m}.`).join(' '),
       confirmLabel: 'Shu narx to‘g‘ri',
       cancelLabel: 'Tuzataman',
     });

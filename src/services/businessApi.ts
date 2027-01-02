@@ -336,8 +336,8 @@ export interface CostWarning {
 }
 
 export interface CostCheckItem {
+  index: number;
   product_id: number | null;
-  cost_price: number;
   warnings: CostWarning[];
 }
 
