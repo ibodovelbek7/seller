@@ -4,6 +4,7 @@ import { EmptyStateCard, ErrorRetryBanner } from '../components/ApiStateNotice';
 import { AppShell } from '../components/AppShell';
 import { DailyFinanceChart } from '../components/DailyFinanceChart';
 import { KpiRowSkeleton, ListRowSkeleton } from '../components/Skeleton';
+import { UncostedSalesNotice } from '../components/UncostedSalesNotice';
 import { useApp } from '../context/AppContext';
 import { formatSum } from '../data/seedData';
 import { useServerData } from '../hooks/useServerData';
@@ -101,14 +102,17 @@ export const StoreFinancialOverviewScreen: React.FC = () => {
     const rows = [
       ['Ko‘rsatkich', 'Qiymat (so‘m)'],
       ['Davr', periodLabel],
-      ['Jami daromad (tannarxgacha)', String(overview.revenue_before_cost)],
+      ['Jami savdo', String(overview.profit.total_sales)],
       ['POS kassa sof savdo', String(overview.pos.net_sales_amount)],
-      ['Online buyurtmalar jami', String(overview.platform.total_orders_amount)],
+      ['Online buyurtmalar jami', String(overview.profit.online_sales)],
+      ['Tannarxi yo‘q savdo (foydaga kirmagan)', String(overview.profit.uncosted.revenue)],
+      ['Platforma komissiyasi', String(overview.profit.commission)],
+      ['Tannarx (COGS)', String(overview.cost_of_goods_sold)],
+      ['Mahsulotlar foydasi', String(overview.profit.gross_profit)],
       ['Platformadan olingan to‘lovlar', String(overview.platform.payouts_received_amount)],
       ['Kutilayotgan platforma to‘lovlari', String(overview.platform.total_pending_amount)],
       ['Operatsion xarajatlar', String(overview.expenses_amount)],
-      ['Tannarx (COGS)', overview.cost_of_goods_sold !== null ? String(overview.cost_of_goods_sold) : 'To‘liq emas'],
-      ['Sof foyda', overview.net_profit !== null ? String(overview.net_profit) : 'To‘liq emas'],
+      ['Sof foyda', String(overview.net_profit)],
     ];
     const csv = rows.map((r) => r.map((c) => `"${c.replace(/"/g, '""')}"`).join(',')).join('\n');
     const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });
@@ -123,7 +127,7 @@ export const StoreFinancialOverviewScreen: React.FC = () => {
 
   const [posShare, platformShare] = percentShares([
     overview?.pos?.net_sales_amount ?? 0,
-    overview?.platform?.total_orders_amount ?? 0,
+    overview?.profit?.online_sales ?? 0,
   ]);
 
   return (
@@ -222,17 +226,17 @@ export const StoreFinancialOverviewScreen: React.FC = () => {
             <KpiRowSkeleton count={4} />
             <ListRowSkeleton rows={3} />
           </div>
-        ) : overview?.pos && overview?.platform ? (
+        ) : overview?.pos && overview?.platform && overview?.profit ? (
           <>
             {/* Hero Revenue & Profit Banner */}
             <section className="rounded-3xl p-6 bg-gradient-to-br from-emerald-950 via-emerald-900 to-teal-900 text-white shadow-sm">
               <div className="flex flex-col lg:flex-row lg:items-end justify-between gap-5">
                 <div>
                   <div className="text-xs font-semibold uppercase tracking-wider text-emerald-200/90">
-                    Jami daromad • {periodLabel}
+                    Jami savdo • {periodLabel}
                   </div>
                   <div className="mt-1.5 text-3xl sm:text-4xl font-extrabold tracking-tight tabular-nums">
-                    {formatSum(overview.revenue_before_cost)}{' '}
+                    {formatSum(overview.profit.total_sales)}{' '}
                     <span className="text-base font-semibold text-emerald-200">{overview.currency}</span>
                   </div>
                   <div className="mt-2.5 flex flex-wrap items-center gap-3 text-xs text-emerald-100/90">
@@ -243,18 +247,18 @@ export const StoreFinancialOverviewScreen: React.FC = () => {
                     <span className="text-emerald-300/60">•</span>
                     <span className="inline-flex items-center gap-1">
                       <span className="material-symbols-outlined text-[15px]">shopping_bag</span>
-                      Online: <strong className="tabular-nums">{formatSum(overview.platform.total_orders_amount)}</strong>
+                      Online: <strong className="tabular-nums">{formatSum(overview.profit.online_sales)}</strong>
                     </span>
                   </div>
                 </div>
 
                 <div className="grid grid-cols-2 sm:grid-cols-3 gap-3 lg:min-w-[380px]">
                   <div className="rounded-2xl bg-white/10 backdrop-blur-sm p-3.5 border border-white/10">
-                    <div className="text-[11px] text-emerald-100/80 font-medium">Operatsion foyda</div>
+                    <div className="text-[11px] text-emerald-100/80 font-medium">Mahsulotlar foydasi</div>
                     <div className="mt-1 text-base font-bold tabular-nums">
-                      {formatSum(overview.operating_surplus_before_cogs)}
+                      {formatSum(overview.profit.gross_profit)}
                     </div>
-                    <div className="text-[10px] text-emerald-200/75 mt-0.5">Tannarxgacha</div>
+                    <div className="text-[10px] text-emerald-200/75 mt-0.5">Tannarx va komissiya ayirilgan</div>
                   </div>
                   <div className="rounded-2xl bg-white/10 backdrop-blur-sm p-3.5 border border-white/10">
                     <div className="text-[11px] text-emerald-100/80 font-medium">Xarajatlar</div>
@@ -266,26 +270,33 @@ export const StoreFinancialOverviewScreen: React.FC = () => {
                   <div className="col-span-2 sm:col-span-1 rounded-2xl bg-white/15 backdrop-blur-sm p-3.5 border border-white/15">
                     <div className="text-[11px] text-emerald-100/85 font-medium">Sof foyda</div>
                     <div className="mt-1 text-base font-extrabold tabular-nums">
-                      {overview.net_profit !== null ? formatSum(overview.net_profit) : 'To‘liq emas'}
+                      {formatSum(overview.net_profit)}
                     </div>
                     <div className="text-[10px] text-emerald-200/80 mt-0.5">
-                      {overview.profit_data_complete ? 'Tannarx ayirilgan' : 'Tannarx yetishmaydi'}
+                      {overview.profit_data_complete ? 'Xarajatlar ham ayirilgan' : 'Tannarxsiz savdo kirmagan'}
                     </div>
                   </div>
                 </div>
               </div>
             </section>
 
+            <UncostedSalesNotice uncosted={overview.profit.uncosted} />
+
             {/* Accounting Notes Notice */}
-            {(!overview.profit_data_complete || (overview.accounting_notes ?? []).length > 0) && (
+            {(overview.unreconciled_orders.length > 0 || (overview.accounting_notes ?? []).length > 0) && (
               <div className="p-4 rounded-2xl bg-amber-50 dark:bg-amber-950/30 border border-amber-200/80 dark:border-amber-900/60 flex items-start gap-3">
                 <span className="material-symbols-outlined text-[20px] text-amber-600 dark:text-amber-400 shrink-0 mt-0.5">
                   info
                 </span>
                 <div className="text-xs text-amber-900 dark:text-amber-200 space-y-1 leading-relaxed">
-                  {!overview.profit_data_complete && (
+                  {overview.unreconciled_orders.length > 0 && (
                     <div className="font-semibold">
-                      Ayrim mahsulotlar tannarxi kiritilmagan — sof foyda to‘liq hisoblanishi uchun ombor kirim narxlarini to‘ldiring.
+                      Yetkazilgan {overview.unreconciled_orders.length} ta buyurtma uchun platformaning do‘konga to‘lovi
+                      yozilmagan:{' '}
+                      {overview.unreconciled_orders
+                        .map((o) => `#${o.order_number.replace(/^#/, '')} (${formatSum(o.amount)} so‘m)`)
+                        .join(', ')}
+                      . Ular savdoga kirgan, lekin kutilayotgan to‘lovga kirmagan.
                     </div>
                   )}
                   {(overview.accounting_notes ?? []).map((note, idx) => (
@@ -380,12 +391,10 @@ export const StoreFinancialOverviewScreen: React.FC = () => {
                   Tannarx (COGS)
                 </div>
                 <div className="mt-0.5 text-lg font-extrabold text-on-surface dark:text-white tabular-nums">
-                  {overview.cost_of_goods_sold !== null
-                    ? formatSum(overview.cost_of_goods_sold)
-                    : '—'}
+                  {formatSum(overview.cost_of_goods_sold)}
                 </div>
                 <div className="mt-1 text-[11px] text-on-surface-variant dark:text-slate-400">
-                  {overview.cost_of_goods_sold !== null ? 'Sotilgan tovar tannarxi' : 'Kirim narxi kiritilmagan'}
+                  Sotilgan tovar tannarxi
                 </div>
               </div>
             </section>
@@ -434,7 +443,7 @@ export const StoreFinancialOverviewScreen: React.FC = () => {
                     </div>
                     <div className="text-right tabular-nums">
                       <div className="font-bold text-on-surface dark:text-white">
-                        {formatSum(overview.platform.total_orders_amount)}
+                        {formatSum(overview.profit.online_sales)}
                       </div>
                       <div className="text-[11px] text-on-surface-variant dark:text-slate-400">{platformShare}%</div>
                     </div>

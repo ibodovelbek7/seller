@@ -7,6 +7,7 @@ import { useApp } from '../context/AppContext';
 import { formatDateShort, formatSum } from '../data/seedData';
 import { ExportButtons } from '../components/ExportButtons';
 import { Pager } from '../components/Pager';
+import { UncostedSalesNotice } from '../components/UncostedSalesNotice';
 import { useServerData } from '../hooks/useServerData';
 import { financeAnalyticsApi, ProfitLossDto, ProfitLossLineKind } from '../services/financeAnalyticsApi';
 import { ExpenseCategory } from '../types';
@@ -46,10 +47,14 @@ function statementRows(report: ProfitLossDto): Array<{ label: string; amount: nu
     { label: `Kassa savdosi (${pos.sales_count} ta chek)`, amount: pos.gross },
     { label: 'Kassa chegirmalari', amount: -pos.discounts },
     { label: `Kassa qaytarishlari (${pos.refunds_count} ta)`, amount: -pos.refunds },
-    { label: 'Jami daromad', amount: report.revenue.total, strong: true },
-    { label: 'Platforma komissiyasi', amount: -report.platform_commission },
+    { label: 'Jami savdo', amount: report.revenue.total, strong: true },
+    { label: 'Tannarxi yo‘q savdo (foydaga kirmaydi)', amount: -report.uncosted.revenue },
+    { label: 'Tannarxi bor savdo', amount: report.costed.revenue, strong: true },
+    { label: 'Platforma komissiyasi', amount: -report.costed.commission },
     { label: 'Tannarx (COGS)', amount: -report.cogs.total },
-    { label: 'Yalpi foyda', amount: report.gross_profit, strong: true },
+    { label: 'Mahsulotlar foydasi', amount: report.gross_profit, strong: true },
+    { label: 'Shundan kassa foydasi', amount: report.profit_by_channel.pos.profit },
+    { label: 'Shundan platforma foydasi', amount: report.profit_by_channel.online.profit },
     { label: 'Operatsion xarajatlar', amount: -report.operating_expenses.total },
     { label: `Ish haqi (${report.payroll.payments_count} ta to‘lov)`, amount: -report.payroll.total },
     { label: 'Sof foyda', amount: report.net_profit, strong: true },
@@ -206,28 +211,27 @@ export const ProfitLossScreen: React.FC = () => {
             <section className="grid grid-cols-2 lg:grid-cols-4 gap-3.5">
               {[
                 {
-                  label: 'Jami daromad',
+                  label: 'Jami savdo',
                   value: summary.revenue.total,
                   note: `Onlayn ${formatSum(summary.revenue.online.net)} · Kassa ${formatSum(summary.revenue.pos.net)}`,
                 },
                 {
-                  label: 'Tannarx (COGS)',
-                  value: summary.cogs.total,
-                  note: `Yalpi foyda: ${formatSum(summary.gross_profit)}`,
+                  label: 'Mahsulotlar foydasi',
+                  value: summary.gross_profit,
+                  note: `Tannarx: ${formatSum(summary.cogs.total)} · Komissiya: ${formatSum(summary.costed.commission)}`,
                 },
                 {
-                  label: 'Xarajat, ish haqi va komissiya',
-                  value:
-                    summary.operating_expenses.total + summary.payroll.total + summary.platform_commission,
-                  note: `Komissiya: ${formatSum(summary.platform_commission)}`,
+                  label: 'Xarajatlar va ish haqi',
+                  value: summary.operating_expenses.total + summary.payroll.total,
+                  note: `Ish haqi: ${formatSum(summary.payroll.total)}`,
                 },
                 {
-                  label: summary.is_estimated ? 'Sof foyda (taxminiy)' : 'Sof foyda',
+                  label: summary.is_estimated ? 'Sof foyda (to‘liq emas)' : 'Sof foyda',
                   value: summary.net_profit,
                   note:
                     summary.net_margin_percent === null
-                      ? 'Daromad yo‘q'
-                      : `Daromadning ${summary.net_margin_percent}%`,
+                      ? 'Tannarxi bor savdo yo‘q'
+                      : `Tannarxi bor savdoning ${summary.net_margin_percent}%`,
                 },
               ].map((card) => (
                 <div key={card.label} className={cardClass}>
@@ -248,17 +252,7 @@ export const ProfitLossScreen: React.FC = () => {
               ))}
             </section>
 
-            {summary.is_estimated && (
-              <div className="p-4 rounded-2xl bg-amber-50 dark:bg-amber-950/30 border border-amber-200/80 dark:border-amber-900/60 flex items-start gap-3">
-                <span className="material-symbols-outlined text-[20px] text-amber-600 dark:text-amber-400 shrink-0 mt-0.5">
-                  warning
-                </span>
-                <p className="text-xs text-amber-900 dark:text-amber-200">
-                  {summary.cogs.missing_items} ta sotuv qatorida tannarx kiritilmagan. Ular tannarxga
-                  qo‘shilmagan, shuning uchun haqiqiy foyda bundan kam.
-                </p>
-              </div>
-            )}
+            <UncostedSalesNotice uncosted={summary.uncosted} />
 
             <section className={`${cardClass} space-y-3`}>
               <h3 className="text-sm font-bold text-on-surface dark:text-white">Moddalar kesimi</h3>

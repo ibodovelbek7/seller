@@ -120,6 +120,35 @@ export interface UnsettledOrdersDto {
   unreconciled_completed_order_ids: number[];
 }
 
+/** Sotilgan paytda tannarxi bo‘lmagan mahsulot: savdoga kiradi, foydaga kirmaydi. */
+export interface UncostedProductDto {
+  product_id: number | null;
+  name: string | null;
+  sale_unit: string;
+  quantity: number;
+  pos_quantity: number;
+  online_quantity: number;
+  revenue: number;
+  /** Tannarx keyinroq kiritilgan: faqat yangi savdolar foydaga qo‘shiladi. */
+  has_cost_now: boolean;
+}
+
+export interface UncostedSalesDto {
+  revenue: number;
+  commission: number;
+  lines_count: number;
+  products: UncostedProductDto[];
+}
+
+export interface ChannelProfitDto {
+  sales: number;
+  uncosted_sales: number;
+  costed_sales: number;
+  commission: number;
+  cogs: number;
+  profit: number;
+}
+
 export interface FinanceOverviewDto {
   year: number;
   month: string;
@@ -143,10 +172,21 @@ export interface FinanceOverviewDto {
   expenses_amount: number;
   revenue_before_cost: number;
   operating_surplus_before_cogs: number;
-  cost_of_goods_sold: number | null;
-  net_profit: number | null;
+  cost_of_goods_sold: number;
+  net_profit: number;
   profit_data_complete: boolean;
+  profit: {
+    total_sales: number;
+    online_sales: number;
+    pos_sales: number;
+    costed_sales: number;
+    commission: number;
+    gross_profit: number;
+    by_channel: { pos: ChannelProfitDto; online: ChannelProfitDto };
+    uncosted: UncostedSalesDto;
+  };
   unreconciled_completed_order_ids: number[];
+  unreconciled_orders: Array<{ order_id: number; order_number: string; amount: number }>;
   accounting_notes: string[];
 }
 
@@ -355,6 +395,9 @@ export interface ProfitLossDto {
   };
   platform_commission: number;
   cogs: { total: number; missing_items: number; coverage_percent: number | null; is_complete: boolean };
+  costed: { revenue: number; commission: number };
+  uncosted: UncostedSalesDto;
+  profit_by_channel: { pos: ChannelProfitDto; online: ChannelProfitDto };
   gross_profit: number;
   gross_margin_percent: number | null;
   operating_expenses: {
@@ -364,7 +407,7 @@ export interface ProfitLossDto {
   payroll: { total: number; payments_count: number };
   net_profit: number;
   net_margin_percent: number | null;
-  /** Ayrim qatorlarda tannarx yo‘q: foyda haqiqiysidan katta ko‘rinadi. */
+  /** Ayrim savdolarda tannarx yo‘q: ularning foydasi hisobga kirmagan. */
   is_estimated: boolean;
   revenue_change_percent: number | null;
   net_profit_change_percent: number | null;
