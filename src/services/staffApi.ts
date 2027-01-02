@@ -333,8 +333,10 @@ export const staffApi = {
       payment_day: number;
       include_online_orders?: boolean;
       effective_from?: string;
+      /** Keyingi oylar uchun avval kiritilgan maoshlar ham shu qiymatni oladi. */
+      replace_later?: boolean;
     }
-  ): Promise<{ updated: boolean; effective_from: string }> {
+  ): Promise<{ updated: boolean; effective_from: string; later_configs?: SalaryConfigDto[] }> {
     return apiEnvelope(`/api/v1/stores/${storeId}/staff/${staffId}/salary-config`, {
       method: 'PUT',
       body: payload,

@@ -2,6 +2,8 @@ import { useLatestRequest } from '../hooks/useLatestRequest';
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { ErrorRetryBanner } from '../components/ApiStateNotice';
 import { AppShell } from '../components/AppShell';
+import { PayrollObligationCard } from '../components/expenses/PayrollObligationCard';
+import { RecurringPayModal } from '../components/expenses/RecurringPayModal';
 import { ListRowSkeleton } from '../components/Skeleton';
 import { mapExpenseDtoToItem, useApp } from '../context/AppContext';
 import { formatDateTime, formatSum } from '../data/seedData';
@@ -37,7 +39,8 @@ type RecurringTab =
   | 'weekly'
   | 'monthly'
   | 'yearly'
-  | 'inactive';
+  | 'inactive'
+  | 'finished';
 
 const CYCLE_OPTIONS: Array<{ id: RecurringFrequency; label: string }> = [
   { id: 'daily', label: 'Kunlik' },
@@ -51,12 +54,12 @@ export const RecurringExpensesScreen: React.FC = () => {
     stores,
     selectedStoreId,
     recurringExpenses,
+    recurringSummary,
     expenseCategories,
     refreshExpenses,
     toggleRecurringExpenseActive,
     updateRecurringExpense,
     deleteRecurringExpense,
-    recordRecurringExpensePayment,
     navigate,
     showToast,
   } = useApp();
@@ -70,9 +73,7 @@ export const RecurringExpensesScreen: React.FC = () => {
   const [obligations, setObligations] = useState<NormalizedExpenseObligations | null>(null);
   const [obligationsError, setObligationsError] = useState<string | null>(null);
 
-  // Confirm Pay Modal (§18: NO request body)
   const [payModal, setPayModal] = useState<RecurringExpense | null>(null);
-  const [paying, setPaying] = useState(false);
 
   // Edit Modal (§16)
   const [editModal, setEditModal] = useState<RecurringExpense | null>(null);
@@ -110,7 +111,10 @@ export const RecurringExpensesScreen: React.FC = () => {
     setObligationsError(null);
     const { isLatest } = monthRequests.start();
     try {
-      const raw = await expensesApi.getObligations(store.id, { month: currentMonthKey });
+      const raw = await expensesApi.getObligations(store.id, {
+        month: currentMonthKey,
+        grouped: true,
+      });
       if (!isLatest()) return;
       setObligations(normalizeExpenseObligations(raw));
     } catch (err) {
@@ -144,27 +148,29 @@ export const RecurringExpensesScreen: React.FC = () => {
   );
 
   const activeItems = useMemo(
-    () => storeRecurring.filter((r) => r.isActive),
+    () => storeRecurring.filter((r) => r.status === 'active'),
+    [storeRecurring]
+  );
+
+  const overdueItems = useMemo(
+    () => storeRecurring.filter((r) => r.overdueDates.length > 0),
     [storeRecurring]
   );
 
   const urgentItems = useMemo(
-    () => activeItems.filter((r) => r.daysRemaining <= 7),
-    [activeItems]
+    () =>
+      storeRecurring.filter(
+        (r) =>
+          r.overdueDates.length > 0 ||
+          (r.status === 'active' && r.daysRemaining >= 0 && r.daysRemaining <= 7)
+      ),
+    [storeRecurring]
   );
 
-  const monthlyEquivalentTotal = useMemo(
-    () => activeItems.reduce((acc, r) => acc + r.monthlyEquivalent, 0),
-    [activeItems]
-  );
-
-  const urgentTotal = useMemo(
-    () => urgentItems.reduce((acc, r) => acc + r.amount, 0),
-    [urgentItems]
-  );
-
-  const recurringPlannedMonth = obligations?.summary.recurringMonthlyTotal || monthlyEquivalentTotal;
-  const recurringPaidMonth = obligations?.summary.recurringPaid || 0;
+  // Sonlar va jamilar serverdan: majburiyatlar va xarajatlar sahifasi bilan bir xil.
+  const activeCount = recurringSummary?.active_count ?? '—';
+  const recurringPlannedMonth = obligations?.summary.recurringPlanned ?? 0;
+  const recurringPaidMonth = obligations?.summary.recurringPaid ?? 0;
   const executionPct =
     recurringPlannedMonth > 0
       ? Math.min(100, Math.round((recurringPaidMonth / recurringPlannedMonth) * 100))
@@ -178,7 +184,8 @@ export const RecurringExpensesScreen: React.FC = () => {
       weekly: activeItems.filter((r) => r.cycle === 'weekly').length,
       monthly: activeItems.filter((r) => r.cycle === 'monthly').length,
       yearly: activeItems.filter((r) => r.cycle === 'yearly').length,
-      inactive: storeRecurring.filter((r) => !r.isActive).length,
+      inactive: storeRecurring.filter((r) => r.status === 'paused').length,
+      finished: storeRecurring.filter((r) => r.status === 'finished').length,
     }),
     [storeRecurring, activeItems, urgentItems]
   );
@@ -196,7 +203,9 @@ export const RecurringExpensesScreen: React.FC = () => {
       case 'yearly':
         return activeItems.filter((r) => r.cycle === 'yearly');
       case 'inactive':
-        return storeRecurring.filter((r) => !r.isActive);
+        return storeRecurring.filter((r) => r.status === 'paused');
+      case 'finished':
+        return storeRecurring.filter((r) => r.status === 'finished');
       default:
         return storeRecurring;
     }
@@ -206,24 +215,6 @@ export const RecurringExpensesScreen: React.FC = () => {
     () => expenseCategories.filter((c) => !c.isArchived && !isSalaryCategory(c)),
     [expenseCategories]
   );
-
-  const handleConfirmPay = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!payModal) return;
-    setPaying(true);
-    try {
-      const res = await recordRecurringExpensePayment({
-        recurringId: payModal.id,
-        dueDateIso: payModal.nextDueDateIso,
-      });
-      if (res) {
-        setPayModal(null);
-        await loadMonthlyExecution();
-      }
-    } finally {
-      setPaying(false);
-    }
-  };
 
   const openEditModal = (item: RecurringExpense) => {
     setEditModal(item);
@@ -340,7 +331,7 @@ export const RecurringExpensesScreen: React.FC = () => {
   const handleDownloadIcs = () => {
     if (!store) return;
     const activeDated = storeRecurring.filter(
-      (r) => r.isActive && /^\d{4}-\d{2}-\d{2}$/.test(r.nextDueDateIso)
+      (r) => r.status === 'active' && /^\d{4}-\d{2}-\d{2}$/.test(r.nextDueDateIso)
     );
     if (activeDated.length === 0) {
       showToast('Eksport qilish uchun faol rejali xarajat topilmadi', 'info');
@@ -368,7 +359,7 @@ export const RecurringExpensesScreen: React.FC = () => {
     <AppShell
       mode="stack"
       title="Doimiy Xarajatlar"
-      subtitle={`${store.name} · ${activeItems.length} ta faol shablon`}
+      subtitle={`${store.name} · ${activeCount} ta faol reja`}
       rightAction={
         <button
           type="button"
@@ -394,7 +385,7 @@ export const RecurringExpensesScreen: React.FC = () => {
                   Oylik takroriy majburiyat ekvivalenti
                 </span>
                 <div className="text-3xl font-extrabold text-primary mt-1 tabular-nums">
-                  {formatSum(monthlyEquivalentTotal)}{' '}
+                  {recurringSummary ? formatSum(recurringSummary.recurring_monthly_total) : '—'}{' '}
                   <span className="text-sm font-semibold text-secondary">so‘m/oy</span>
                 </div>
               </div>
@@ -408,7 +399,7 @@ export const RecurringExpensesScreen: React.FC = () => {
                 <span className="material-symbols-outlined text-[18px] text-primary">sync</span>
                 <div>
                   <span className="text-[11px] text-outline block">Faol rejalar</span>
-                  <span className="text-xs font-bold tabular-nums">{activeItems.length} ta xizmat</span>
+                  <span className="text-xs font-bold tabular-nums">{activeCount} ta</span>
                 </div>
               </div>
               <div className="p-3 rounded-xl bg-surface-container-low dark:bg-slate-800/80 flex items-center gap-2.5">
@@ -417,14 +408,21 @@ export const RecurringExpensesScreen: React.FC = () => {
                 </span>
                 <div>
                   <span className="text-[11px] text-outline block">
-                    Yaqin 7 kun ({urgentItems.length} ta)
+                    Rejalar, yaqin 7 kun ({recurringSummary?.soon_count ?? 0} ta)
                   </span>
-                  <span className="text-xs font-bold text-error tabular-nums">
-                    {formatSum(urgentTotal)} so‘m
+                  <span className="text-xs font-bold tabular-nums">
+                    {formatSum(recurringSummary?.soon_total ?? 0)} so‘m
                   </span>
                 </div>
               </div>
             </div>
+
+            {recurringSummary && recurringSummary.overdue_count > 0 && (
+              <div className="p-3 rounded-xl bg-rose-50 dark:bg-rose-950/40 text-error text-xs font-bold tabular-nums">
+                Muddati o‘tgan: {overdueItems.length} ta rejada {recurringSummary.overdue_count} ta davr ·{' '}
+                {formatSum(recurringSummary.overdue_total)} so‘m
+              </div>
+            )}
 
             <div className="space-y-1.5">
               <div className="flex items-center justify-between gap-2 text-xs tabular-nums">
@@ -525,23 +523,33 @@ export const RecurringExpensesScreen: React.FC = () => {
               </div>
               <p className="text-xs text-outline leading-relaxed">
                 “To‘lash” tugmasi bosilganda rejadagi summa va usul bo‘yicha xarajat yozuvi yaratiladi
-                va keyingi to‘lov sanasi avtomatik oldinga suriladi.
+                va keyingi to‘lov sanasi avtomatik oldinga suriladi. Oyliklar bu yerda reja qilinmaydi:
+                ular “Ish haqi” kartasidan to‘lanadi.
               </p>
             </aside>
           </div>
         </div>
+
+        {obligations?.payroll && (
+          <PayrollObligationCard
+            payroll={obligations.payroll}
+            month={currentMonthKey}
+            onPaid={() => void loadMonthlyExecution()}
+          />
+        )}
 
         {/* Filter Tabs */}
         <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar pb-0.5">
           {(
             [
               { id: 'all', label: `Barchasi (${counts.all})` },
-              { id: 'urgent', label: `Yaqin 7 kun (${counts.urgent})` },
+              { id: 'urgent', label: `Muddati yaqin va o‘tgan (${counts.urgent})` },
               { id: 'daily', label: `Kunlik (${counts.daily})` },
               { id: 'weekly', label: `Haftalik (${counts.weekly})` },
               { id: 'monthly', label: `Oylik (${counts.monthly})` },
               { id: 'yearly', label: `Yillik (${counts.yearly})` },
-              { id: 'inactive', label: `Nofaol (${counts.inactive})` },
+              { id: 'inactive', label: `To‘xtatilgan (${counts.inactive})` },
+              { id: 'finished', label: `Tugagan (${counts.finished})` },
             ] as { id: RecurringTab; label: string }[]
           ).map((f) => (
             <button
@@ -594,14 +602,15 @@ export const RecurringExpensesScreen: React.FC = () => {
                 },
                 expenseCategories
               );
-              const isOverdue = item.isActive && item.daysRemaining < 0;
-              const isUrgent = item.isActive && item.daysRemaining >= 0 && item.daysRemaining <= 7;
+              const isOverdue = item.overdueDates.length > 0;
+              const isUrgent =
+                item.status === 'active' && item.daysRemaining >= 0 && item.daysRemaining <= 7;
 
               return (
                 <article
                   key={item.id}
                   className={`bg-surface-container-lowest dark:bg-slate-900 rounded-2xl p-4 border shadow-xs flex flex-col justify-between gap-3.5 ${
-                    !item.isActive
+                    item.status !== 'active' && !isOverdue
                       ? 'opacity-75 border-surface-container/60 dark:border-slate-800'
                       : isOverdue
                       ? 'border-rose-300 dark:border-rose-900/70'
@@ -631,12 +640,17 @@ export const RecurringExpensesScreen: React.FC = () => {
                         </h4>
 
                         <div className="mt-1 flex items-center gap-1.5 text-[11px] tabular-nums">
-                          {!item.isActive ? (
+                          {item.status === 'finished' && !isOverdue ? (
+                            <span className="font-semibold text-outline">Tugagan</span>
+                          ) : item.status === 'paused' ? (
                             <span className="font-semibold text-outline">To‘xtatilgan</span>
                           ) : isOverdue ? (
                             <span className="font-bold text-error flex items-center gap-1">
                               <span className="material-symbols-outlined text-[13px]">warning</span>
-                              Muddati o‘tgan ({Math.abs(item.daysRemaining)} kun · {item.nextDueDateIso})
+                              {item.status === 'finished' && 'Tugagan · '}
+                              {item.overdueDates.length} ta davr muddati o‘tgan ·{' '}
+                              {formatSum(item.amount * item.overdueDates.length)} so‘m (
+                              {item.overdueDates[0]} dan)
                             </span>
                           ) : isUrgent ? (
                             <span className="font-bold text-amber-600 dark:text-amber-400 flex items-center gap-1">
@@ -655,20 +669,22 @@ export const RecurringExpensesScreen: React.FC = () => {
                       </div>
                     </div>
 
-                    <button
-                      type="button"
-                      role="switch"
-                      aria-checked={item.isActive}
-                      aria-label={item.isActive ? 'Rejani to‘xtatish' : 'Rejani faollashtirish'}
-                      onClick={() => void toggleRecurringExpenseActive(item.id)}
-                      className={`w-11 h-6 rounded-full p-0.5 transition-colors cursor-pointer shrink-0 flex items-center ${
-                        item.isActive
-                          ? 'bg-primary justify-end'
-                          : 'bg-surface-container-high dark:bg-slate-700 justify-start'
-                      }`}
-                    >
-                      <span className="w-5 h-5 rounded-full bg-white shadow-sm block" />
-                    </button>
+                    {item.status !== 'finished' && (
+                      <button
+                        type="button"
+                        role="switch"
+                        aria-checked={item.isActive}
+                        aria-label={item.isActive ? 'Rejani to‘xtatish' : 'Rejani faollashtirish'}
+                        onClick={() => void toggleRecurringExpenseActive(item.id).then(loadMonthlyExecution)}
+                        className={`w-11 h-6 rounded-full p-0.5 transition-colors cursor-pointer shrink-0 flex items-center ${
+                          item.isActive
+                            ? 'bg-primary justify-end'
+                            : 'bg-surface-container-high dark:bg-slate-700 justify-start'
+                        }`}
+                      >
+                        <span className="w-5 h-5 rounded-full bg-white shadow-sm block" />
+                      </button>
+                    )}
                   </div>
 
                   <div className="flex items-end justify-between gap-2 pt-1 border-t border-surface-container/40 dark:border-slate-800/80">
@@ -701,7 +717,7 @@ export const RecurringExpensesScreen: React.FC = () => {
                   )}
 
                   <div className="flex items-center gap-2 pt-0.5">
-                    {item.isActive && (
+                    {(item.status === 'active' || isOverdue) && (
                       <button
                         type="button"
                         onClick={() => setPayModal(item)}
@@ -767,79 +783,21 @@ export const RecurringExpensesScreen: React.FC = () => {
         </section>
       </div>
 
-      {/* Confirm Recurring Payment Modal (§18: NO body) */}
       {payModal && (
-        <div className="fixed inset-0 z-50 bg-inverse-surface/55 backdrop-blur-xs flex items-end sm:items-center justify-center p-0 sm:p-4">
-          <form
-            onSubmit={handleConfirmPay}
-            className="w-full max-w-md bg-surface-container-lowest dark:bg-slate-900 rounded-t-3xl sm:rounded-3xl p-5 shadow-2xl space-y-4 border border-surface-container/60 dark:border-slate-800"
-          >
-            <div className="flex items-center justify-between">
-              <div className="min-w-0 pr-2">
-                <span className="text-[11px] font-bold text-primary uppercase tracking-wide">
-                  Rejali to‘lovni qayd etish
-                </span>
-                <h3 className="text-base font-bold truncate mt-0.5">{payModal.title}</h3>
-              </div>
-              <button
-                type="button"
-                onClick={() => setPayModal(null)}
-                className="w-9 h-9 rounded-full bg-surface-container-low dark:bg-slate-800 flex items-center justify-center cursor-pointer"
-              >
-                <span className="material-symbols-outlined text-[18px]">close</span>
-              </button>
-            </div>
-
-            <div className="rounded-2xl bg-surface-container-low dark:bg-slate-800/80 p-4 space-y-2.5 text-xs">
-              <div className="flex items-center justify-between">
-                <span className="text-outline">To‘lanadigan summa</span>
-                <span className="text-base font-extrabold text-primary tabular-nums">
-                  {formatSum(payModal.amount)} so‘m
-                </span>
-              </div>
-              <div className="flex items-center justify-between">
-                <span className="text-outline">To‘lov usuli</span>
-                <span className="font-semibold">
-                  {getPaymentMethodLabel(payModal.paymentMethod)}
-                </span>
-              </div>
-              <div className="flex items-center justify-between">
-                <span className="text-outline">Joriy muddat</span>
-                <span className="font-semibold tabular-nums">{payModal.nextDueDateIso}</span>
-              </div>
-              <div className="flex items-center justify-between">
-                <span className="text-outline">Xarajat sanasi</span>
-                <span className="font-semibold tabular-nums">
-                  {payModal.nextDueDateIso <= todayIso ? payModal.nextDueDateIso : todayIso}
-                </span>
-              </div>
-            </div>
-
-            <p className="text-[11px] text-outline leading-relaxed">
-              Tasdiqlash bosilganda shablon summasi va usuli bilan yangi xarajat yozuvi yaratiladi hamda
-              keyingi muddat ({payModal.cycleLabel.toLowerCase()}) avtomatik yangilanadi. Summa yoki usul
-              o‘zgargan bo‘lsa, avval rejani tahrirlang.
-            </p>
-
-            <div className="grid grid-cols-2 gap-2.5">
-              <button
-                type="button"
-                disabled={paying}
-                onClick={() => setPayModal(null)}
-                className="h-11 rounded-xl bg-surface-container-low dark:bg-slate-800 text-xs font-bold cursor-pointer"
-              >
-                Bekor qilish
-              </button>
-              <button
-                type="submit"
-                disabled={paying}
-                className="h-11 rounded-xl bg-primary text-on-primary text-xs font-bold cursor-pointer disabled:opacity-60"
-              >
-                {paying ? 'Saqlanmoqda...' : 'To‘lovni tasdiqlash'}
-              </button>
-            </div>
-          </form>
-        </div>
+        <RecurringPayModal
+          target={{
+            recurringId: payModal.id,
+            title: payModal.title,
+            amount: payModal.amount,
+            paymentMethod: payModal.paymentMethod,
+            dueDates: payModal.overdueDates.length ? payModal.overdueDates : [payModal.nextDueDateIso],
+          }}
+          onClose={() => setPayModal(null)}
+          onPaid={() => {
+            setPayModal(null);
+            void loadMonthlyExecution();
+          }}
+        />
       )}
 
       {/* Edit Recurring Template Modal (§16) */}

@@ -559,6 +559,10 @@ export interface RecurringExpense {
   daysRemaining: number;
   autoCreate: boolean;
   isActive: boolean;
+  /** Server hisoblaydi: tugash sanasidan keyin to‘lovi qolmagan reja — `finished`. */
+  status: 'active' | 'paused' | 'finished';
+  /** Muddati o‘tgan, to‘lanmagan davrlar (eskisidan boshlab). */
+  overdueDates: string[];
   paymentMethod: ExpensePaymentMethod;
   note?: string | null;
   createdAtIso?: string;

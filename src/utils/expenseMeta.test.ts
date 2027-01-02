@@ -184,6 +184,8 @@ test('audit formatter and ICS builder format cleanly', () => {
     daysRemaining: 20,
     autoCreate: true,
     isActive: true,
+    status: 'active',
+    overdueDates: [],
     paymentMethod: 'bank_transfer',
   };
   const ics = buildRecurringIcs([rec], 'Olibkel Market');

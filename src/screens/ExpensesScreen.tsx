@@ -28,7 +28,7 @@ export const ExpensesScreen: React.FC = () => {
     stores,
     selectedStoreId,
     expenseCategories,
-    recurringExpenses,
+    recurringSummary,
     expenseFilters,
     setExpenseFilterOpen,
     resetExpenseFilters,
@@ -79,7 +79,7 @@ export const ExpensesScreen: React.FC = () => {
   );
   const { data: obligationsData } = useServerData(
     store?.id ? `${store.id}|${selectedMonthKey}` : null,
-    (signal) => expensesApi.getObligations(store!.id, { month: selectedMonthKey, by_cycle: true }, signal)
+    (signal) => expensesApi.getObligations(store!.id, { month: selectedMonthKey, grouped: true }, signal)
   );
   const obligations = useMemo(
     () => (obligationsData ? normalizeExpenseObligations(obligationsData) : null),
@@ -141,10 +141,7 @@ export const ExpensesScreen: React.FC = () => {
       : selectedMonthKey < currentTashkentMonth;
 
   const activeFilterCount = countActiveExpenseFilters(expenseFilters);
-  const activeRecurringCount = useMemo(
-    () => (store ? recurringExpenses.filter((r) => r.storeId === store.id && r.isActive).length : 0),
-    [recurringExpenses, store]
-  );
+  const activeRecurringCount = recurringSummary?.active_count ?? '—';
 
   const todayExpenses = useMemo(
     () => visibleExpenses.filter((e) => e.expenseDateIso === todayIso),
@@ -373,7 +370,9 @@ export const ExpensesScreen: React.FC = () => {
 
         {/* Real Obligations Alert Banner (§20) */}
         {obligations &&
-          (obligations.summary.overdueCount > 0 || obligations.summary.soonCount > 0) && (
+          (obligations.summary.overdueCount > 0 ||
+            obligations.summary.arrearsCount > 0 ||
+            obligations.summary.soonCount > 0) && (
             <button
               type="button"
               onClick={() => navigate('expense-obligations', { storeId: store?.id })}
@@ -388,6 +387,8 @@ export const ExpensesScreen: React.FC = () => {
                     Oylik majburiyatlar · {obligations.summary.openCount} ta ochiq to‘lov
                     {obligations.summary.overdueCount > 0 &&
                       ` (${obligations.summary.overdueCount} ta muddati o‘tgan)`}
+                    {obligations.summary.arrearsCount > 0 &&
+                      ` · oldingi oylardan ${obligations.summary.arrearsCount} ta qarz`}
                   </div>
                   <p className="text-xs text-amber-800/85 dark:text-amber-300/85 truncate mt-0.5 tabular-nums">
                     Qoldiq jami: {formatSum(obligations.summary.openTotal)} so‘m · Yaqin 7 kunda:{' '}

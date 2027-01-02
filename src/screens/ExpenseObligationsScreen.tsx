@@ -1,18 +1,18 @@
 import { useServerData } from '../hooks/useServerData';
 import React, { useMemo, useState } from 'react';
+import { PayrollObligationCard } from '../components/expenses/PayrollObligationCard';
+import { RecurringPayModal } from '../components/expenses/RecurringPayModal';
 import { EmptyStateCard, ErrorRetryBanner } from '../components/ApiStateNotice';
 import { AppShell } from '../components/AppShell';
 import { KpiRowSkeleton, ListRowSkeleton } from '../components/Skeleton';
 import { useApp } from '../context/AppContext';
 import { formatSum } from '../data/seedData';
-import { getReadableErrorMessage } from '../services/apiClient';
 import { expensesApi } from '../services/expensesApi';
 import {
   formatMonthLabelUz,
   getFrequencyLabelUz,
   getPaymentMethodLabel,
   getTashkentMonthKey,
-  getTashkentTodayIso,
   shiftMonthKey,
 } from '../utils/expenseMeta';
 import {
@@ -21,7 +21,14 @@ import {
   ObligationStatus,
 } from '../utils/reportNormalizers';
 
-type ObligationFilter = 'all' | 'open' | 'overdue' | 'paid' | 'payroll' | 'recurring';
+type ObligationFilter = 'all' | 'open' | 'overdue' | 'paid';
+
+const FILTER_TABS: Array<{ id: ObligationFilter; label: string }> = [
+  { id: 'all', label: 'Barchasi' },
+  { id: 'open', label: 'Ochiq' },
+  { id: 'overdue', label: 'Muddati o‘tgan' },
+  { id: 'paid', label: 'To‘langan' },
+];
 
 const STATUS_BADGE: Record<ObligationStatus, string> = {
   paid: 'bg-emerald-500/10 text-emerald-700 dark:text-emerald-400',
@@ -33,7 +40,7 @@ const STATUS_BADGE: Record<ObligationStatus, string> = {
 };
 
 export const ExpenseObligationsScreen: React.FC = () => {
-  const { stores, selectedStoreId, navigate, showToast, refreshExpenses } = useApp();
+  const { stores, selectedStoreId, navigate } = useApp();
   const store = stores.find((s) => s.id === selectedStoreId) || stores[0];
 
   const [selectedMonth, setSelectedMonth] = useState<string>(() => getTashkentMonthKey());
@@ -47,38 +54,12 @@ export const ExpenseObligationsScreen: React.FC = () => {
     store ? `${store.id}:${selectedMonth}` : null,
     async (signal) =>
       normalizeExpenseObligations(
-        await expensesApi.getObligations(store!.id, { month: selectedMonth, by_cycle: true }, signal)
+        await expensesApi.getObligations(store!.id, { month: selectedMonth, grouped: true }, signal)
       ),
     { errorText: 'Xarajat majburiyatlarini yuklab bo‘lmadi' }
   );
 
   const [confirmPayItem, setConfirmPayItem] = useState<ExpenseObligationItem | null>(null);
-  const [payingId, setPayingId] = useState<string | null>(null);
-
-  const todayIso = getTashkentTodayIso();
-
-  const handleConfirmRecurringPay = async () => {
-    if (!store?.id || !confirmPayItem?.recurringId) return;
-    setPayingId(confirmPayItem.id);
-    try {
-      await expensesApi.payRecurring(
-        store.id,
-        confirmPayItem.recurringId,
-        confirmPayItem.dueDate
-      );
-      showToast(
-        `"${confirmPayItem.title}" to‘landi · Davr: ${confirmPayItem.dueDate}`,
-        'check_circle'
-      );
-      setConfirmPayItem(null);
-      loadObligations();
-      await refreshExpenses(store.id);
-    } catch (err) {
-      showToast(getReadableErrorMessage(err, 'To‘lovni qayd etib bo‘lmadi'), 'error');
-    } finally {
-      setPayingId(null);
-    }
-  };
 
   const filteredItems = useMemo(() => {
     const items = data?.items || [];
@@ -91,28 +72,112 @@ export const ExpenseObligationsScreen: React.FC = () => {
         return items.filter((i) => i.status === 'overdue');
       case 'paid':
         return items.filter((i) => i.status === 'paid');
-      case 'payroll':
-        return items.filter((i) => i.kind === 'payroll');
-      case 'recurring':
-        return items.filter((i) => i.kind === 'recurring');
       default:
         return items;
     }
   }, [data?.items, filter]);
 
-  const filterTabs = useMemo(() => {
-    const tabs: Array<{ id: ObligationFilter; label: string }> = [
-      { id: 'all', label: 'Barchasi' },
-      { id: 'open', label: 'Ochiq' },
-      { id: 'overdue', label: 'Muddati o‘tgan' },
-      { id: 'paid', label: 'To‘langan' },
-    ];
-    if (data?.summary.payrollVisible) {
-      tabs.push({ id: 'payroll', label: 'Ish haqi' });
-      tabs.push({ id: 'recurring', label: 'Takroriy' });
-    }
-    return tabs;
-  }, [data?.summary.payrollVisible]);
+  const renderItem = (item: ExpenseObligationItem) => {
+    const canPayRecurring =
+      item.kind === 'recurring' &&
+      item.recurringId !== null &&
+      item.isActive &&
+      item.status !== 'inactive' &&
+      item.status !== 'paid' &&
+      /^\d{4}-\d{2}-\d{2}$/.test(item.dueDate);
+
+    return (
+      <div
+        key={item.id}
+        className="bg-surface-container-lowest dark:bg-slate-900 rounded-2xl p-4 border border-surface-container/60 dark:border-slate-800 flex flex-col sm:flex-row sm:items-center justify-between gap-3"
+      >
+        <div className="flex items-start gap-3 min-w-0">
+          <div className="w-10 h-10 rounded-xl flex items-center justify-center shrink-0 bg-indigo-50 dark:bg-indigo-950/50 text-indigo-600 dark:text-indigo-300">
+            <span className="material-symbols-outlined text-[20px]">autorenew</span>
+          </div>
+
+          <div className="min-w-0 space-y-1">
+            <div className="flex flex-wrap items-center gap-2">
+              <h3 className="text-sm font-bold text-on-surface dark:text-white truncate">
+                {item.title}
+              </h3>
+              <span
+                className={`text-[11px] font-bold px-2 py-0.5 rounded-md ${STATUS_BADGE[item.status]}`}
+              >
+                {item.statusLabel}
+              </span>
+            </div>
+
+            <div className="text-xs text-on-surface-variant dark:text-slate-400 flex flex-wrap items-center gap-1.5">
+              <span>{item.categoryName}</span>
+              <span aria-hidden="true">·</span>
+              <span className="tabular-nums">
+                {item.dueDates.length > 1
+                  ? `${item.dueDates.length} ta davr: ${item.dueDates[0]} dan ${item.dueDates[item.dueDates.length - 1]} gacha`
+                  : `Muddat: ${item.dueDate}`}
+              </span>
+              {item.frequency && (
+                <>
+                  <span aria-hidden="true">·</span>
+                  <span>{getFrequencyLabelUz(item.frequency)}</span>
+                </>
+              )}
+              {item.paymentMethod && (
+                <>
+                  <span aria-hidden="true">·</span>
+                  <span>{getPaymentMethodLabel(item.paymentMethod)}</span>
+                </>
+              )}
+              {item.kind === 'recurring' && (
+                <>
+                  <span aria-hidden="true">·</span>
+                  <span>{item.autoCreate ? 'Avto' : 'Qo‘lda'}</span>
+                </>
+              )}
+            </div>
+
+            {item.note && (
+              <p className="text-xs text-outline">{item.note}</p>
+            )}
+          </div>
+        </div>
+
+        <div className="flex items-center justify-between sm:justify-end gap-3 shrink-0">
+          <div className="text-left sm:text-right tabular-nums">
+            <div className="text-sm font-extrabold text-on-surface dark:text-white">
+              {formatSum(item.amount)} so‘m
+            </div>
+            {item.dueDates.length > 1 && (
+              <div className="text-[11px] text-outline">
+                {item.dueDates.length} × {formatSum(item.unitAmount)}
+              </div>
+            )}
+            {item.paidAmount > 0 && item.remainingAmount > 0 && (
+              <div className="text-[11px] text-amber-600 dark:text-amber-400">
+                To‘landi: {formatSum(item.paidAmount)} · Qoldiq:{' '}
+                {formatSum(item.remainingAmount)}
+              </div>
+            )}
+            {item.status === 'paid' && item.paidAmount > 0 && (
+              <div className="text-[11px] text-emerald-600 dark:text-emerald-400">
+                To‘landi: {formatSum(item.paidAmount)}
+              </div>
+            )}
+          </div>
+
+          {canPayRecurring && (
+            <button
+              type="button"
+              onClick={() => setConfirmPayItem(item)}
+              className="h-9 px-3.5 rounded-xl bg-primary text-on-primary text-xs font-bold hover:bg-primary/90 cursor-pointer whitespace-nowrap"
+            >
+              To‘lash
+            </button>
+          )}
+        </div>
+      </div>
+    );
+  };
 
   if (!store) {
     return (
@@ -175,7 +240,7 @@ export const ExpenseObligationsScreen: React.FC = () => {
           </div>
 
           <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar pb-0.5">
-            {filterTabs.map((opt) => (
+            {FILTER_TABS.map((opt) => (
               <button
                 key={opt.id}
                 type="button"
@@ -238,56 +303,43 @@ export const ExpenseObligationsScreen: React.FC = () => {
                   <span className="text-xs font-normal text-outline">so‘m</span>
                 </div>
                 <div className="mt-1 text-[11px] text-outline tabular-nums">
-                  Faol rejalar: {data.summary.activeCount} ta
+                  Oldingi oylardan: {data.summary.arrearsCount} ta ({formatSum(data.summary.arrearsTotal)} so‘m)
                 </div>
               </div>
             </section>
 
-            {/* Payroll vs Recurring split when payroll is visible */}
-            {data.summary.payrollVisible && (
-              <section className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
-                <div className="bg-surface-container-low dark:bg-slate-900 rounded-2xl p-4 border border-surface-container/60 dark:border-slate-800 flex items-center justify-between gap-3">
-                  <div>
-                    <span className="text-[11px] font-bold uppercase tracking-wide text-outline">
-                      Xodimlar ish haqi
-                    </span>
-                    <div className="text-base font-extrabold mt-0.5 tabular-nums">
-                      {formatSum(data.summary.payrollPaid)} / {formatSum(data.summary.payrollPlanned)} so‘m
-                    </div>
-                    <span className="text-[11px] text-outline tabular-nums">
-                      Qoldiq: {formatSum(data.summary.payrollRemaining)} so‘m
-                    </span>
+            <div className="grid grid-cols-1 lg:grid-cols-2 gap-3.5">
+              {data.payroll && (
+                <PayrollObligationCard
+                  payroll={data.payroll}
+                  month={selectedMonth}
+                  onPaid={loadObligations}
+                />
+              )}
+              <section className="bg-surface-container-lowest dark:bg-slate-900 rounded-2xl p-4 border border-surface-container/60 dark:border-slate-800 flex items-start justify-between gap-3">
+                <div>
+                  <h3 className="text-sm font-bold text-on-surface dark:text-white">
+                    Doimiy xarajatlar
+                  </h3>
+                  <div className="text-base font-extrabold mt-1 tabular-nums">
+                    {formatSum(data.summary.recurringPaid)} / {formatSum(data.summary.recurringPlanned)}{' '}
+                    so‘m
                   </div>
-                  <button
-                    type="button"
-                    onClick={() => navigate('payroll')}
-                    className="h-8 px-3 rounded-xl bg-surface-container-lowest dark:bg-slate-800 text-xs font-bold text-primary cursor-pointer shrink-0"
-                  >
-                    Ish haqi →
-                  </button>
+                  <p className="text-[11px] text-outline">Shu oyda muddati keladigan to‘lovlar</p>
+                  <p className="text-[11px] text-outline tabular-nums mt-1">
+                    Faol rejalar: {data.summary.activeCount} ta · Oylik ekvivalent:{' '}
+                    {formatSum(data.summary.recurringMonthlyTotal)} so‘m
+                  </p>
                 </div>
-
-                <div className="bg-surface-container-low dark:bg-slate-900 rounded-2xl p-4 border border-surface-container/60 dark:border-slate-800 flex items-center justify-between gap-3">
-                  <div>
-                    <span className="text-[11px] font-bold uppercase tracking-wide text-outline">
-                      Takroriy xarajatlar
-                    </span>
-                    <div className="text-base font-extrabold mt-0.5 tabular-nums">
-                      {formatSum(data.summary.recurringPaid)} /{' '}
-                      {formatSum(data.summary.recurringMonthlyTotal)} so‘m
-                    </div>
-                    <span className="text-[11px] text-outline">Oylik ekvivalent bo‘yicha</span>
-                  </div>
-                  <button
-                    type="button"
-                    onClick={() => navigate('recurring-expenses')}
-                    className="h-8 px-3 rounded-xl bg-surface-container-lowest dark:bg-slate-800 text-xs font-bold text-primary cursor-pointer shrink-0"
-                  >
-                    Rejalar →
-                  </button>
-                </div>
+                <button
+                  type="button"
+                  onClick={() => navigate('recurring-expenses')}
+                  className="h-9 px-3.5 rounded-xl bg-surface-container-low dark:bg-slate-800 text-xs font-bold text-primary cursor-pointer shrink-0"
+                >
+                  Rejalar
+                </button>
               </section>
-            )}
+            </div>
 
             {/* Obligations List */}
             {filteredItems.length === 0 ? (
@@ -300,126 +352,19 @@ export const ExpenseObligationsScreen: React.FC = () => {
               />
             ) : (
               <div className="space-y-3">
-                {filteredItems.map((item) => {
-                  const canPayRecurring =
-                    item.kind === 'recurring' &&
-                    item.recurringId !== null &&
-                    item.isActive &&
-                    item.status !== 'inactive' &&
-                    item.status !== 'paid' &&
-                    /^\d{4}-\d{2}-\d{2}$/.test(item.dueDate);
-
-                  return (
-                    <div
-                      key={item.id}
-                      className="bg-surface-container-lowest dark:bg-slate-900 rounded-2xl p-4 border border-surface-container/60 dark:border-slate-800 flex flex-col sm:flex-row sm:items-center justify-between gap-3"
-                    >
-                      <div className="flex items-start gap-3 min-w-0">
-                        <div
-                          className={`w-10 h-10 rounded-xl flex items-center justify-center shrink-0 ${
-                            item.kind === 'payroll'
-                              ? 'bg-purple-50 dark:bg-purple-950/50 text-purple-600 dark:text-purple-300'
-                              : 'bg-indigo-50 dark:bg-indigo-950/50 text-indigo-600 dark:text-indigo-300'
-                          }`}
-                        >
-                          <span className="material-symbols-outlined text-[20px]">
-                            {item.kind === 'payroll' ? 'badge' : 'autorenew'}
-                          </span>
-                        </div>
-
-                        <div className="min-w-0 space-y-1">
-                          <div className="flex flex-wrap items-center gap-2">
-                            <h3 className="text-sm font-bold text-on-surface dark:text-white truncate">
-                              {item.title}
-                            </h3>
-                            <span
-                              className={`text-[11px] font-bold px-2 py-0.5 rounded-md ${STATUS_BADGE[item.status]}`}
-                            >
-                              {item.statusLabel}
-                            </span>
-                          </div>
-
-                          <div className="text-xs text-on-surface-variant dark:text-slate-400 flex flex-wrap items-center gap-1.5">
-                            <span>{item.categoryName}</span>
-                            <span aria-hidden="true">·</span>
-                            <span className="tabular-nums">Muddat: {item.dueDate}</span>
-                            {item.frequency && (
-                              <>
-                                <span aria-hidden="true">·</span>
-                                <span>{getFrequencyLabelUz(item.frequency)}</span>
-                              </>
-                            )}
-                            {item.paymentMethod && (
-                              <>
-                                <span aria-hidden="true">·</span>
-                                <span>{getPaymentMethodLabel(item.paymentMethod)}</span>
-                              </>
-                            )}
-                            {item.kind === 'recurring' && (
-                              <>
-                                <span aria-hidden="true">·</span>
-                                <span>{item.autoCreate ? 'Avto' : 'Qo‘lda'}</span>
-                              </>
-                            )}
-                          </div>
-
-                          {item.kind === 'payroll' &&
-                            (item.fixedPart !== null || item.bonusPart !== null) && (
-                              <div className="text-[11px] text-outline tabular-nums">
-                                Fiksirlangan: {formatSum(item.fixedPart ?? 0)} · Bonus:{' '}
-                                {formatSum(item.bonusPart ?? 0)} so‘m
-                              </div>
-                            )}
-
-                          {item.note && (
-                            <p className="text-xs text-outline">{item.note}</p>
-                          )}
-                        </div>
-                      </div>
-
-                      <div className="flex items-center justify-between sm:justify-end gap-3 shrink-0">
-                        <div className="text-left sm:text-right tabular-nums">
-                          <div className="text-sm font-extrabold text-on-surface dark:text-white">
-                            {formatSum(item.amount)} so‘m
-                          </div>
-                          {item.paidAmount > 0 && item.remainingAmount > 0 && (
-                            <div className="text-[11px] text-amber-600 dark:text-amber-400">
-                              To‘landi: {formatSum(item.paidAmount)} · Qoldiq:{' '}
-                              {formatSum(item.remainingAmount)}
-                            </div>
-                          )}
-                          {item.status === 'paid' && item.paidAmount > 0 && (
-                            <div className="text-[11px] text-emerald-600 dark:text-emerald-400">
-                              To‘landi: {formatSum(item.paidAmount)}
-                            </div>
-                          )}
-                        </div>
-
-                        {item.kind === 'payroll' && item.status !== 'paid' && (
-                          <button
-                            type="button"
-                            onClick={() => navigate('payroll')}
-                            className="h-9 px-3.5 rounded-xl bg-purple-600 text-white text-xs font-bold hover:bg-purple-700 cursor-pointer whitespace-nowrap"
-                          >
-                            Oylik to‘lash
-                          </button>
-                        )}
-
-                        {canPayRecurring && (
-                          <button
-                            type="button"
-                            disabled={payingId === item.id}
-                            onClick={() => setConfirmPayItem(item)}
-                            className="h-9 px-3.5 rounded-xl bg-primary text-on-primary text-xs font-bold hover:bg-primary/90 disabled:opacity-50 cursor-pointer whitespace-nowrap"
-                          >
-                            {payingId === item.id ? 'To‘lanmoqda...' : 'To‘lash'}
-                          </button>
-                        )}
-                      </div>
-                    </div>
-                  );
-                })}
+                {filteredItems.map(renderItem)}
               </div>
+            )}
+
+            {/* Oldingi oylar qarzi: tanlangan oy jamilariga kirmaydi */}
+            {filter !== 'paid' && data.arrears.length > 0 && (
+              <section className="space-y-3">
+                <h2 className="text-sm font-bold text-rose-600 dark:text-rose-400 tabular-nums">
+                  Oldingi oylardan qolgan qarzlar · {data.summary.arrearsCount} ta davr ·{' '}
+                  {formatSum(data.summary.arrearsTotal)} so‘m
+                </h2>
+                {data.arrears.map(renderItem)}
+              </section>
             )}
           </>
         ) : (
@@ -431,71 +376,21 @@ export const ExpenseObligationsScreen: React.FC = () => {
         )}
       </div>
 
-      {/* Confirm Recurring Obligation Payment Modal (§18: NO body) */}
       {confirmPayItem && (
-        <div className="fixed inset-0 z-50 bg-inverse-surface/55 backdrop-blur-xs flex items-end sm:items-center justify-center p-0 sm:p-4">
-          <div className="w-full max-w-md bg-surface-container-lowest dark:bg-slate-900 rounded-t-3xl sm:rounded-3xl p-5 shadow-2xl space-y-4 border border-surface-container/60 dark:border-slate-800">
-            <div className="flex items-center justify-between">
-              <div className="min-w-0 pr-2">
-                <span className="text-[11px] font-bold text-primary uppercase">
-                  Majburiyatni to‘lash
-                </span>
-                <h3 className="text-base font-bold truncate">{confirmPayItem.title}</h3>
-              </div>
-              <button
-                type="button"
-                onClick={() => setConfirmPayItem(null)}
-                className="w-9 h-9 rounded-full bg-surface-container-low dark:bg-slate-800 flex items-center justify-center cursor-pointer"
-              >
-                <span className="material-symbols-outlined text-[18px]">close</span>
-              </button>
-            </div>
-
-            <div className="rounded-2xl bg-surface-container-low dark:bg-slate-800/80 p-4 space-y-2 text-xs">
-              <div className="flex items-center justify-between">
-                <span className="text-outline">To‘lov summasi</span>
-                <span className="text-base font-extrabold text-primary tabular-nums">
-                  {formatSum(confirmPayItem.amount)} so‘m
-                </span>
-              </div>
-              <div className="flex items-center justify-between">
-                <span className="text-outline">To‘lov usuli</span>
-                <span className="font-semibold">
-                  {getPaymentMethodLabel(confirmPayItem.paymentMethod)}
-                </span>
-              </div>
-              <div className="flex items-center justify-between">
-                <span className="text-outline">To‘lanayotgan davr muddati</span>
-                <span className="font-semibold tabular-nums">{confirmPayItem.dueDate}</span>
-              </div>
-              <div className="flex items-center justify-between">
-                <span className="text-outline">Xarajat sanasi</span>
-                <span className="font-semibold tabular-nums">
-                  {confirmPayItem.dueDate <= todayIso ? confirmPayItem.dueDate : todayIso}
-                </span>
-              </div>
-            </div>
-
-            <div className="grid grid-cols-2 gap-2.5">
-              <button
-                type="button"
-                disabled={Boolean(payingId)}
-                onClick={() => setConfirmPayItem(null)}
-                className="h-11 rounded-xl bg-surface-container-low dark:bg-slate-800 text-xs font-bold cursor-pointer"
-              >
-                Bekor qilish
-              </button>
-              <button
-                type="button"
-                disabled={Boolean(payingId)}
-                onClick={() => void handleConfirmRecurringPay()}
-                className="h-11 rounded-xl bg-primary text-on-primary text-xs font-bold cursor-pointer disabled:opacity-60"
-              >
-                {payingId ? 'Saqlanmoqda...' : 'To‘lashni tasdiqlash'}
-              </button>
-            </div>
-          </div>
-        </div>
+        <RecurringPayModal
+          target={{
+            recurringId: String(confirmPayItem.recurringId),
+            title: confirmPayItem.title,
+            amount: confirmPayItem.unitAmount,
+            paymentMethod: confirmPayItem.paymentMethod,
+            dueDates: confirmPayItem.dueDates,
+          }}
+          onClose={() => setConfirmPayItem(null)}
+          onPaid={() => {
+            setConfirmPayItem(null);
+            loadObligations();
+          }}
+        />
       )}
     </AppShell>
   );

@@ -188,3 +188,46 @@ test('normalizeExpenseObligations handles §20 payroll and recurring dictionary 
 });
 
 
+
+test('grouped obligations: one payroll card, one row per plan, old debts apart', () => {
+  const res = normalizeExpenseObligations({
+    month: '2027-01',
+    items: [],
+    arrears: [
+      {
+        key: 'arrears:2:overdue',
+        kind: 'recurring',
+        id: 2,
+        title: 'Internet',
+        amount: 300_000,
+        unit_amount: 100_000,
+        remaining_amount: 300_000,
+        due_date: '2026-10-28',
+        due_dates: ['2026-10-28', '2026-11-28', '2026-12-28'],
+        status: 'overdue',
+        is_active: true,
+      },
+    ],
+    payroll: {
+      amount: 6_000_000,
+      paid_amount: 1_000_000,
+      remaining_amount: 5_000_000,
+      staff_count: 2,
+      not_configured_count: 1,
+      can_pay: true,
+      staff: [
+        { kind: 'payroll', staff_id: 7, title: 'Aziz', amount: 6_000_000, paid_amount: 1_000_000, remaining_amount: 5_000_000, status: 'partial' },
+      ],
+    },
+    summary: { planned_total: 6_000_000, overdue_count: 0, arrears_count: 3, arrears_total: 300_000 },
+  });
+  assert.equal(res.items.length, 0);
+  assert.equal(res.summary.overdueCount, 0);
+  assert.equal(res.summary.arrearsTotal, 300_000);
+  assert.deepEqual(res.arrears[0].dueDates, ['2026-10-28', '2026-11-28', '2026-12-28']);
+  assert.equal(res.arrears[0].unitAmount, 100_000);
+  assert.equal(res.payroll?.remaining, 5_000_000);
+  assert.equal(res.payroll?.staff[0].staffId, 7);
+  assert.equal(res.payroll?.canPay, true);
+  assert.equal(normalizeExpenseObligations({ items: [] }).payroll, null);
+});

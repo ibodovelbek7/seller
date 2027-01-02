@@ -1,6 +1,7 @@
 import React, { createContext, useCallback, useContext, useEffect, useReducer, useRef, useState } from 'react';
 import { formatDateShort, formatDateTime, formatSum } from '../data/seedData';
 import { formatTime } from '../utils/dateFormat';
+import { ConfirmDialog, type ConfirmRequest } from '../components/ConfirmDialog';
 import {
   ApiClientError,
   apiConfig,
@@ -18,6 +19,7 @@ import {
   expensesApi,
   RecurringExpenseDto,
   RecurringFrequency,
+  RecurringSummaryDto,
   ServerPaymentMethod,
 } from '../services/expensesApi';
 import { financeAnalyticsApi } from '../services/financeAnalyticsApi';
@@ -734,6 +736,8 @@ function mapRecurringExpenseDto(
     categoryLabel: cat?.name || 'Doimiy',
     amount,
     monthlyEquivalent: computeMonthlyEquivalent(amount, dto.frequency),
+    status: dto.status ?? (dto.is_active ? 'active' : 'paused'),
+    overdueDates: dto.overdue_dates ?? [],
     cycle: dto.frequency,
     cycleLabel: getFrequencyLabelUz(dto.frequency),
     nextDueDateIso: dto.next_due_date,
@@ -940,6 +944,8 @@ interface AppContextValue {
   expenses: ExpenseItem[];
   expenseCategories: ExpenseCategoryItem[];
   recurringExpenses: RecurringExpense[];
+  recurringSummary: RecurringSummaryDto | null;
+  askConfirm: (request: ConfirmRequest) => Promise<boolean>;
   expenseFilters: ExpenseFilterState;
   expenseFilterOpen: boolean;
   posTransactions: PosTransaction[];
@@ -1216,6 +1222,8 @@ interface AppContextValue {
   deleteCustomRole: (roleId: string) => Promise<void>;
   recordSalaryPayment: (params: {
     staffId: number;
+    /** Tasdiqlash oynasida ko‘rinadi; berilmasa xodimlar ro‘yxatidan olinadi. */
+    staffName?: string;
     amount: number;
     method: 'cash' | 'card' | 'bank_transfer';
     period: string;
@@ -1438,6 +1446,23 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   const [expenses, setExpenses] = useState<ExpenseItem[]>([]);
   const [expenseCategories, setExpenseCategories] = useState<ExpenseCategoryItem[]>([]);
   const [recurringExpenses, setRecurringExpenses] = useState<RecurringExpense[]>([]);
+  const [recurringSummary, setRecurringSummary] = useState<RecurringSummaryDto | null>(null);
+  const [confirmState, setConfirmState] = useState<
+    { request: ConfirmRequest; answer: (yes: boolean) => void } | null
+  >(null);
+  const askConfirm = useCallback(
+    (request: ConfirmRequest) =>
+      new Promise<boolean>((resolve) => {
+        setConfirmState({
+          request,
+          answer: (yes) => {
+            setConfirmState(null);
+            resolve(yes);
+          },
+        });
+      }),
+    []
+  );
   // Kategoriya va xodim ID lari do‘konga tegishli: boshqa do‘konda filtr bo‘sh boshlanadi.
   const [storeExpenseFilters, setStoreExpenseFilters] = useState({
     storeId: '',
@@ -1606,6 +1631,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     setExpenses([]);
     setExpenseCategories([]);
     setRecurringExpenses([]);
+    setRecurringSummary(null);
     setStaffMembers([]);
     setStaffInvitations([]);
     setCustomRoles([]);
@@ -1709,6 +1735,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     setExpenseCategories([]);
     setExpenses([]);
     setRecurringExpenses([]);
+    setRecurringSummary(null);
     setStaffMembers([]);
     setStaffSummary(null);
     setStaffInvitations([]);
@@ -2298,6 +2325,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         setExpenseCategories(mappedCats);
         setExpenses((expRes.items || []).map((e) => mapExpenseDtoToItem(e, sid)));
         setRecurringExpenses((recRes.items || []).map((r) => mapRecurringExpenseDto(r, sid, mappedCats)));
+        setRecurringSummary(recRes.summary ?? null);
       } catch {
         // handled by screen
       }
@@ -3380,6 +3408,30 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     }
   };
 
+  /** O‘tgan sanali reja nechta qarz yaratishini ko‘rsatib so‘raydi; qarz bo‘lmasa so‘ramaydi. */
+  const confirmOverduePlan = async (
+    sid: string,
+    query: Parameters<typeof expensesApi.previewRecurringExpense>[1],
+    autoCreate: boolean
+  ): Promise<{ proceed: boolean; overdue: boolean }> => {
+    const preview = await expensesApi.previewRecurringExpense(sid, query);
+    if (!preview.overdue_count) return { proceed: true, overdue: false };
+    const proceed = await askConfirm({
+      title: 'Bu sana muddati o‘tgan qarz yaratadi',
+      rows: [
+        { label: 'Qarzlar soni', value: `${preview.overdue_count} ta` },
+        { label: 'Jami summa', value: `${formatSum(preview.overdue_total)} so‘m` },
+        { label: 'Davr', value: `${preview.first_due_date} dan ${preview.last_due_date} gacha` },
+      ],
+      text: autoCreate
+        ? 'Avtomatik yaratish yoqilgan: bu qarzlar xarajat sifatida o‘zi yoziladi.'
+        : 'Bu davrlar to‘lanmagan qarz bo‘lib ko‘rinadi.',
+      confirmLabel: 'Ha, yaratilsin',
+      cancelLabel: 'Sanani o‘zgartirish',
+    });
+    return { proceed, overdue: true };
+  };
+
   const addExpense: AppContextValue['addExpense'] = async (expense) => {
     const sid = expense.storeId || selectedStoreId;
     if (!sid) return null;
@@ -3390,6 +3442,25 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
 
       let createdExpense: ExpenseItem | null = null;
       let createdRecurring: RecurringExpense | null = null;
+      const withPlan = Boolean(expense.isRecurring || expense.createTemplateOnly);
+      const planStart = expense.recurringNextDueDate || expenseDate;
+      let confirmOverdue = false;
+      if (withPlan) {
+        // Xarajat yozilishidan oldin: reja rad etilsa yarim saqlangan yozuv qolmasin.
+        const { proceed, overdue } = await confirmOverduePlan(
+          sid,
+          {
+            title: expense.title,
+            amount: expense.amount,
+            frequency: expense.recurringCycle || 'monthly',
+            next_due_date: planStart,
+            ...(expense.recurringEndDate ? { end_date: expense.recurringEndDate } : {}),
+          },
+          expense.recurringAutoCreate ?? true
+        );
+        if (!proceed) return null;
+        confirmOverdue = overdue;
+      }
 
       if (!expense.createTemplateOnly) {
         const created = await expensesApi.createExpense(sid, {
@@ -3405,17 +3476,18 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         createdExpense = mapExpenseDtoToItem(created, sid);
       }
 
-      if (expense.isRecurring || expense.createTemplateOnly) {
+      if (withPlan) {
         const recDto = await expensesApi.createRecurringExpense(sid, {
           title: expense.title,
           amount: expense.amount,
           category_id: catId,
           payment_method: paymentMethod,
           frequency: expense.recurringCycle || 'monthly',
-          next_due_date: expense.recurringNextDueDate || expenseDate,
+          next_due_date: planStart,
           end_date: expense.recurringEndDate || null,
           auto_create: expense.recurringAutoCreate ?? true,
           note: expense.note ? expense.note.trim() : null,
+          ...(confirmOverdue ? { confirm_overdue: true } : {}),
         });
         createdRecurring = mapRecurringExpenseDto(recDto, sid, expenseCategories);
       }
@@ -3535,6 +3607,34 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     }
   };
 
+  /** Server qarz paydo bo‘lishini aytsa, ko‘rsatib so‘raydi va tasdiq bilan qayta yuboradi. */
+  const patchRecurring = async (
+    sid: string,
+    item: RecurringExpense,
+    body: Parameters<typeof expensesApi.updateRecurringExpense>[2]
+  ): Promise<RecurringExpenseDto | null> => {
+    const ident = Number(item.id);
+    try {
+      return await expensesApi.updateRecurringExpense(sid, ident, body);
+    } catch (err) {
+      if (!(err instanceof ApiClientError) || err.code !== 'RECURRING_OVERDUE_NOT_CONFIRMED') throw err;
+      const endDate = body.clear_end_date ? null : body.end_date ?? item.endDateIso;
+      const { proceed } = await confirmOverduePlan(
+        sid,
+        {
+          recurring_id: ident,
+          amount: Number(body.amount ?? item.amount),
+          frequency: body.frequency ?? item.cycle,
+          next_due_date: body.next_due_date ?? item.nextDueDateIso,
+          ...(endDate ? { end_date: endDate } : {}),
+        },
+        body.auto_create ?? item.autoCreate
+      );
+      if (!proceed) return null;
+      return expensesApi.updateRecurringExpense(sid, ident, { ...body, confirm_overdue: true });
+    }
+  };
+
   const toggleRecurringExpenseActive: AppContextValue['toggleRecurringExpenseActive'] = async (
     recurringId
   ) => {
@@ -3542,16 +3642,9 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     const item = recurringExpenses.find((r) => r.id === recurringId);
     if (!item) return;
     try {
-      const updated = await expensesApi.toggleRecurringExpense(
-        selectedStoreId,
-        Number(recurringId),
-        !item.isActive
-      );
-      setRecurringExpenses((prev) =>
-        prev.map((r) =>
-          r.id === recurringId ? mapRecurringExpenseDto(updated, selectedStoreId, expenseCategories) : r
-        )
-      );
+      const updated = await patchRecurring(selectedStoreId, item, { is_active: !item.isActive });
+      if (!updated) return;
+      await refreshExpenses(selectedStoreId);
       showToast(updated.is_active ? 'Shablon faollashtirildi' : 'Shablon to‘xtatildi', 'event_repeat');
     } catch (err) {
       showToast(getReadableErrorMessage(err, 'Holatni o‘zgartirib bo‘lmadi'), 'error');
@@ -3583,16 +3676,9 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
 
     if (Object.keys(body).length === 0) return false;
     try {
-      const updated = await expensesApi.updateRecurringExpense(
-        selectedStoreId,
-        Number(recurringId),
-        body
-      );
-      setRecurringExpenses((prev) =>
-        prev.map((r) =>
-          r.id === recurringId ? mapRecurringExpenseDto(updated, selectedStoreId, expenseCategories) : r
-        )
-      );
+      const item = recurringExpenses.find((r) => r.id === recurringId);
+      if (!item || !(await patchRecurring(selectedStoreId, item, body))) return false;
+      await refreshExpenses(selectedStoreId);
       showToast('Takroriy xarajat shabloni yangilandi', 'task_alt');
       return true;
     } catch (err) {
@@ -4023,6 +4109,22 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
 
   const recordSalaryPayment: AppContextValue['recordSalaryPayment'] = async (params) => {
     if (!selectedStoreId) return false;
+    const name =
+      params.staffName || staffMembers.find((s) => s.id === String(params.staffId))?.fullName || '—';
+    const confirmed = await askConfirm({
+      title: 'Oylik to‘lovini tasdiqlang',
+      rows: [
+        { label: 'Xodim', value: name },
+        { label: 'Davr', value: params.period },
+        { label: 'Summa', value: `${formatSum(params.amount)} so‘m` },
+        {
+          label: 'To‘lov usuli',
+          value: { cash: 'Naqd pul', card: 'Karta', bank_transfer: 'Hisob raqam' }[params.method],
+        },
+      ],
+      confirmLabel: 'To‘lash',
+    });
+    if (!confirmed) return false;
     try {
       await staffApi.payPayroll(selectedStoreId, {
         staff_id: params.staffId,
@@ -4138,14 +4240,37 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     }
     const member = staffMembers.find((s) => s.id === params.staffId);
     try {
-      await staffApi.updateSalaryConfig(sid, staffIdNum, {
+      const config = {
         salary_type: params.salaryType || 'fixed',
         fixed_amount: params.newSalary,
         sales_percent: params.salesPercent ?? 0,
         payment_day: params.paymentDay,
         include_online_orders: Boolean(params.includeOnlineOrders),
         ...(params.effectiveFromIso ? { effective_from: params.effectiveFromIso } : {}),
-      });
+      };
+      const { later_configs: later = [] } = await staffApi.updateSalaryConfig(sid, staffIdNum, config);
+      // Keyingi oyga avval kiritilgan maosh o‘sha oydan yana kuchga kiradi: sotuvchi buni bilsin.
+      if (
+        later.length > 0 &&
+        (await askConfirm({
+          title: 'Keyingi oylar uchun boshqa maosh kiritilgan',
+          rows: later.map((c) => ({
+            label: `${c.effective_from} dan`,
+            value:
+              [
+                c.salary_type !== 'percent' && `${formatSum(c.fixed_amount)} so‘m`,
+                c.salary_type !== 'fixed' && `${c.sales_percent}%`,
+              ]
+                .filter(Boolean)
+                .join(' + '),
+          })),
+          text: 'Yangi maosh saqlandi, lekin yuqoridagi sanadan eski qiymat qaytadan amal qiladi. Ularni ham yangi maoshga almashtiraymi?',
+          confirmLabel: 'Almashtirish',
+          cancelLabel: 'Qoldirish',
+        }))
+      ) {
+        await staffApi.updateSalaryConfig(sid, staffIdNum, { ...config, replace_later: true });
+      }
       await Promise.allSettled([refreshStaff(sid), refreshPayroll(payrollMonth, sid)]);
       setSalaryAuditLogs((prev) => [
         {
@@ -4575,6 +4700,8 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         expenses,
         expenseCategories,
         recurringExpenses,
+        recurringSummary,
+        askConfirm,
         expenseFilters,
         expenseFilterOpen,
         posTransactions,
@@ -4719,6 +4846,9 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       }}
     >
       {children}
+      {confirmState && (
+        <ConfirmDialog request={confirmState.request} onAnswer={confirmState.answer} />
+      )}
     </AppContext.Provider>
   );
 };

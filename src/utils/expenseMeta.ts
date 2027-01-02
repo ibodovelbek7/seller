@@ -444,7 +444,7 @@ export function formatAuditEntrySummary(entry: ExpenseAuditEntryDto): string {
 }
 
 export function buildRecurringIcs(items: RecurringExpense[], storeName: string): string {
-  const active = items.filter((r) => r.isActive && /^\d{4}-\d{2}-\d{2}$/.test(r.nextDueDateIso));
+  const active = items.filter((r) => r.status === 'active' && /^\d{4}-\d{2}-\d{2}$/.test(r.nextDueDateIso));
   const lines = [
     'BEGIN:VCALENDAR',
     'VERSION:2.0',

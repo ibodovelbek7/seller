@@ -49,6 +49,19 @@ export interface ExpenseObligationItem {
   note: string | null;
   isActive: boolean;
   autoCreate: boolean;
+  /** Shu qatorga yig‘ilgan davrlar, eskisidan boshlab; `unitAmount` — bitta davr summasi. */
+  dueDates: string[];
+  unitAmount: number;
+}
+
+export interface PayrollObligation {
+  amount: number;
+  paid: number;
+  remaining: number;
+  staffCount: number;
+  notConfiguredCount: number;
+  canPay: boolean;
+  staff: ExpenseObligationItem[];
 }
 
 export interface NormalizedExpenseObligations {
@@ -72,11 +85,17 @@ export interface NormalizedExpenseObligations {
     payrollPaid: number;
     payrollRemaining: number;
     recurringMonthlyTotal: number;
+    recurringPlanned: number;
     recurringPaid: number;
+    arrearsCount: number;
+    arrearsTotal: number;
     payrollVisible: boolean;
     currency: string;
   };
   items: ExpenseObligationItem[];
+  /** Oldingi oylardan qolgan to‘lanmagan davrlar: tanlangan oy jamilariga kirmaydi. */
+  arrears: ExpenseObligationItem[];
+  payroll: PayrollObligation | null;
   total: number;
 }
 
@@ -263,6 +282,65 @@ function mapObligationStatus(rawStatus: string | null, remaining: number): {
   return { status: 'pending', label: 'Kutilmoqda' };
 }
 
+function normalizeObligationItem(entry: unknown, idx: number): ExpenseObligationItem {
+  const rec = asRecord(entry) ?? {};
+  const kind: 'payroll' | 'recurring' =
+    rec.kind === 'payroll' || (rec.staff_id !== undefined && rec.staff_id !== null && rec.id === undefined)
+      ? 'payroll'
+      : 'recurring';
+  const categoryObj = asRecord(rec.category);
+  const amount = pickNumber(rec, ['amount', 'total_amount', 'expected_amount']) ?? 0;
+  const paidAmount = pickNumber(rec, ['paid_amount', 'settled_amount']) ?? 0;
+  const remainingAmount =
+    pickNumber(rec, ['remaining_amount', 'unpaid_amount', 'due_amount']) ??
+    Math.max(0, amount - paidAmount);
+  const { status, label } = mapObligationStatus(
+    pickString(rec, ['status', 'payment_status']),
+    remainingAmount
+  );
+  const staffId = pickNumber(rec, ['staff_id']);
+  const recurringId =
+    pickNumber(rec, ['recurring_id', 'recurring_expense_id']) ??
+    (kind === 'recurring' ? pickNumber(rec, ['id']) : null);
+  const rawKey = pickString(rec, ['key']);
+  const id = rawKey ?? String(rec.id ?? rec.obligation_id ?? (staffId !== null ? `payroll:${staffId}` : `obl-${idx}`));
+
+  const resolvedCategoryName =
+    kind === 'payroll'
+      ? 'Xodim oyligi (Payroll)'
+      : extractLocalizedText(categoryObj?.name ?? rec.category ?? rec.category_name, '') || 'Doimiy xarajat';
+
+  const dueDate = pickString(rec, ['due_date', 'next_due_date', 'expected_date', 'period_date']) ?? '—';
+
+  return {
+    id,
+    key: rawKey ?? id,
+    kind,
+    staffId,
+    recurringId,
+    title:
+      extractLocalizedText(rec.title ?? rec.name ?? rec.description, '') ||
+      `Majburiyat #${idx + 1}`,
+    categoryName: resolvedCategoryName,
+    amount,
+    paidAmount,
+    remainingAmount,
+    monthlyAmount: pickNumber(rec, ['monthly_amount']) ?? amount,
+    fixedPart: pickNumber(rec, ['fixed_part']),
+    bonusPart: pickNumber(rec, ['bonus_part']),
+    dueDate,
+    status,
+    statusLabel: label,
+    frequency: pickString(rec, ['frequency', 'cycle']),
+    paymentMethod: pickString(rec, ['payment_method']),
+    note: pickString(rec, ['note', 'comment']),
+    isActive: typeof rec.is_active === 'boolean' ? rec.is_active : status !== 'inactive',
+    autoCreate: Boolean(rec.auto_create),
+    dueDates: Array.isArray(rec.due_dates) ? rec.due_dates.map(String) : [dueDate],
+    unitAmount: pickNumber(rec, ['unit_amount']) ?? amount,
+  };
+}
+
 export function normalizeExpenseObligations(raw: unknown): NormalizedExpenseObligations {
   const root = asRecord(raw) ?? {};
   const list = Array.isArray(raw)
@@ -273,60 +351,8 @@ export function normalizeExpenseObligations(raw: unknown): NormalizedExpenseObli
     ? root.obligations
     : [];
 
-  const items: ExpenseObligationItem[] = list.map((entry, idx) => {
-    const rec = asRecord(entry) ?? {};
-    const kind: 'payroll' | 'recurring' =
-      rec.kind === 'payroll' || (rec.staff_id !== undefined && rec.staff_id !== null && rec.id === undefined)
-        ? 'payroll'
-        : 'recurring';
-    const categoryObj = asRecord(rec.category);
-    const amount = pickNumber(rec, ['amount', 'total_amount', 'expected_amount']) ?? 0;
-    const paidAmount = pickNumber(rec, ['paid_amount', 'settled_amount']) ?? 0;
-    const remainingAmount =
-      pickNumber(rec, ['remaining_amount', 'unpaid_amount', 'due_amount']) ??
-      Math.max(0, amount - paidAmount);
-    const { status, label } = mapObligationStatus(
-      pickString(rec, ['status', 'payment_status']),
-      remainingAmount
-    );
-    const staffId = pickNumber(rec, ['staff_id']);
-    const recurringId =
-      pickNumber(rec, ['recurring_id', 'recurring_expense_id']) ??
-      (kind === 'recurring' ? pickNumber(rec, ['id']) : null);
-    const rawKey = pickString(rec, ['key']);
-    const id = rawKey ?? String(rec.id ?? rec.obligation_id ?? (staffId !== null ? `payroll:${staffId}` : `obl-${idx}`));
-
-    const resolvedCategoryName =
-      kind === 'payroll'
-        ? 'Xodim oyligi (Payroll)'
-        : extractLocalizedText(categoryObj?.name ?? rec.category ?? rec.category_name, '') || 'Doimiy xarajat';
-
-    return {
-      id,
-      key: rawKey ?? id,
-      kind,
-      staffId,
-      recurringId,
-      title:
-        extractLocalizedText(rec.title ?? rec.name ?? rec.description, '') ||
-        `Majburiyat #${idx + 1}`,
-      categoryName: resolvedCategoryName,
-      amount,
-      paidAmount,
-      remainingAmount,
-      monthlyAmount: pickNumber(rec, ['monthly_amount']) ?? amount,
-      fixedPart: pickNumber(rec, ['fixed_part']),
-      bonusPart: pickNumber(rec, ['bonus_part']),
-      dueDate: pickString(rec, ['due_date', 'next_due_date', 'expected_date', 'period_date']) ?? '—',
-      status,
-      statusLabel: label,
-      frequency: pickString(rec, ['frequency', 'cycle']),
-      paymentMethod: pickString(rec, ['payment_method']),
-      note: pickString(rec, ['note', 'comment']),
-      isActive: typeof rec.is_active === 'boolean' ? rec.is_active : status !== 'inactive',
-      autoCreate: Boolean(rec.auto_create),
-    };
-  });
+  const items = list.map(normalizeObligationItem);
+  const payrollRaw = asRecord(root.payroll);
 
   const summaryRaw = asRecord(root.summary);
   const computedTotal = items.reduce((acc, i) => acc + i.amount, 0);
@@ -388,7 +414,10 @@ export function normalizeExpenseObligations(raw: unknown): NormalizedExpenseObli
       payrollPaid: pickNumber(summaryRaw, ['payroll_paid']) ?? 0,
       payrollRemaining: pickNumber(summaryRaw, ['payroll_remaining']) ?? 0,
       recurringMonthlyTotal: pickNumber(summaryRaw, ['recurring_monthly_total']) ?? 0,
+      recurringPlanned: pickNumber(summaryRaw, ['recurring_planned']) ?? 0,
       recurringPaid: pickNumber(summaryRaw, ['recurring_paid']) ?? 0,
+      arrearsCount: pickNumber(summaryRaw, ['arrears_count']) ?? 0,
+      arrearsTotal: pickNumber(summaryRaw, ['arrears_total']) ?? 0,
       payrollVisible:
         typeof summaryRaw?.payroll_visible === 'boolean'
           ? summaryRaw.payroll_visible
@@ -396,6 +425,16 @@ export function normalizeExpenseObligations(raw: unknown): NormalizedExpenseObli
       currency: pickString(summaryRaw, ['currency']) ?? pickString(root, ['currency']) ?? 'UZS',
     },
     items,
+    arrears: Array.isArray(root.arrears) ? root.arrears.map(normalizeObligationItem) : [],
+    payroll: payrollRaw && {
+      amount: pickNumber(payrollRaw, ['amount']) ?? 0,
+      paid: pickNumber(payrollRaw, ['paid_amount']) ?? 0,
+      remaining: pickNumber(payrollRaw, ['remaining_amount']) ?? 0,
+      staffCount: pickNumber(payrollRaw, ['staff_count']) ?? 0,
+      notConfiguredCount: pickNumber(payrollRaw, ['not_configured_count']) ?? 0,
+      canPay: payrollRaw.can_pay === true,
+      staff: Array.isArray(payrollRaw.staff) ? payrollRaw.staff.map(normalizeObligationItem) : [],
+    },
     total: pickNumber(root, ['total', 'total_items']) ?? items.length,
   };
 }

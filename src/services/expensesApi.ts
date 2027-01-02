@@ -89,6 +89,31 @@ export interface RecurringExpenseDto {
   is_active: boolean;
   note: string | null;
   created_at: string;
+  status?: 'active' | 'paused' | 'finished';
+  monthly_amount?: number;
+  overdue_count?: number;
+  overdue_total?: number;
+  overdue_dates?: string[];
+}
+
+/** Hamma sahifa shu sonlarni ko‘rsatadi, brauzerda qayta hisoblanmaydi. */
+export interface RecurringSummaryDto {
+  active_count: number;
+  paused_count: number;
+  finished_count: number;
+  recurring_monthly_total: number;
+  overdue_count: number;
+  overdue_total: number;
+  soon_count: number;
+  soon_total: number;
+}
+
+/** O‘tgan sanali reja darhol yaratadigan qarzlar. */
+export interface RecurringPreviewDto {
+  overdue_count: number;
+  overdue_total: number;
+  first_due_date: string | null;
+  last_due_date: string | null;
 }
 
 export interface RecurringHistoryResponseDto {
@@ -167,6 +192,8 @@ export interface ExpenseObligationsResponseDto {
   today: string;
   items: Array<Record<string, unknown>>;
   summary: Record<string, unknown>;
+  payroll?: Record<string, unknown> | null;
+  arrears?: Array<Record<string, unknown>>;
 }
 
 export const expensesApi = {
@@ -277,9 +304,28 @@ export const expensesApi = {
     });
   },
 
-  getRecurringExpenses(storeId: number | string): Promise<{ items: RecurringExpenseDto[] }> {
-    return apiEnvelope<{ items: RecurringExpenseDto[] }>(
+  getRecurringExpenses(
+    storeId: number | string
+  ): Promise<{ items: RecurringExpenseDto[]; summary?: RecurringSummaryDto }> {
+    return apiEnvelope<{ items: RecurringExpenseDto[]; summary?: RecurringSummaryDto }>(
       `/api/v1/stores/${storeId}/expenses/recurring`
+    );
+  },
+
+  previewRecurringExpense(
+    storeId: number | string,
+    query: {
+      next_due_date: string;
+      frequency: RecurringFrequency;
+      amount: number;
+      end_date?: string;
+      recurring_id?: number;
+      title?: string;
+    }
+  ): Promise<RecurringPreviewDto> {
+    return apiEnvelope<RecurringPreviewDto>(
+      `/api/v1/stores/${storeId}/expenses/recurring/preview`,
+      { query }
     );
   },
 
@@ -295,6 +341,8 @@ export const expensesApi = {
       end_date?: string | null;
       auto_create?: boolean;
       note?: string | null;
+      /** Sotuvchi muddati o‘tgan qarzlarni ko‘rib tasdiqlagan. */
+      confirm_overdue?: boolean;
     }
   ): Promise<RecurringExpenseDto> {
     return apiEnvelope<RecurringExpenseDto>(`/api/v1/stores/${storeId}/expenses/recurring`, {
@@ -319,6 +367,7 @@ export const expensesApi = {
       is_active: boolean;
       clear_end_date: boolean;
       reason: string | null;
+      confirm_overdue: boolean;
     }>
   ): Promise<RecurringExpenseDto> {
     return apiEnvelope<RecurringExpenseDto>(
@@ -326,20 +375,6 @@ export const expensesApi = {
       {
         method: 'PATCH',
         body: payload,
-      }
-    );
-  },
-
-  toggleRecurringExpense(
-    storeId: number | string,
-    recurringId: number,
-    isActive: boolean
-  ): Promise<RecurringExpenseDto> {
-    return apiEnvelope<RecurringExpenseDto>(
-      `/api/v1/stores/${storeId}/expenses/recurring/${recurringId}`,
-      {
-        method: 'PATCH',
-        body: { is_active: isActive },
       }
     );
   },
@@ -399,8 +434,8 @@ export const expensesApi = {
 
   getObligations(
     storeId: number | string,
-    /** `by_cycle`: doimiy xarajatlar shu oydagi har bir davr bo‘yicha alohida keladi. */
-    params?: { month?: string; by_cycle?: boolean },
+    /** `grouped`: ish haqi bitta karta, reja bitta qator, eski qarzlar `arrears`da alohida. */
+    params?: { month?: string; grouped?: boolean },
     signal?: AbortSignal
   ): Promise<ExpenseObligationsResponseDto> {
     return apiEnvelope<ExpenseObligationsResponseDto>(
