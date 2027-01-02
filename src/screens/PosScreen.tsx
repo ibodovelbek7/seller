@@ -51,6 +51,7 @@ export const PosScreen: React.FC = () => {
     ownerProfile,
     openPosShift,
     closePosShiftWithZReport,
+    refreshPosState,
     syncPosCatalog,
     flushPosOutbox,
     discardPosOutboxEntry,
@@ -318,6 +319,14 @@ export const PosScreen: React.FC = () => {
     }
   };
 
+  // Another cashier may sell in this shift while its cash is being counted.
+  useEffect(() => {
+    if (!closeShiftModal || !store?.id) return;
+    void refreshPosState(store.id);
+    const timer = window.setInterval(() => void refreshPosState(store.id), 5000);
+    return () => window.clearInterval(timer);
+  }, [closeShiftModal, store?.id, refreshPosState]);
+
   const handleCloseShiftSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!actualCashStr.trim()) {
@@ -329,6 +338,7 @@ export const PosScreen: React.FC = () => {
     const report = await closePosShiftWithZReport({
       storeId: store.id,
       actualCash: numeric,
+      expectedCash: posCurrentShift?.expected_cash ?? 0,
       note: closeNote.trim() || undefined,
     });
     setShiftBusy(false);

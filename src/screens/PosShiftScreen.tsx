@@ -65,6 +65,12 @@ export const PosShiftScreen: React.FC = () => {
 
   const isCounted = countedCashStr.trim() !== '';
   const countedCash = Math.max(0, Number(countedCashStr.replace(/[^\d.]/g, '')) || 0);
+  // Another cashier may sell in this shift while its cash is being counted.
+  useEffect(() => {
+    if (!isOpen || !isCounted || !store?.id) return;
+    const timer = window.setInterval(() => void refreshPosState(store.id), 5000);
+    return () => window.clearInterval(timer);
+  }, [isOpen, isCounted, store?.id, refreshPosState]);
   const discrepancy = Math.round((countedCash - expectedCash) * 100) / 100;
   const storeZReports = zReports.filter((z) => z.storeId === store.id);
 
@@ -91,6 +97,7 @@ export const PosShiftScreen: React.FC = () => {
       const report = await closePosShiftWithZReport({
         storeId: store.id,
         actualCash: countedCash,
+        expectedCash,
         note: closeNote.trim() || undefined,
       });
       if (report) {

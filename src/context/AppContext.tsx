@@ -1095,6 +1095,8 @@ interface AppContextValue {
   closePosShiftWithZReport: (payload: {
     storeId: string;
     actualCash: number;
+    /** Kassirga ko‘rsatilgan kutilayotgan naqd. */
+    expectedCash: number;
     note?: string;
     /** Berilmasa — shu qurilmadagi joriy smena. */
     shiftId?: number;
@@ -3326,6 +3328,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       }
       const body = buildCloseShiftPayload({
         actualCash: payload.actualCash,
+        expectedCash: payload.expectedCash,
         note: payload.note,
       });
       const closed = await posApi.closeShift(payload.storeId, shiftId, body);
@@ -3354,6 +3357,8 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       return report;
     } catch (err) {
       showToast(getReadableErrorMessage(err, 'Smenani yopishda xatolik'), 'error');
+      // Sales may have come in meanwhile: show the amount the server has now.
+      void refreshPosState(payload.storeId);
       return null;
     }
   };

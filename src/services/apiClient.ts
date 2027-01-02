@@ -58,7 +58,7 @@ const RAW_MEDIA_BASE_URL =
 const APP_VERSION_HEADER = '2.4.0';
 
 let onAuthExpiredListener: (() => void) | null = null;
-let refreshInFlight: Promise<string | null> | null = null;
+let refreshInFlight: { refreshToken: string; promise: Promise<string | null> } | null = null;
 const inFlightGetDeduper = new InFlightDeduplicator();
 
 function readStorage(key: string): string | null {
@@ -126,6 +126,7 @@ export const apiConfig = {
       writeStorage(STORAGE_KEYS.userRole, params.role);
     }
     if (params.userId !== undefined) {
+      pageUserId = params.userId;
       writeStorage(
         STORAGE_KEYS.userId,
         params.userId !== null ? String(params.userId) : null
@@ -150,6 +151,15 @@ export const apiConfig = {
     onAuthExpiredListener = listener;
   },
 };
+
+// Tabs share one session. When another user signs in elsewhere, this tab still shows the old one's data.
+let pageUserId = apiConfig.getUserId();
+if (typeof window !== 'undefined') {
+  window.addEventListener('storage', (event) => {
+    if (event.key !== STORAGE_KEYS.userId || !event.newValue) return;
+    if (pageUserId && String(pageUserId) !== event.newValue) window.location.reload();
+  });
+}
 
 export function resolveMediaUrl(url: string | null | undefined): string {
   return resolveMediaUrlWithBase(url, apiConfig.mediaBaseUrl);
@@ -240,17 +250,21 @@ function extractErrorPayload(status: number, parsed: unknown): ApiClientError {
   return new ApiClientError(status, `HTTP_${status}`, `Server xatosi (${status})`);
 }
 
+/** New access token, or null when this session ended or another one took its place. */
 async function performSingleFlightRefresh(): Promise<string | null> {
-  if (refreshInFlight) return refreshInFlight;
+  const refreshToken = apiConfig.getRefreshToken();
+  const userId = apiConfig.getUserId();
+  if (refreshInFlight && refreshInFlight.refreshToken === refreshToken) {
+    return refreshInFlight.promise;
+  }
+  const endSession = () => {
+    apiConfig.clearSession();
+    onAuthExpiredListener?.();
+    return null;
+  };
+  if (!refreshToken) return endSession();
 
-  refreshInFlight = (async () => {
-    const refreshToken = apiConfig.getRefreshToken();
-    if (!refreshToken) {
-      apiConfig.clearSession();
-      onAuthExpiredListener?.();
-      return null;
-    }
-
+  const run = async (): Promise<string | null> => {
     try {
       const res = await fetch(buildUrl('/api/v1/auth/refresh'), {
         method: 'POST',
@@ -262,22 +276,17 @@ async function performSingleFlightRefresh(): Promise<string | null> {
         },
         body: JSON.stringify({ refresh_token: refreshToken }),
       });
+      const data = res.ok
+        ? ((await res.json()) as { access_token?: string; refresh_token?: string })
+        : null;
 
-      if (!res.ok) {
-        apiConfig.clearSession();
-        onAuthExpiredListener?.();
-        return null;
+      // A late answer belongs to the session it was asked for, never to the one open now.
+      if (apiConfig.getRefreshToken() !== refreshToken) {
+        return apiConfig.getUserId() === userId ? apiConfig.getAccessToken() : null;
       }
-
-      const data = (await res.json()) as {
-        access_token?: string;
-        refresh_token?: string;
-      };
-      if (!data?.access_token) {
-        apiConfig.clearSession();
-        onAuthExpiredListener?.();
-        return null;
-      }
+      // The server is restarting or overloaded: the session itself is still good.
+      if (res.status >= 500) return null;
+      if (!data?.access_token) return endSession();
 
       apiConfig.setSession({
         accessToken: data.access_token,
@@ -286,12 +295,15 @@ async function performSingleFlightRefresh(): Promise<string | null> {
       return data.access_token;
     } catch {
       return null;
-    } finally {
-      refreshInFlight = null;
     }
-  })();
-
-  return refreshInFlight;
+  };
+  const flight = { refreshToken, promise: run() };
+  refreshInFlight = flight;
+  try {
+    return await flight.promise;
+  } finally {
+    if (refreshInFlight === flight) refreshInFlight = null;
+  }
 }
 
 async function rawFetch(
@@ -312,6 +324,7 @@ async function rawFetch(
 
   const isFormData = typeof FormData !== 'undefined' && body instanceof FormData;
   const token = skipAuth ? null : apiConfig.getAccessToken();
+  const userId = apiConfig.getUserId();
 
   const mergedHeaders: Record<string, string> = {
     Accept: 'application/json',
@@ -346,8 +359,12 @@ async function rawFetch(
 
     const isRefreshEndpoint = endpoint.includes('/auth/refresh');
     if (response.status === 401 && !skipAuth && !isRefreshEndpoint && allowRetryOn401) {
-      const nextToken = await performSingleFlightRefresh();
-      if (nextToken) {
+      // Another user signed in (or this one left): the request must not run in their name.
+      if (apiConfig.getUserId() !== userId) return response;
+      const current = apiConfig.getAccessToken();
+      const nextToken =
+        current && current !== token ? current : await performSingleFlightRefresh();
+      if (nextToken && apiConfig.getUserId() === userId) {
         return rawFetch(endpoint, options, false);
       }
     }
