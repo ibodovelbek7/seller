@@ -8,7 +8,7 @@ test('only a confirmed payment is shown as paid', () => {
     assert.equal(customerPayment('CLICK', status).isPaid, false);
   }
   assert.equal(customerPayment('CLICK', 'pending').label, 'To‘lanmagan');
-  assert.equal(customerPayment('cash', 'pending').label, 'Naqd to‘lov');
+  assert.equal(customerPayment('cash', 'pending').label, 'To‘lanmagan');
   assert.equal(customerPayment('CLICK', 'refunded').label, 'Mijozga qaytarilgan');
 });
 

@@ -110,6 +110,8 @@ export interface CommerceOrderDetailDto {
   recipient_phone?: string | null;
   shipping_address?: string | null;
   order_note?: string | null;
+  /** Mijozning kuryer uchun ko‘rsatmasi: qavat, kirish, mo‘ljal. */
+  delivery_instructions?: string | null;
   trip_id?: number | null;
   trip_status?: string | null;
   /** Do‘konga tegishli hisob: platforma to‘lovlari ham shu summadan yoziladi. */
@@ -126,7 +128,16 @@ export interface CommerceOrderDetailDto {
     pending_amount?: number;
     settlement_id?: number | null;
   } | null;
-  delivery?: { driver?: { name?: string | null; phone?: string | null } | null } | null;
+  delivery?: {
+    status?: string | null;
+    driver?: {
+      name?: string | null;
+      phone?: string | null;
+      car_model?: string | null;
+      car_color?: string | null;
+      car_number?: string | null;
+    } | null;
+  } | null;
   created_at: string;
   items: Array<{
     id?: number;
@@ -140,6 +151,13 @@ export interface CommerceOrderDetailDto {
     total_item_amount: number;
     item_image_url?: string | null;
     comment?: string | null;
+    /** To‘plam tarkibi: mijoz tanlagan mahsulotlar. */
+    selections?: Array<{
+      group_name?: string | null;
+      product_name?: string | null;
+      variation_name?: string | null;
+      quantity?: number | null;
+    }>;
   }>;
   [key: string]: unknown;
 }

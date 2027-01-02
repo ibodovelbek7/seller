@@ -38,3 +38,13 @@ test('order lines use the stored quantity, unit, price and total', () => {
   assert.equal(line.unitPrice, 75000);
   assert.equal(line.lineTotal, 82500);
 });
+
+test('customer comment and set choices reach the order line', () => {
+  const [line] = mapOrderLines([
+    {
+      item_name: 'Kombo', quantity: 1.5, sale_unit: 'kg', price_snapshot: 10000, total_item_amount: 15000,
+      comment: ' Piyozsiz ', selections: [{ group_name: 'Ichimlik', product_name: 'Cola', variation_name: '0.5 l', quantity: 2 }],
+    },
+  ]);
+  assert.deepEqual([line.quantityLabel, line.comment, line.options], ['1.5 kg', 'Piyozsiz', ['2 × Cola, 0.5 l']]);
+});

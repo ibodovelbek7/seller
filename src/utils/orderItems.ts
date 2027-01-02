@@ -5,6 +5,8 @@ export interface OrderLine {
   name: string;
   quantityLabel: string;
   comment?: string;
+  /** To‘plamda tanlangan mahsulotlar. */
+  options?: string[];
   image?: string;
   /** Faqat buyurtma tafsiloti yuklanganda ma’lum: narx hech qachon taxmin qilinmaydi. */
   unitPrice?: number;
@@ -37,7 +39,11 @@ export function mapOrderLines(items: CommerceOrderDetailDto['items']): OrderLine
       id: String(item.id ?? index),
       name: item.item_name || item.product_name || 'Mahsulot',
       quantityLabel: unit ? `${quantity} ${unit}` : quantity,
-      comment: item.comment || undefined,
+      comment: item.comment?.trim() || undefined,
+      options: item.selections?.map((option) => {
+        const name = [option.product_name, option.variation_name].filter(Boolean).join(', ');
+        return `${formatQuantity(option.quantity ?? 1)} × ${name || option.group_name || 'Mahsulot'}`;
+      }),
       image: item.item_image_url || undefined,
       unitPrice: Number(item.price_snapshot),
       lineTotal: Number(item.total_item_amount),

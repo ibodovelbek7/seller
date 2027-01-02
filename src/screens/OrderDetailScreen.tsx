@@ -9,7 +9,7 @@ import { useServerData } from '../hooks/useServerData';
 import { getReadableErrorMessage } from '../services/apiClient';
 import { ordersApi } from '../services/ordersApi';
 import { OrderStatus } from '../types';
-import { courierState, dialablePhone } from '../utils/orderCourier';
+import { courierCar, courierState, dialablePhone, tripLabel } from '../utils/orderCourier';
 import { mapOrderLines, parseItemsSummary } from '../utils/orderItems';
 import { customerPayment, formatRate, payoutState } from '../utils/orderPayment';
 import { REJECT_PRESETS } from '../utils/cancelReason';
@@ -27,6 +27,18 @@ const PAYOUT_TONES = {
   waiting: 'bg-amber-500/10 text-amber-700 dark:text-amber-400',
   off: 'bg-surface-container dark:bg-slate-800 text-on-surface-variant dark:text-slate-300',
 };
+
+const CustomerNote: React.FC<{ icon: string; title: string; text: string }> = ({ icon, title, text }) => (
+  <div className="p-3 rounded-xl bg-amber-50 dark:bg-amber-950/40 border border-amber-200/70 dark:border-amber-800/50 flex items-start gap-2.5">
+    <span className="material-symbols-outlined text-[18px] text-amber-700 dark:text-amber-300 shrink-0 mt-0.5">
+      {icon}
+    </span>
+    <div className="min-w-0">
+      <div className="text-[11px] font-bold uppercase text-amber-800 dark:text-amber-300">{title}</div>
+      <p className="text-xs text-amber-950 dark:text-amber-100 mt-0.5 whitespace-pre-line break-words">{text}</p>
+    </div>
+  </div>
+);
 
 export const OrderDetailScreen: React.FC = () => {
   const {
@@ -132,7 +144,12 @@ export const OrderDetailScreen: React.FC = () => {
     ? customerPayment(currentDetail.payment?.method, currentDetail.payment?.status)
     : null;
   const isPaid = payment ? payment.isPaid : order.isPaid;
-  const courier = courierState(order);
+  const driver = currentDetail?.delivery?.driver;
+  const courier = courierState({ ...order, courierName: driver?.name || order.courierName });
+  const driverPhone = dialablePhone(driver?.phone);
+  const tripStatus = tripLabel(currentDetail?.delivery?.status ?? currentDetail?.trip_status);
+  const orderNote = (currentDetail?.order_note ?? order.note ?? '').trim();
+  const deliveryInstructions = (currentDetail?.delivery_instructions ?? '').trim();
   // Bekor qilingan yoki puli qaytarilgan buyurtma uchun do‘konga to‘lov yo‘q.
   const noPayout = isCancelled || settlement?.state === 'refunded';
   const callPhone = dialablePhone(
@@ -286,14 +303,25 @@ export const OrderDetailScreen: React.FC = () => {
                         />
                       </div>
                       <div className="min-w-0">
-                        <p className="text-sm font-semibold text-on-surface dark:text-white truncate">
+                        <p className="text-sm font-semibold text-on-surface dark:text-white break-words">
                           {item.name}
                         </p>
-                        <p className="text-xs text-outline tabular-nums">
-                          {item.quantityLabel}
-                          {item.unitPrice !== undefined && ` × ${formatSum(item.unitPrice)} so‘m`}
+                        <p className="text-xs text-outline tabular-nums mt-0.5">
+                          <span className="inline-block px-1.5 py-0.5 mr-1 rounded-md bg-secondary-container text-primary font-bold">
+                            {item.quantityLabel}
+                          </span>
+                          {item.unitPrice !== undefined && `× ${formatSum(item.unitPrice)} so‘m`}
                         </p>
-                        {item.comment && <p className="text-xs text-outline">{item.comment}</p>}
+                        {item.options?.map((option, index) => (
+                          <p key={index} className="text-xs text-on-surface-variant dark:text-slate-300">
+                            {option}
+                          </p>
+                        ))}
+                        {item.comment && (
+                          <p className="mt-1 px-2 py-1 rounded-lg bg-amber-50 dark:bg-amber-950/40 text-xs text-amber-950 dark:text-amber-100 break-words">
+                            <b>Izoh:</b> {item.comment}
+                          </p>
+                        )}
                       </div>
                     </div>
                     {item.lineTotal !== undefined && (
@@ -307,21 +335,7 @@ export const OrderDetailScreen: React.FC = () => {
 
               {detailError && <ErrorRetryBanner message={detailError} onRetry={reloadDetail} />}
 
-              {order.note && (
-                <div className="p-3 rounded-xl bg-amber-50 dark:bg-amber-950/40 border border-amber-200/70 dark:border-amber-800/50 flex items-start gap-2.5">
-                  <span className="material-symbols-outlined text-[18px] text-amber-700 dark:text-amber-300 shrink-0 mt-0.5">
-                    sticky_note_2
-                  </span>
-                  <div>
-                    <div className="text-[11px] font-bold uppercase text-amber-800 dark:text-amber-300">
-                      Mijoz izohi
-                    </div>
-                    <p className="text-xs text-amber-950 dark:text-amber-100 mt-0.5">
-                      “{order.note}”
-                    </p>
-                  </div>
-                </div>
-              )}
+              {orderNote && <CustomerNote icon="sticky_note_2" title="Buyurtma izohi" text={orderNote} />}
             </div>
 
             {/* Financial Breakdown */}
@@ -494,9 +508,16 @@ export const OrderDetailScreen: React.FC = () => {
                   <div className="font-semibold text-on-surface dark:text-white">
                     {order.deliveryType === 'pickup' ? 'Mijoz o‘zi olib ketadi' : 'Yetkazib berish manzili'}
                   </div>
-                  <p className="mt-0.5 leading-relaxed">{order.address}</p>
+                  {order.deliveryType !== 'pickup' && (
+                    <p className="mt-0.5 leading-relaxed">
+                      {currentDetail?.shipping_address || order.address || 'Manzil ko‘rsatilmagan'}
+                    </p>
+                  )}
                 </div>
               </div>
+              {deliveryInstructions && (
+                <CustomerNote icon="signpost" title="Yetkazish ko‘rsatmasi" text={deliveryInstructions} />
+              )}
             </div>
 
             {/* Courier Card */}
@@ -517,16 +538,28 @@ export const OrderDetailScreen: React.FC = () => {
                   <div className="w-10 h-10 rounded-xl bg-purple-100 dark:bg-purple-900/50 text-purple-700 dark:text-purple-300 flex items-center justify-center shrink-0">
                     <span className="material-symbols-outlined text-[21px]">local_shipping</span>
                   </div>
-                  <div className="min-w-0">
+                  <div className="min-w-0 flex-1">
                     <div className="text-xs font-bold text-on-surface dark:text-white">
                       {courier.title}
                     </div>
                     <div className="text-xs text-on-surface-variant dark:text-slate-400">
-                      {courier.text}
+                      {(driver && tripStatus) || courier.text}
                     </div>
+                    {courierCar(driver) && (
+                      <div className="text-xs text-on-surface-variant dark:text-slate-400">{courierCar(driver)}</div>
+                    )}
                   </div>
+                  {driverPhone && (
+                    <a
+                      href={`tel:${driverPhone}`}
+                      aria-label="Kuryerga qo‘ng‘iroq qilish"
+                      className="w-10 h-10 rounded-xl bg-primary text-on-primary flex items-center justify-center shrink-0 active:scale-95 transition-transform"
+                    >
+                      <span className="material-symbols-outlined text-[19px]">call</span>
+                    </a>
+                  )}
                 </div>
-                {(courier.notFound || order.status === 'ready' || order.status === 'delivering') && (
+                {(courier.notFound || (!driver && (order.status === 'ready' || order.status === 'delivering'))) && (
                   <button
                     type="button"
                     disabled={retryingDelivery}

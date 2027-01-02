@@ -27,11 +27,7 @@ export function customerPayment(
     case 'cancelled':
       return { method: name, label: 'To‘lov bekor qilingan', isPaid: false };
     default:
-      return {
-        method: name,
-        label: (method ?? '').toUpperCase() === 'CASH' ? 'Naqd to‘lov' : 'To‘lanmagan',
-        isPaid: false,
-      };
+      return { method: name, label: 'To‘lanmagan', isPaid: false };
   }
 }
 
