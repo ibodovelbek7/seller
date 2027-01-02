@@ -14,7 +14,7 @@ import { financeAnalyticsApi, ProfitLossDto, ProfitLossLineKind } from '../servi
 import { ExpenseCategory } from '../types';
 import { CATEGORY_FALLBACK } from '../utils/expenseMeta';
 import { formatPeriodRange } from '../utils/analyticsPeriod';
-import { clearRange, takeRange } from '../utils/business';
+import { monthOrYear, recallRange, rememberRange } from '../utils/screenRange';
 import { buildProfitLossDateRange } from '../utils/reportNormalizers';
 
 const UZ_MONTHS = [
@@ -37,6 +37,19 @@ const LINE_KINDS: Array<{ id: ProfitLossLineKind; label: string }> = [
   { id: 'pos', label: 'Kassa cheklari' },
   { id: 'expenses', label: 'Xarajatlar' },
   { id: 'payroll', label: 'Ish haqi' },
+];
+
+type PosColumn = 'gross' | 'discount' | 'refunded' | 'net_sales' | 'debt' | 'cogs' | 'cogs_returned' | 'cogs_net';
+
+const POS_COLUMNS: Array<{ id: PosColumn; label: string; minus?: boolean; strong?: boolean }> = [
+  { id: 'gross', label: 'Yalpi savdo' },
+  { id: 'discount', label: 'Chegirma', minus: true },
+  { id: 'refunded', label: 'Qaytarilgan', minus: true },
+  { id: 'net_sales', label: 'Sof savdo', strong: true },
+  { id: 'debt', label: 'Nasiya' },
+  { id: 'cogs', label: 'Tannarx' },
+  { id: 'cogs_returned', label: 'Qaytgan tannarx', minus: true },
+  { id: 'cogs_net', label: 'Sof tannarx', strong: true },
 ];
 
 const cardClass =
@@ -69,13 +82,16 @@ export const ProfitLossScreen: React.FC = () => {
   const store = stores.find((s) => s.id === selectedStoreId);
 
   const [currentYear, currentMonth] = getTashkentTodayIso().split('-').map(Number);
-  const [year, setYear] = useState<number>(currentYear);
-  const [month, setMonth] = useState<number | 'all'>(currentMonth);
+  const [opened] = useState(() => recallRange('profit-loss'));
+  const whole = monthOrYear(opened);
+  const [year, setYear] = useState<number>(whole?.year ?? currentYear);
+  const [month, setMonth] = useState<number | 'all'>(whole?.month ?? currentMonth);
   const [kind, setKind] = useState<ProfitLossLineKind>('online');
   // Biznes tahlilidan kelgan aniq oraliq; davr almashtirilsa yana oddiy oy yoki yil bo‘ladi.
-  const [exact, setExact] = useState(() => takeRange('profit-loss'));
-  useEffect(() => clearRange, []);
+  const [exact, setExact] = useState(() => (whole ? null : opened));
   const dateRange = exact ?? buildProfitLossDateRange(year, month);
+  const { from, to } = dateRange;
+  useEffect(() => rememberRange('profit-loss', { from, to }), [from, to]);
   const reportKey = store ? `${store.id}:${dateRange.from}:${dateRange.to}` : null;
   const linesKey = `${reportKey}:${kind}`;
   // Sahifa davr va bo‘lim bilan birga saqlanadi: ular almashsa yana 1-sahifadan boshlanadi.
@@ -98,7 +114,9 @@ export const ProfitLossScreen: React.FC = () => {
       financeAnalyticsApi.getProfitLossLines(store!.id, { ...dateRange, kind, page, limit: 30 }, signal),
     { errorText: 'Qatorlarni yuklab bo‘lmadi', scope: linesKey }
   );
-  const isSales = kind === 'online' || kind === 'pos';
+  const isPos = kind === 'pos';
+  const isSales = kind === 'online' || isPos;
+  const totals = isPos ? lines.data?.totals : null;
 
   if (!store) {
     return (
@@ -337,6 +355,13 @@ export const ProfitLossScreen: React.FC = () => {
                 </div>
               </div>
 
+              {isPos && (
+                <p className="text-xs text-on-surface-variant dark:text-slate-400">
+                  Sof savdo = yalpi savdo − chegirma − qaytarilgan. Qaytarish puli qaytarilgan kunga yoziladi, shuning
+                  uchun oldingi davrda sotilib shu davrda qaytarilgan chek ham ro‘yxatda turadi.
+                </p>
+              )}
+
               {lines.error ? (
                 <ErrorRetryBanner message={lines.error} onRetry={lines.reload} />
               ) : !lines.data ? (
@@ -349,11 +374,13 @@ export const ProfitLossScreen: React.FC = () => {
                 />
               ) : (
                 <div className="overflow-x-auto -mx-2 px-2">
-                  <table className="w-full text-left border-collapse min-w-[600px] text-xs">
+                  <table className={`w-full text-left border-collapse text-xs ${isPos ? 'min-w-[940px]' : 'min-w-[600px]'}`}>
                     <thead>
                       <tr className="border-b border-surface-container dark:border-slate-800 text-[11px] uppercase tracking-wider text-on-surface-variant dark:text-slate-400">
                         {(isSales
-                          ? ['Sana', 'Raqam', 'Summa', 'Chegirma', kind === 'online' ? 'Komissiya' : 'Nasiya', 'Tannarx']
+                          ? isPos
+                            ? ['Sana', 'Raqam', ...POS_COLUMNS.map((c) => c.label)]
+                            : ['Sana', 'Raqam', 'Summa', 'Chegirma', 'Komissiya', 'Tannarx']
                           : ['Sana', 'Nomi', 'Kategoriya', 'Xodim', 'Summa']
                         ).map((title, index) => (
                           <th
@@ -371,13 +398,45 @@ export const ProfitLossScreen: React.FC = () => {
                       {lines.data.items.map((line, index) => (
                         <tr key={`${line.date}-${line.ref ?? line.title}-${index}`}>
                           <td className="py-3 pr-3 whitespace-nowrap">{formatDateShort(line.date)}</td>
-                          {isSales ? (
+                          {isPos ? (
+                            <>
+                              <td className="py-3 pr-3 font-semibold">
+                                {line.ref}
+                                {line.sold_earlier ? (
+                                  <span className="block text-[11px] font-normal text-on-surface-variant dark:text-slate-400">
+                                    oldingi davrda sotilgan
+                                  </span>
+                                ) : (
+                                  (line.refunded ?? 0) > 0 && (
+                                    <span className="block text-[11px] font-normal text-rose-600 dark:text-rose-400">
+                                      {(line.net_sales ?? 0) > 0 ? 'qisman qaytarilgan' : 'to‘liq qaytarilgan'}
+                                    </span>
+                                  )
+                                )}
+                              </td>
+                              {POS_COLUMNS.map((column) => (
+                                <td
+                                  key={column.id}
+                                  className={`py-3 pr-3 text-right ${column.strong ? 'font-semibold' : ''} ${
+                                    column.minus && line[column.id] ? 'text-rose-600 dark:text-rose-400' : ''
+                                  }`}
+                                >
+                                  {formatSum((column.minus ? -1 : 1) * (line[column.id] ?? 0))}
+                                  {column.id === 'cogs' && (line.missing_cost_items ?? 0) > 0 && (
+                                    <span className="block text-[11px] text-amber-600 dark:text-amber-400">
+                                      {line.missing_cost_items} ta mahsulotda kiritilmagan
+                                    </span>
+                                  )}
+                                </td>
+                              ))}
+                            </>
+                          ) : isSales ? (
                             <>
                               <td className="py-3 pr-3 font-semibold">{line.ref}</td>
                               <td className="py-3 pr-3 text-right">{formatSum(line.gross ?? 0)}</td>
                               <td className="py-3 pr-3 text-right">{formatSum(line.discount ?? 0)}</td>
                               <td className="py-3 pr-3 text-right">
-                                {formatSum((kind === 'online' ? line.commission : line.debt) ?? 0)}
+                                {formatSum(line.commission ?? 0)}
                               </td>
                               <td className="py-3 pr-3 text-right">
                                 {formatSum(line.cogs ?? 0)}
@@ -403,6 +462,20 @@ export const ProfitLossScreen: React.FC = () => {
                         </tr>
                       ))}
                     </tbody>
+                    {totals && (
+                      <tfoot className="border-t-2 border-surface-container dark:border-slate-700 font-bold text-on-surface dark:text-white tabular-nums">
+                        <tr>
+                          <td className="py-3 pr-3" colSpan={2}>
+                            Jami
+                          </td>
+                          {POS_COLUMNS.map((column) => (
+                            <td key={column.id} className="py-3 pr-3 text-right">
+                              {formatSum((column.minus ? -1 : 1) * (totals[column.id] ?? 0))}
+                            </td>
+                          ))}
+                        </tr>
+                      </tfoot>
+                    )}
                   </table>
                 </div>
               )}

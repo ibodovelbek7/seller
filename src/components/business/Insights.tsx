@@ -11,7 +11,7 @@ import {
   type RankedProduct,
   type TimeBasis,
 } from '../../services/businessApi';
-import { ATTENTION_LABELS, carryRange, changeText, money, PAYMENT_LABELS, percentText, TIME_LABELS, trendTone, WEEKDAY_NAMES } from '../../utils/business';
+import { ATTENTION_LABELS, changeText, money, PAYMENT_LABELS, percentText, TIME_LABELS, trendTone, emptyDaysText, WEEKDAY_NAMES } from '../../utils/business';
 import { useApp } from '../../context/AppContext';
 import { formatDateShort } from '../../utils/dateFormat';
 import { CATEGORY_FALLBACK } from '../../utils/expenseMeta';
@@ -286,17 +286,18 @@ export const DaysAndHours: React.FC<{
   const columns = Array.from({ length: last - first + 1 }, (_, i) => first + i);
   const top = Math.max(1, ...heatmap.cells.map((c) => Math.abs(c[key] ?? 0)));
   const picked = cells.get(active);
+  const emptyDays = emptyDaysText(days);
   return (
     <Block id="business-heatmap" title="Kunlar va soatlar" note="Toshkent vaqti bo‘yicha. Katak bosilsa shu soatdagi savdolar ochiladi">
       <div className="grid grid-cols-2 lg:grid-cols-4 gap-2">
         <Mark title="Eng yaxshi kun (savdo)" mark={days.best_by_sales} by="net_sales" onDay={onDay} />
-        <Mark title="Eng past kun (savdo)" mark={days.worst_by_sales} by="net_sales" onDay={onDay} />
+        <Mark title="Savdo bo‘lgan kunlar ichida eng past savdo" mark={days.worst_by_sales} by="net_sales" onDay={onDay} />
         <Mark title={(days.best_by_profit?.product_profit ?? 0) < 0 ? 'Eng kam zararli kun' : 'Eng yaxshi kun (foyda)'} mark={days.best_by_profit} by="product_profit" onDay={onDay} />
-        <Mark title="Eng past kun (foyda)" mark={days.worst_by_profit} by="product_profit" onDay={onDay} />
+        <Mark title="Savdo bo‘lgan kunlar ichida eng past foyda" mark={days.worst_by_profit} by="product_profit" onDay={onDay} />
       </div>
       <p className={`text-xs tabular-nums ${muted}`}>
         {days.days_count} kundan {days.days_with_sales} kunida savdo bo‘lgan, {days.days_without_sales} kunida
-        bo‘lmagan. Kuniga o‘rtacha savdo {money(days.average_daily_sales)}, mahsulot foydasi{' '}
+        bo‘lmagan{emptyDays && ` (${emptyDays})`}. Kuniga o‘rtacha savdo {money(days.average_daily_sales)}, mahsulot foydasi{' '}
         {money(days.average_daily_product_profit)} so‘m.
       </p>
       <div className="flex gap-1.5 overflow-x-auto" role="group" aria-label="Qaysi vaqt bo‘yicha">
@@ -518,8 +519,7 @@ export const ProfitAndCash: React.FC<{ data: BusinessOverview; storeId: string; 
   const cash = data.cash_flow;
   if (!cash || t.net_profit === null || t.operating_expenses === null || t.payroll === null) return null;
   const openReport = () => {
-    carryRange('profit-loss', data.period.from, data.period.to);
-    navigate('profit-loss', { storeId });
+    navigate('profit-loss', { storeId, range: data.period });
   };
   return (
     <Block

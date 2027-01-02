@@ -59,7 +59,7 @@ const CARD_DETAIL: Record<CardKey, { tab: DetailRequest['tab']; list?: ListStart
 };
 
 export const GlobalAnalyticsScreen: React.FC = () => {
-  const { stores, navigate } = useApp();
+  const { stores, storesLoading, storesError, refreshStores, navigate } = useApp();
   const onlyStore = stores.length === 1 ? stores[0].id : null;
   const [saved, setSaved] = useState<BusinessSelection>(
     () => readSelection(() => sessionStorage) ?? { storeId: 'all', period: 'month', channel: 'all' }
@@ -136,7 +136,14 @@ export const GlobalAnalyticsScreen: React.FC = () => {
   return (
     <AppShell mode="stack" title="Biznes tahlili" subtitle="Savdo, foyda, xarajat va mahsulotlar bitta hisobda" activeTab="dashboard">
       <div className="space-y-5 min-w-0">
-        {!stores.length ? (
+        {!stores.length && storesLoading ? (
+          <div role="status" aria-label="Do‘konlar yuklanmoqda" className="space-y-5">
+            <KpiRowSkeleton count={4} />
+            <ListRowSkeleton rows={4} />
+          </div>
+        ) : !stores.length && storesError ? (
+          <ErrorRetryBanner message={storesError} onRetry={refreshStores} />
+        ) : !stores.length ? (
           <EmptyStateCard
             icon="storefront"
             title="Do‘kon topilmadi"

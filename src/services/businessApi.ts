@@ -274,6 +274,8 @@ export interface BusinessOverview {
     days_count: number;
     days_with_sales: number;
     days_without_sales: number;
+    /** Davrdagi oxirgi savdosiz kunlar (ko‘pi bilan 31 ta). */
+    empty_days?: string[];
     average_daily_sales: number | null;
     average_daily_product_profit: number | null;
     best_by_sales: DayMark | null;

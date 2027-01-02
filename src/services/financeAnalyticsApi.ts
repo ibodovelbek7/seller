@@ -169,7 +169,10 @@ export interface FinanceOverviewDto {
     currency: string;
     payouts_received_amount: number;
   };
+  /** Hamma xarajat, ish haqi ham ichida. */
   expenses_amount: number;
+  operating_expenses_amount?: number;
+  payroll_amount?: number;
   revenue_before_cost: number;
   operating_surplus_before_cogs: number;
   cost_of_goods_sold: number;
@@ -485,6 +488,13 @@ export interface ProfitLossLineDto {
   debt?: number;
   cogs?: number;
   missing_cost_items?: number;
+  /** Faqat kassa cheki: shu davrda qaytarilgani va undan keyin qolgani. */
+  refunded?: number;
+  net_sales?: number;
+  cogs_returned?: number;
+  cogs_net?: number;
+  /** Chek oldingi davrda sotilgan, shu davrda faqat qaytarilgan. */
+  sold_earlier?: boolean;
   title?: string;
   category?: string;
   amount?: number;
@@ -640,7 +650,7 @@ export const financeAnalyticsApi = {
     storeId: number | string,
     query: { from: string; to: string; kind: ProfitLossLineKind; page: number; limit: number },
     signal?: AbortSignal
-  ): Promise<{ items: ProfitLossLineDto[]; pagination: FinancePagination }> {
+  ): Promise<{ items: ProfitLossLineDto[]; pagination: FinancePagination; totals?: ProfitLossLineDto | null }> {
     return apiEnvelope(`/api/v1/stores/${storeId}/finance/profit-loss/lines`, { query, signal });
   },
 };

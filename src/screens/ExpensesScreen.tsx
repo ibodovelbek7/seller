@@ -11,6 +11,7 @@ import { useServerData } from '../hooks/useServerData';
 import { expensesApi } from '../services/expensesApi';
 import { ExpenseItem } from '../types';
 import {
+  comparisonText,
   countActiveExpenseFilters,
   expenseDateRange,
   expenseFilterQuery,
@@ -22,6 +23,7 @@ import {
   shiftMonthKey,
 } from '../utils/expenseMeta';
 import { normalizeExpenseObligations } from '../utils/reportNormalizers';
+import { monthOrYear, recallRange, rememberRange } from '../utils/screenRange';
 
 export const ExpensesScreen: React.FC = () => {
   const {
@@ -40,7 +42,23 @@ export const ExpensesScreen: React.FC = () => {
   const currentTashkentMonth = getTashkentMonthKey();
   const todayIso = getTashkentTodayIso();
 
-  const [pickedMonthKey, setSelectedMonthKey] = useState<string>(currentTashkentMonth);
+  // Boshqa sahifadan davr bilan kelinsa shu davr turadi; oy yoki sana filtri almashsa o‘rnini bo‘shatadi.
+  const filterDates = [expenseFilters.datePreset, expenseFilters.startDate, expenseFilters.endDate].join('|');
+  const [opened, setOpened] = useState(() => {
+    const range = recallRange('expenses');
+    return range && { ...range, filterDates };
+  });
+  const exact = opened?.filterDates === filterDates ? opened : null;
+  const openedMonth = monthOrYear(exact);
+  const openedMonthKey =
+    openedMonth && openedMonth.month !== 'all'
+      ? `${openedMonth.year}-${String(openedMonth.month).padStart(2, '0')}`
+      : null;
+  const [pickedMonthKey, setPickedMonthKey] = useState<string>(openedMonthKey ?? currentTashkentMonth);
+  const setSelectedMonthKey = (key: string) => {
+    setOpened(null);
+    setPickedMonthKey(key);
+  };
   const [searchInput, setSearchInput] = useState('');
   const search = useDebouncedValue(searchInput.trim(), 280);
 
@@ -52,7 +70,7 @@ export const ExpensesScreen: React.FC = () => {
   const monthKeys = months.map((m) => `${m.year}-${String(m.month).padStart(2, '0')}`);
   // Do‘kon almashsa, unda yo‘q oy tanlangan bo‘lib qolmasin.
   const selectedMonthKey =
-    monthKeys.length === 0 || monthKeys.includes(pickedMonthKey) ? pickedMonthKey : currentTashkentMonth;
+    monthKeys.length === 0 || monthKeys.includes(pickedMonthKey) || openedMonthKey === pickedMonthKey ? pickedMonthKey : currentTashkentMonth;
 
   useEffect(() => {
     if (store?.id && expenseCategories.length === 0) void refreshExpenses(store.id);
@@ -60,7 +78,12 @@ export const ExpensesScreen: React.FC = () => {
   }, [store?.id]);
 
   // Ro‘yxat, tahlil va eksport bitta filtrdan foydalanadi, hammasi serverda qo‘llanadi.
-  const range = expenseDateRange(expenseFilters, selectedMonthKey, todayIso);
+  const range = exact
+    ? { from: exact.from, to: exact.to }
+    : expenseDateRange(expenseFilters, selectedMonthKey, todayIso);
+  useEffect(() => {
+    if (range.from && range.to) rememberRange('expenses', { from: range.from, to: range.to });
+  }, [range.from, range.to]);
   const query = { ...expenseFilterQuery(expenseFilters, search), ...range };
   const sort = expenseFilters.sortBy;
   const scope = `${store?.id}|${sort}|${JSON.stringify(query)}`;
@@ -164,9 +187,11 @@ export const ExpensesScreen: React.FC = () => {
   // Eski server bu sonni bermaydi: unda faqat davr bo‘yicha matn chiqadi.
   const noExpensesAtAll = summary?.store_transactions_count === 0;
   const periodText =
-    expenseFilters.datePreset === 'all' || !range.from || !range.to
+    openedMonthKey || (!exact && expenseFilters.datePreset === 'all') || !range.from || !range.to
       ? activeMonthLabel
       : `${formatDateShort(range.from)} — ${formatDateShort(range.to)}`;
+
+  const wholeRange = range.from && range.to ? { from: range.from, to: range.to } : undefined;
 
   const renderExpenseCard = (exp: ExpenseItem) => {
     const meta = resolveExpenseMeta(exp, expenseCategories);
@@ -294,7 +319,7 @@ export const ExpensesScreen: React.FC = () => {
                 calendar_month
               </span>
               <span className="text-sm font-bold text-on-surface dark:text-white">
-                {activeMonthLabel}
+                {exact ? periodText : activeMonthLabel}
               </span>
             </div>
             <button
@@ -357,7 +382,7 @@ export const ExpensesScreen: React.FC = () => {
             </button>
             <button
               type="button"
-              onClick={() => navigate('expense-analytics')}
+              onClick={() => navigate('expense-analytics', { range: wholeRange })}
               className="px-3.5 py-2 rounded-xl bg-surface-container-lowest dark:bg-slate-900 border border-surface-container dark:border-slate-800 text-on-surface dark:text-slate-200 text-xs font-semibold flex items-center gap-1.5 shrink-0 cursor-pointer hover:border-primary/50 whitespace-nowrap"
             >
               <span className="material-symbols-outlined text-[16px] text-blue-600 dark:text-blue-400">
@@ -425,10 +450,11 @@ export const ExpensesScreen: React.FC = () => {
                     <span className="material-symbols-outlined text-[15px]">
                       {diffPct <= 0 ? 'trending_down' : 'trending_up'}
                     </span>
-                    {diffPct > 0 ? `+${diffPct}%` : `${diffPct}%`} oldingi davrga nisbatan
+                    {diffPct > 0 ? `+${diffPct}%` : `${diffPct}%`}
                   </span>
                 )}
               </div>
+              {analytics && <p className="text-[11px] text-outline tabular-nums">{comparisonText(analytics)}</p>}
 
               <div className="text-3xl font-extrabold text-on-surface dark:text-white tracking-tight tabular-nums">
                 {summary ? formatSum(summary.total_expense_amount) : '—'}{' '}
@@ -478,7 +504,7 @@ export const ExpensesScreen: React.FC = () => {
               </div>
               <button
                 type="button"
-                onClick={() => navigate('expense-analytics')}
+                onClick={() => navigate('expense-analytics', { range: wholeRange })}
                 className="text-xs font-bold text-primary flex items-center gap-0.5 cursor-pointer hover:underline whitespace-nowrap"
               >
                 Batafsil
@@ -573,7 +599,7 @@ export const ExpensesScreen: React.FC = () => {
                 ? 'Hali xarajat kiritilmagan'
                 : isFiltered
                 ? 'Filtrga mos xarajat topilmadi'
-                : `${activeMonthLabel} oyida xarajat yo‘q`}
+                : `${periodText} davrida xarajat yo‘q`}
             </h3>
             <p className="text-xs text-outline max-w-sm mx-auto">
               {noExpensesAtAll

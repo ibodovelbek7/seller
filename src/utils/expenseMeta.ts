@@ -1,4 +1,6 @@
 import type { ExpenseAuditEntryDto } from '../services/expensesApi';
+import { formatSum } from '../data/seedData';
+import { formatDateShort } from './dateFormat';
 import {
   ExpenseCategory,
   ExpenseCategoryItem,
@@ -469,4 +471,26 @@ export function buildRecurringIcs(items: RecurringExpense[], storeName: string):
   }
   lines.push('END:VCALENDAR');
   return lines.join('\r\n');
+}
+
+/** Xarajat qaysi kunlar bilan va qancha summa bilan solishtirilgani; asos yo‘q bo‘lsa foiz o‘rniga sababi. */
+export function comparisonText(a: {
+  from: string;
+  to: string;
+  previous_from: string;
+  previous_to: string;
+  previous_total_amount?: number;
+  compared_to?: string;
+  compared_amount?: number;
+}): string {
+  const range = (from: string, to: string) =>
+    from === to ? formatDateShort(from) : `${formatDateShort(from)} — ${formatDateShort(to)}`;
+  const before = range(a.previous_from, a.previous_to);
+  const now =
+    a.compared_to && a.compared_to < a.to
+      ? `${range(a.from, a.compared_to)}${a.compared_amount === undefined ? '' : ` (${formatSum(a.compared_amount)} so‘m)`}, `
+      : '';
+  if (a.previous_total_amount === undefined) return `${now}oldingi davr: ${before}`;
+  if (a.previous_total_amount === 0) return `${now}oldingi davr: ${before} da xarajat bo‘lmagan, foiz hisoblanmaydi`;
+  return `${now}oldingi davr: ${before} (${formatSum(a.previous_total_amount)} so‘m)`;
 }

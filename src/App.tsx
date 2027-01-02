@@ -96,7 +96,7 @@ import { WarehouseProductScreen } from './screens/WarehouseProductScreen';
 import { WarehouseScreen } from './screens/WarehouseScreen';
 import { WorkingHoursScreen } from './screens/WorkingHoursScreen';
 
-import { EmptyStateCard } from './components/ApiStateNotice';
+import { EmptyStateCard, ErrorRetryBanner } from './components/ApiStateNotice';
 import { AppShell } from './components/AppShell';
 import { KpiRowSkeleton, ListRowSkeleton } from './components/Skeleton';
 
@@ -125,6 +125,8 @@ const AppRouter: React.FC = () => {
     navigate,
     stores,
     storesLoading,
+    storesError,
+    refreshStores,
     bootstrapLoading,
   } = useApp();
 
@@ -153,6 +155,13 @@ const AppRouter: React.FC = () => {
               <KpiRowSkeleton count={3} />
               <ListRowSkeleton rows={4} />
             </div>
+          </AppShell>
+        );
+      }
+      if (storesError) {
+        return (
+          <AppShell mode="stack" title="Do‘konlar yuklanmadi">
+            <ErrorRetryBanner message={storesError} onRetry={refreshStores} />
           </AppShell>
         );
       }

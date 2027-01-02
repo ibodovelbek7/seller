@@ -123,6 +123,8 @@ export function businessQuery(s: BusinessSelection): Record<string, string | num
 
 // ---------------------------------------------------------------- davr
 
+/** Server ham shuncha kundan uzun oraliqni qabul qilmaydi. */
+const MAX_DAYS = 1100;
 const utc = (iso: string) => new Date(`${iso}T00:00:00Z`);
 const iso = (d: Date) => d.toISOString().slice(0, 10);
 const plusDays = (day: string, n: number) => {
@@ -180,9 +182,17 @@ export function stepPeriod(
   return { ...selection, period: 'custom', from, to: to > today ? today : to };
 }
 
+/** Oraliqdagi xato oddiy so‘z bilan; null bo‘lsa so‘rov yuborish mumkin. */
+export function rangeProblem(s: Pick<BusinessSelection, 'period' | 'from' | 'to'>): string | null {
+  if (s.period !== 'custom') return null;
+  if (!s.from || !s.to) return 'Boshlanish va tugash sanasini to‘liq tanlang.';
+  if (s.from > s.to) return 'Boshlanish sanasi tugash sanasidan keyin turibdi. Sanalarni almashtiring.';
+  if (utc(s.to).getTime() - utc(s.from).getTime() >= MAX_DAYS * 86400000) return 'Oraliq 3 yildan oshmasin.';
+  return null;
+}
+
 /** Oraliq to‘liq va to‘g‘ri bo‘lmaguncha so‘rov yuborilmaydi. */
-export const isReady = (s: BusinessSelection): boolean =>
-  s.period !== 'custom' || Boolean(s.from && s.to && s.from <= s.to);
+export const isReady = (s: BusinessSelection): boolean => rangeProblem(s) === null;
 
 export const pointTitle = (p: Pick<BusinessPoint, 'from' | 'to'>, group: 'day' | 'week' | 'month'): string =>
   group === 'week'
@@ -190,6 +200,13 @@ export const pointTitle = (p: Pick<BusinessPoint, 'from' | 'to'>, group: 'day' |
       ? profitDateLabel(p.from, 'day')
       : `${profitDateLabel(p.from, 'day')} – ${profitDateLabel(p.to, 'day')}`
     : profitDateLabel(p.from, group);
+
+/** Savdosiz kunlar nomi bilan: ular «eng past kun» ichida yashirinib qolmaydi. */
+export function emptyDaysText(days: { days_without_sales: number; empty_days?: string[] }): string {
+  const last = (days.empty_days ?? []).slice(-7).map((d) => profitDateLabel(d, 'day'));
+  const more = days.days_without_sales - last.length;
+  return !last.length ? '' : `${last.join(', ')}${more > 0 ? ` va yana ${more} kun` : ''}`;
+}
 
 // ---------------------------------------------------------------- grafik
 
@@ -238,18 +255,3 @@ export function writeSelection(storage: () => Storage, selection: BusinessSelect
     // Xotira yopiq bo‘lsa filtr shunchaki eslab qolinmaydi.
   }
 }
-
-let carried: { screen: string; from: string; to: string } | null = null;
-
-/** Bog‘langan sahifa shu oraliq bilan ochiladi. */
-export function carryRange(screen: string, from: string, to: string): void {
-  carried = { screen, from, to };
-}
-
-export function takeRange(screen: string): { from: string; to: string } | null {
-  return carried?.screen === screen ? { from: carried.from, to: carried.to } : null;
-}
-
-export const clearRange = (): void => {
-  carried = null;
-};

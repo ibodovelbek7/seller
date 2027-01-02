@@ -516,10 +516,10 @@ export const DashboardScreen: React.FC = () => {
                         await financeAnalyticsApi.getStoreAnalytics(activeStore!.id, { period: forPeriod }, signal)
                       )
                 }
-                onOpen={() =>
+                onOpen={(range) =>
                   filterAllStores && stores.length > 1
                     ? navigate('global-analytics')
-                    : navigate('profit-loss', { storeId: activeStore!.id })
+                    : navigate('profit-loss', { storeId: activeStore!.id, range })
                 }
               />
             )}

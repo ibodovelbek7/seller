@@ -10,7 +10,8 @@ export const ProfitSummaryCards: React.FC<{
   scope: string;
   hidden: boolean;
   load: (period: 'today' | 'month', signal: AbortSignal) => Promise<PeriodKpi>;
-  onOpen: () => void;
+  /** Bugungi kartochka shu kun bilan, oylik esa joriy oy bilan ochiladi. */
+  onOpen: (range?: { from: string; to: string }) => void;
 }> = ({ scope, hidden, load, onOpen }) => {
   const { data, error, reload } = useServerData(
     `profit|${scope}`,
@@ -26,7 +27,7 @@ export const ProfitSummaryCards: React.FC<{
           <button
             key={title}
             type="button"
-            onClick={onOpen}
+            onClick={() => onOpen(index === 0 && kpi?.period ? { from: kpi.period.from, to: kpi.period.to } : undefined)}
             className="text-left p-4 rounded-2xl bg-surface-container-lowest dark:bg-slate-900 shadow-sm hover:shadow-md transition-shadow cursor-pointer border border-surface-container/60 dark:border-slate-800"
           >
             <span className="flex items-center justify-between text-xs font-semibold text-on-surface-variant dark:text-slate-400">

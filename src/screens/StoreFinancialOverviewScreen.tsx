@@ -1,5 +1,5 @@
 import { getTashkentTodayIso } from '../utils/expenseMeta';
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { EmptyStateCard, ErrorRetryBanner } from '../components/ApiStateNotice';
 import { AppShell } from '../components/AppShell';
 import { DailyFinanceChart } from '../components/DailyFinanceChart';
@@ -11,6 +11,8 @@ import { useServerData } from '../hooks/useServerData';
 import { financeAnalyticsApi } from '../services/financeAnalyticsApi';
 import { buildAnalyticsQueryForPeriod, withPaymentBreakdown } from '../utils/chartHelpers';
 import { percentShares } from '../utils/percentShares';
+import { buildProfitLossDateRange } from '../utils/reportNormalizers';
+import { monthOrYear, recallRange, rememberRange } from '../utils/screenRange';
 
 const UZ_MONTHS = [
   'Yanvar',
@@ -32,8 +34,15 @@ export const StoreFinancialOverviewScreen: React.FC = () => {
   const store = stores.find((s) => s.id === selectedStoreId);
 
   const [currentYear, currentMonth] = getTashkentTodayIso().split('-').map(Number);
-  const [year, setYear] = useState<number>(currentYear);
-  const [month, setMonth] = useState<number | 'all'>(currentMonth);
+  const [opened] = useState(() => monthOrYear(recallRange('store-financials')));
+  const [year, setYear] = useState<number>(opened?.year ?? currentYear);
+  const [month, setMonth] = useState<number | 'all'>(opened?.month ?? currentMonth);
+  // Batafsil sahifalar aynan shu davr bilan ochiladi.
+  const range = buildProfitLossDateRange(year, month);
+  useEffect(
+    () => rememberRange('store-financials', buildProfitLossDateRange(year, month)),
+    [year, month]
+  );
   const key = store ? `${store.id}:${year}:${month}` : null;
   const {
     data: overview,
@@ -111,7 +120,13 @@ export const StoreFinancialOverviewScreen: React.FC = () => {
       ['Mahsulotlar foydasi', String(overview.profit.gross_profit)],
       ['Platformadan olingan to‘lovlar', String(overview.platform.payouts_received_amount)],
       ['Kutilayotgan platforma to‘lovlari', String(overview.platform.total_pending_amount)],
-      ['Operatsion xarajatlar', String(overview.expenses_amount)],
+      ['Jami xarajat (ish haqi bilan)', String(overview.expenses_amount)],
+      ...(overview.payroll_amount === undefined
+        ? []
+        : [
+            ['Operatsion xarajatlar (ish haqisiz)', String(overview.operating_expenses_amount)],
+            ['Ish haqi', String(overview.payroll_amount)],
+          ]),
       ['Sof foyda', String(overview.net_profit)],
     ];
     const csv = rows.map((r) => r.map((c) => `"${c.replace(/"/g, '""')}"`).join(',')).join('\n');
@@ -139,7 +154,7 @@ export const StoreFinancialOverviewScreen: React.FC = () => {
         <div className="flex items-center gap-2">
           <button
             type="button"
-            onClick={() => navigate('profit-loss', { storeId: store.id })}
+            onClick={() => navigate('profit-loss', { storeId: store.id, range })}
             className="h-9 px-3 rounded-xl bg-primary/10 text-primary text-xs font-bold hover:bg-primary/15 transition-colors cursor-pointer inline-flex items-center gap-1.5"
           >
             <span className="material-symbols-outlined text-[16px]">receipt_long</span>
@@ -265,7 +280,7 @@ export const StoreFinancialOverviewScreen: React.FC = () => {
                     <div className="mt-1 text-base font-bold tabular-nums text-amber-200">
                       {formatSum(overview.expenses_amount)}
                     </div>
-                    <div className="text-[10px] text-emerald-200/75 mt-0.5">Do‘kon sarflari</div>
+                    <div className="text-[10px] text-emerald-200/75 mt-0.5">Ish haqi bilan birga</div>
                   </div>
                   <div className="col-span-2 sm:col-span-1 rounded-2xl bg-white/15 backdrop-blur-sm p-3.5 border border-white/15">
                     <div className="text-[11px] text-emerald-100/85 font-medium">Sof foyda</div>
@@ -357,20 +372,22 @@ export const StoreFinancialOverviewScreen: React.FC = () => {
                   </span>
                   <button
                     type="button"
-                    onClick={() => navigate('expenses', { storeId: store.id })}
+                    onClick={() => navigate('expenses', { storeId: store.id, range })}
                     className="text-[11px] font-bold text-primary hover:underline cursor-pointer"
                   >
                     Batafsil
                   </button>
                 </div>
                 <div className="mt-3 text-xs text-on-surface-variant dark:text-slate-400 font-medium">
-                  Operatsion xarajatlar
+                  Jami xarajat (ish haqi bilan)
                 </div>
                 <div className="mt-0.5 text-lg font-extrabold text-on-surface dark:text-white tabular-nums">
                   {formatSum(overview.expenses_amount)}
                 </div>
                 <div className="mt-1 text-[11px] text-on-surface-variant dark:text-slate-400">
-                  Joriy davr xarajatlari
+                  {overview.payroll_amount === undefined
+                    ? periodLabel
+                    : `Operatsion: ${formatSum(overview.operating_expenses_amount ?? 0)} · Ish haqi: ${formatSum(overview.payroll_amount)}`}
                 </div>
               </div>
 
@@ -381,7 +398,7 @@ export const StoreFinancialOverviewScreen: React.FC = () => {
                   </span>
                   <button
                     type="button"
-                    onClick={() => navigate('profit-loss', { storeId: store.id })}
+                    onClick={() => navigate('profit-loss', { storeId: store.id, range })}
                     className="text-[11px] font-bold text-primary hover:underline cursor-pointer"
                   >
                     P&amp;L jadval
@@ -480,7 +497,7 @@ export const StoreFinancialOverviewScreen: React.FC = () => {
             <section className="grid grid-cols-1 sm:grid-cols-3 gap-3">
               <button
                 type="button"
-                onClick={() => navigate('profit-loss', { storeId: store.id })}
+                onClick={() => navigate('profit-loss', { storeId: store.id, range })}
                 className="p-4 rounded-2xl bg-surface-container-lowest dark:bg-slate-900 border border-surface-container/80 dark:border-slate-800 hover:border-primary/40 transition-colors text-left flex items-center justify-between gap-3 cursor-pointer"
               >
                 <div className="flex items-center gap-3">

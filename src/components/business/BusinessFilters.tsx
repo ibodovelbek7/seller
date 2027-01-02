@@ -1,7 +1,7 @@
 import React from 'react';
 import type { BusinessOverview, BusinessPayment, BusinessPeriod, BusinessSelection } from '../../services/businessApi';
 import { formatPeriodRange } from '../../utils/analyticsPeriod';
-import { PAYMENT_LABELS, stepPeriod } from '../../utils/business';
+import { PAYMENT_LABELS, rangeProblem, stepPeriod } from '../../utils/business';
 import { getTashkentTodayIso } from '../../utils/expenseMeta';
 import { chip, field, muted, panel } from './ui';
 
@@ -36,6 +36,7 @@ export const BusinessFilters: React.FC<{
   const narrowed =
     value.channel !== 'all' || value.productId || value.categoryId || value.payment || value.staffId;
   const until = bounds?.previous_until?.slice(11, 16);
+  const problem = rangeProblem(value);
   return (
     <section className={`${panel} p-3 space-y-3`}>
       <div className="flex gap-1.5 overflow-x-auto">
@@ -87,7 +88,8 @@ export const BusinessFilters: React.FC<{
               type="date"
               aria-label="Boshlanish sanasi"
               value={value.from ?? ''}
-              max={value.to || today}
+              max={today}
+              aria-invalid={Boolean(problem)}
               onChange={(e) => set({ from: e.target.value })}
               className={field}
             />
@@ -95,8 +97,8 @@ export const BusinessFilters: React.FC<{
               type="date"
               aria-label="Tugash sanasi"
               value={value.to ?? ''}
-              min={value.from}
               max={today}
+              aria-invalid={Boolean(problem)}
               onChange={(e) => set({ to: e.target.value })}
               className={field}
             />
@@ -191,11 +193,28 @@ export const BusinessFilters: React.FC<{
         )}
       </div>
 
+      {problem && (
+        <div role="alert" className="flex flex-wrap items-center gap-3 p-3 rounded-xl bg-rose-50 dark:bg-rose-950/40 text-xs text-rose-700 dark:text-rose-300">
+          <span>{problem} Hisobot sanalar to‘g‘rilangach chiqadi.</span>
+          {value.from && value.to && value.from > value.to && (
+            <button type="button" className={chip(false)} onClick={() => set({ from: value.to, to: value.from })}>
+              Sanalarni almashtirish
+            </button>
+          )}
+        </div>
+      )}
       {bounds && (
         <p className={`text-xs tabular-nums ${muted}`}>
           <b className="text-on-surface dark:text-white">{formatPeriodRange(bounds.from, bounds.to)}</b>
           {' · '}taqqoslash: {formatPeriodRange(bounds.previous_from, bounds.previous_to)}
-          {until && ` (oxirgi kun soat ${until} gacha, chunki bugun hali tugamagan)`} · Toshkent vaqti
+          {until && ` (oxirgi kun soat ${until} gacha, chunki bugun hali tugamagan)`}
+          {bounds.to > today && bounds.from <= today && '. Hali kelmagan kunlar taqqoslashga kirmaydi'} · Toshkent vaqti
+        </p>
+      )}
+      {value.payment && ['cash', 'card', 'debt', 'unknown'].includes(value.payment) && (
+        <p className={`text-xs ${muted}`}>
+          Aralash to‘langan chekning faqat shu to‘lovga tegishli puli hisoblanadi. Mahsulot soni bo‘linmaydi,
+          to‘liq ko‘rsatiladi.
         </p>
       )}
       {data && !data.expenses_included && (

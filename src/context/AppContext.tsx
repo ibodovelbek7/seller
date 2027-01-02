@@ -1,5 +1,6 @@
 import React, { createContext, useCallback, useContext, useEffect, useReducer, useRef, useState } from 'react';
 import { formatDateShort, formatDateTime, formatSum } from '../data/seedData';
+import { type DateRange, forgetRange, rememberRange } from '../utils/screenRange';
 import { formatTime } from '../utils/dateFormat';
 import { ConfirmDialog, type ConfirmRequest } from '../components/ConfirmDialog';
 import {
@@ -1026,6 +1027,8 @@ interface AppContextValue {
       posTransactionId?: string | null;
       posShiftId?: number | null;
       smsRecipientFilter?: string;
+      /** Ochilayotgan sahifa shu davrni ko‘rsatadi. */
+      range?: DateRange;
     }
   ) => void;
   goBack: () => void;
@@ -2569,6 +2572,8 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   };
 
   const navigate: AppContextValue['navigate'] = (next, options) => {
+    if (options?.range) rememberRange(next, options.range);
+    else forgetRange(next);
     if (options?.storeId) setSelectedStoreId(options.storeId);
     if (options?.productId !== undefined) setSelectedProductId(options.productId);
     if (options?.orderId !== undefined) setSelectedOrderId(options.orderId);
@@ -4651,7 +4656,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         authUser,
         bootstrapLoading,
         bootstrapError,
-        storesLoading,
+        storesLoading: storesLoading || (bootstrapLoading && stores.length === 0),
         storesError,
         storesNoticeBanner,
         sellerProfile,

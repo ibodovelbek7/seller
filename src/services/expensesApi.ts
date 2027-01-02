@@ -157,6 +157,9 @@ export interface ExpenseAnalyticsDto {
   total_amount: number;
   previous_period_diff_percent: number | null;
   previous_total_amount?: number;
+  /** Taqqoslash shu kungacha: hali kelmagan kunlar olinmaydi. */
+  compared_to?: string;
+  compared_amount?: number;
   transactions_count?: number;
   by_category: Array<{
     category_id: number;

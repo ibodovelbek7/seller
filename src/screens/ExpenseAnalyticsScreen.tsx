@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import { ErrorRetryBanner } from '../components/ApiStateNotice';
 import { AppShell } from '../components/AppShell';
 import { ExportButtons } from '../components/ExportButtons';
@@ -8,6 +8,7 @@ import { formatDateShort, formatSum } from '../data/seedData';
 import { useServerData } from '../hooks/useServerData';
 import { expensesApi } from '../services/expensesApi';
 import {
+  comparisonText,
   countActiveExpenseFilters,
   expenseFilterQuery,
   formatMonthLabelUz,
@@ -15,6 +16,7 @@ import {
   getTashkentTodayIso,
   TONE_STYLES,
 } from '../utils/expenseMeta';
+import { forgetRange, recallRange, rememberRange } from '../utils/screenRange';
 
 type PeriodTab = 'today' | 'week' | 'month' | 'year' | 'custom';
 
@@ -38,9 +40,11 @@ export const ExpenseAnalyticsScreen: React.FC = () => {
   const store = stores.find((s) => s.id === selectedStoreId) || stores[0];
   const todayIso = getTashkentTodayIso();
 
-  const [period, setPeriod] = useState<PeriodTab>('month');
-  const [customFrom, setCustomFrom] = useState(() => `${todayIso.slice(0, 7)}-01`);
-  const [customTo, setCustomTo] = useState(() => todayIso);
+  const [period, setPeriod] = useState<PeriodTab>(() => (recallRange('expense-analytics') ? 'custom' : 'month'));
+  const [customFrom, setCustomFrom] = useState(
+    () => recallRange('expense-analytics')?.from ?? `${todayIso.slice(0, 7)}-01`
+  );
+  const [customTo, setCustomTo] = useState(() => recallRange('expense-analytics')?.to ?? todayIso);
   const [sortDesc, setSortDesc] = useState(true);
 
   const [selectedMonthKey, setSelectedMonthKey] = useState<string | null>(null);
@@ -79,6 +83,11 @@ export const ExpenseAnalyticsScreen: React.FC = () => {
     (signal) => expensesApi.getExpenses(store!.id, { ...periodQuery!, sort: 'amount_desc', page: 1, limit: 5 }, signal),
     { errorText: 'Eng yirik xarajatlarni yuklab bo‘lmadi' }
   );
+  const { from: shownFrom, to: shownTo } = analytics ?? {};
+  useEffect(() => {
+    if (period === 'custom' && shownFrom && shownTo) rememberRange('expense-analytics', { from: shownFrom, to: shownTo });
+    else if (period !== 'custom') forgetRange('expense-analytics');
+  }, [period, shownFrom, shownTo]);
   const topExpenses = top.data?.items ?? [];
 
   const sortedCategories = useMemo(() => {
@@ -192,7 +201,7 @@ export const ExpenseAnalyticsScreen: React.FC = () => {
           </button>
           <button
             type="button"
-            onClick={() => navigate('expenses')}
+            onClick={() => navigate('expenses', { range: analytics ? { from: analytics.from, to: analytics.to } : undefined })}
             className="h-9 px-3 rounded-xl bg-surface-container-low dark:bg-slate-800 text-xs font-semibold flex items-center gap-1 cursor-pointer hover:bg-surface-container whitespace-nowrap shrink-0"
           >
             <span className="material-symbols-outlined text-[16px]">receipt_long</span>
@@ -238,7 +247,6 @@ export const ExpenseAnalyticsScreen: React.FC = () => {
                 <input
                   type="date"
                   value={customFrom}
-                  max={customTo || undefined}
                   onChange={(e) => setCustomFrom(e.target.value)}
                   className="h-9 px-3 rounded-xl bg-surface-container-low dark:bg-slate-800 text-xs font-semibold tabular-nums outline-none"
                 />
@@ -250,7 +258,6 @@ export const ExpenseAnalyticsScreen: React.FC = () => {
                 <input
                   type="date"
                   value={customTo}
-                  min={customFrom || undefined}
                   onChange={(e) => setCustomTo(e.target.value)}
                   className="h-9 px-3 rounded-xl bg-surface-container-low dark:bg-slate-800 text-xs font-semibold tabular-nums outline-none"
                 />
@@ -310,11 +317,7 @@ export const ExpenseAnalyticsScreen: React.FC = () => {
                     <span className="text-sm font-medium text-outline">so‘m</span>
                   </div>
                   <div className="flex flex-wrap items-center gap-2 text-xs text-outline mt-1.5 tabular-nums">
-                    <span>
-                      Oldingi davr ({formatDateShort(analytics.previous_from)} — {formatDateShort(analytics.previous_to)})
-                      {analytics.previous_total_amount !== undefined &&
-                        `: ${formatSum(analytics.previous_total_amount)} so‘m`}
-                    </span>
+                    <span>{comparisonText(analytics)}</span>
                     {diffPct !== null && diffPct !== undefined && (
                       <span
                         className={`font-bold ${

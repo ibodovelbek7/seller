@@ -89,7 +89,7 @@ export const StoreAnalyticsScreen: React.FC = () => {
       rightAction={
         <button
           type="button"
-          onClick={() => navigate('profit-loss', { storeId: store.id })}
+          onClick={() => navigate('profit-loss', { storeId: store.id, range: data?.period })}
           className="h-9 px-3 rounded-xl bg-primary/10 text-primary text-xs font-bold hover:bg-primary/15 transition-colors cursor-pointer inline-flex items-center gap-1.5"
         >
           <span className="material-symbols-outlined text-[16px]">receipt_long</span>
@@ -236,7 +236,7 @@ export const StoreAnalyticsScreen: React.FC = () => {
                 </h3>
                 <button
                   type="button"
-                  onClick={() => navigate('profit-loss', { storeId: store.id })}
+                  onClick={() => navigate('profit-loss', { storeId: store.id, range: data?.period })}
                   className="text-xs font-semibold text-primary hover:underline cursor-pointer shrink-0"
                 >
                   Nimadan foyda, nimadan zarar
