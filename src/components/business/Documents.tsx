@@ -9,8 +9,9 @@ import {
   type BusinessSelection,
   type CostSource,
   type DocumentKind,
+  type TimeBasis,
 } from '../../services/businessApi';
-import { money, PAYMENT_LABELS, percentText } from '../../utils/business';
+import { money, PAYMENT_LABELS, percentText, TIME_LABELS } from '../../utils/business';
 import { formatDateShort, formatDateTime } from '../../utils/dateFormat';
 import { formatQuantityWithUnit } from '../../utils/orderItems';
 import { profitDateLabel } from '../../utils/profitBreakdown';
@@ -49,9 +50,17 @@ const DocumentCard: React.FC<{ doc: BusinessDocument }> = ({ doc }) => {
             {KIND_LABEL[doc.kind]} {doc.number}
           </b>
           <span className={`block tabular-nums ${muted}`}>
-            {formatDateTime(doc.at)}
+            {doc.kind === 'refund'
+              ? `qaytarilgan ${formatDateTime(doc.at)}, sotilgan ${formatDateTime(doc.sold_at)}`
+              : doc.placed_at
+                ? `buyurtma ${formatDateTime(doc.placed_at)}, yetkazilgan ${formatDateTime(doc.at)}`
+                : formatDateTime(doc.at)}
             {doc.payments.length > 0 && ` · ${doc.payments.map((p) => PAYMENT_LABELS[p] ?? p).join(', ')}`}
             {doc.staff && ` · ${doc.staff}`}
+          </span>
+          <span className={`block tabular-nums ${muted}`}>
+            {doc.quantities.map((q) => formatQuantityWithUnit(Math.abs(q.quantity), q.sale_unit)).join(', ')}
+            {doc.kind === 'refund' && (doc.full_return ? ' · chek to‘liq qaytgan' : ' · chekning bir qismi qaytgan')}
           </span>
         </span>
         <span className="text-right tabular-nums whitespace-nowrap">
@@ -158,12 +167,13 @@ export const DocumentsList: React.FC<{
   selection: BusinessSelection;
   kind: DocumentKind;
   totals?: boolean;
-}> = ({ selection, kind, totals }) => {
-  const scope = `${JSON.stringify(selection)}|${kind}`;
+  time?: DocumentTime;
+}> = ({ selection, kind, totals, time }) => {
+  const scope = `${JSON.stringify(selection)}|${kind}|${JSON.stringify(time ?? null)}`;
   const [page, setPage] = usePage(scope);
   const { data, error, isLoading, reload } = useServerData(
     `${scope}|${page}`,
-    (signal) => businessApi.documents(selection, { kind, page, limit: 20 }, signal),
+    (signal) => businessApi.documents(selection, { kind, page, limit: 20, time_basis: time?.basis, weekday: time?.weekday, hour: time?.hour }, signal),
     { errorText: 'Ro‘yxatni yuklab bo‘lmadi', scope }
   );
   return (
@@ -189,6 +199,12 @@ export const DocumentsList: React.FC<{
   );
 };
 
+export interface DocumentTime {
+  basis: TimeBasis;
+  weekday?: number;
+  hour?: number;
+}
+
 export type DetailTab = DocumentKind | 'products';
 
 export interface DetailRequest {
@@ -197,6 +213,8 @@ export interface DetailRequest {
   selection: BusinessSelection;
   tab: DetailTab;
   list?: ListStart;
+  /** Issiqlik xaritasining bitta katagi. */
+  time?: DocumentTime;
 }
 
 /** Kun, hafta, oy yoki ko‘rsatkich orqasidagi haqiqiy chek, buyurtma, xarajat va mahsulotlar. */
@@ -207,10 +225,11 @@ export const DetailModal: React.FC<{
   onProduct: (p: { product_id: number; store_id: number; name: string | null }) => void;
 }> = ({ request, expenses, onClose, onProduct }) => {
   const [tab, setTab] = useState<DetailTab>(request.tab);
-  const tabs: Array<{ id: DetailTab; label: string }> = [
-    { id: 'products', label: 'Mahsulotlar' },
-    ...KINDS.filter((k) => k.id !== 'expenses' || expenses),
-  ];
+  // Qaytarishni qaytgan kuni yoki dastlabki savdo kuni bo‘yicha ko‘rish mumkin.
+  const [refundBasis, setRefundBasis] = useState<TimeBasis>('completed');
+  const tabs: Array<{ id: DetailTab; label: string }> = request.time
+    ? KINDS.filter((k) => k.id !== 'expenses' && k.id !== 'refunds')
+    : [{ id: 'products', label: 'Mahsulotlar' }, ...KINDS.filter((k) => k.id !== 'expenses' || expenses)];
   return (
     <Modal title={request.title} note={request.note} onClose={onClose}>
       <div className="flex gap-1.5 overflow-x-auto">
@@ -223,7 +242,25 @@ export const DetailModal: React.FC<{
       {tab === 'products' ? (
         <ProductsTable selection={request.selection} start={request.list} onProduct={onProduct} />
       ) : (
-        <DocumentsList key={tab} selection={request.selection} kind={tab} totals />
+        <>
+          {request.time && <p className={`text-xs ${muted}`}>{TIME_LABELS[request.time.basis]} bo‘yicha</p>}
+          {tab === 'refunds' && (
+            <div className="flex gap-1.5 overflow-x-auto">
+              {(['completed', 'placed'] as const).map((b) => (
+                <button key={b} type="button" aria-pressed={refundBasis === b} className={chip(refundBasis === b)} onClick={() => setRefundBasis(b)}>
+                  {b === 'completed' ? 'Shu davrda qaytarilgan' : 'Shu davrda sotilib, qaytgan'}
+                </button>
+              ))}
+            </div>
+          )}
+          <DocumentsList
+            key={tab}
+            selection={request.selection}
+            kind={tab}
+            totals
+            time={request.time ?? (tab === 'refunds' ? { basis: refundBasis } : undefined)}
+          />
+        </>
       )}
     </Modal>
   );

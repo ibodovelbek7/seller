@@ -23,10 +23,19 @@ const STATUSES: Array<{ id: ProductStatus; label: string }> = [
 ];
 
 const COLUMNS: Array<{ label: string; sort?: ProductSort; cell: (p: BusinessProduct) => React.ReactNode }> = [
-  { label: 'Sotilgan', sort: 'quantity', cell: (p) => formatQuantityWithUnit(p.quantity, p.sale_unit) },
+  { label: 'Sotilgan', cell: (p) => formatQuantityWithUnit(p.sold_quantity, p.sale_unit) },
   { label: 'Savdolar', cell: (p) => p.sales_count },
   { label: 'Qaytgan', sort: 'returned', cell: (p) => (p.returned_quantity ? formatQuantityWithUnit(p.returned_quantity, p.sale_unit) : '—') },
-  { label: 'Hozirgi narx', cell: (p) => money(p.price) },
+  { label: 'Sof miqdor', sort: 'quantity', cell: (p) => <b>{formatQuantityWithUnit(p.quantity, p.sale_unit)}</b> },
+  {
+    label: 'Qaytarish foizi',
+    sort: 'refund_percent',
+    cell: (p) => (p.refund_percent ? `${percentText(p.refund_percent)}${p.small_sample ? ' (namuna kam)' : ''}` : '—'),
+  },
+  {
+    label: 'Hozirgi narx',
+    cell: (p) => (p.price_min === p.price_max ? money(p.price) : `${money(p.price_min)} – ${money(p.price_max)}`),
+  },
   { label: 'Hozirgi tannarx', cell: (p) => (p.unit_cost === null ? 'yo‘q' : money(p.unit_cost)) },
   { label: 'Sotilgandagi tannarx', cell: (p) => (p.average_sale_cost === null ? 'yo‘q' : money(p.average_sale_cost)) },
   { label: 'Sof savdo', sort: 'revenue', cell: (p) => <b>{money(p.net_sales)}</b> },
@@ -46,7 +55,7 @@ const COLUMNS: Array<{ label: string; sort?: ProductSort; cell: (p: BusinessProd
   { label: 'Marja', sort: 'margin', cell: (p) => percentText(p.margin_percent) },
   { label: 'Birlik foydasi', sort: 'profit_per_unit', cell: (p) => money(p.profit_per_unit) },
   { label: 'Tannarxsiz savdo', sort: 'uncosted', cell: (p) => (p.uncosted_sales ? money(p.uncosted_sales) : '—') },
-  { label: 'Qoldiq', sort: 'stock', cell: (p) => (p.remaining_quantity === null ? '—' : formatQuantityWithUnit(p.remaining_quantity, p.sale_unit)) },
+  { label: 'Qoldiq', sort: 'stock', cell: (p) => (p.remaining_quantity === null ? '—' : `${formatQuantityWithUnit(p.remaining_quantity, p.sale_unit)}${p.stock_shared ? ' (umumiy)' : ''}`) },
   { label: 'Necha kunga yetadi', sort: 'stock_days', cell: (p) => (p.stock_days_left === null ? '—' : `${Math.round(p.stock_days_left)} kun`) },
   { label: 'Aylanish', sort: 'turnover', cell: (p) => (p.turnover === null ? '—' : `${p.turnover} marta`) },
   {
@@ -57,6 +66,7 @@ const COLUMNS: Array<{ label: string; sort?: ProductSort; cell: (p: BusinessProd
 ];
 
 export interface ListStart {
+  search?: string;
   status?: ProductStatus;
   sort?: ProductSort;
   order?: 'asc' | 'desc';
@@ -71,7 +81,7 @@ export const ProductsTable: React.FC<{
   const [sort, setSort] = useState<ProductSort>(start?.sort ?? 'revenue');
   const [order, setOrder] = useState<'asc' | 'desc'>(start?.order ?? 'desc');
   const [unit, setUnit] = useState('');
-  const [search, setSearch] = useState('');
+  const [search, setSearch] = useState(start?.search ?? '');
   const term = useDebouncedValue(search.trim());
   const base = JSON.stringify(selection);
   const scope = [base, status, sort, order, unit, term].join('|');
@@ -180,6 +190,9 @@ export const ProductsTable: React.FC<{
                         <span className={`block text-[11px] break-words ${muted}`}>
                           {[p.category, p.barcode, p.sku].filter(Boolean).join(' · ')}
                         </span>
+                        {p.cards.length > 1 && (
+                          <span className={`block text-[11px] ${muted}`}>{p.cards.length} ta kartochka, ombori bitta hisobda</span>
+                        )}
                       </span>
                     </button>
                   </td>
@@ -203,6 +216,7 @@ export const ProductsTable: React.FC<{
                     {c.sort === 'profit' && <span className={tone(data.totals.product_profit)}>{money(data.totals.product_profit)}</span>}
                     {c.sort === 'margin' && percentText(data.totals.product_margin_percent)}
                     {c.sort === 'uncosted' && money(data.totals.uncosted_sales)}
+                    {c.sort === 'stock' && `${money(data.stock.value)} so‘mlik`}
                   </td>
                 ))}
               </tr>

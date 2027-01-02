@@ -6,6 +6,7 @@ import { CostCorrection } from '../components/business/CostCorrection';
 import { DetailModal, type DetailRequest } from '../components/business/Documents';
 import {
   Attention,
+  AttentionModal,
   Channels,
   CostGaps,
   DaysAndHours,
@@ -16,6 +17,7 @@ import {
 import { KpiCards } from '../components/business/KpiCards';
 import { ProductDetail } from '../components/business/ProductDetail';
 import { ProductsTable, type ListStart } from '../components/business/ProductsTable';
+import { Returns } from '../components/business/Returns';
 import { TrendChart } from '../components/business/TrendChart';
 import { Block } from '../components/business/ui';
 import { KpiRowSkeleton, ListRowSkeleton } from '../components/Skeleton';
@@ -29,7 +31,7 @@ import {
   type CardKey,
 } from '../services/businessApi';
 import { formatPeriodRange } from '../utils/analyticsPeriod';
-import { CARD_LABELS, isReady, pointTitle, readSelection, writeSelection } from '../utils/business';
+import { CARD_LABELS, isReady, TIME_LABELS, WEEKDAY_NAMES, pointTitle, readSelection, writeSelection } from '../utils/business';
 
 interface ProductRef {
   product_id: number;
@@ -68,6 +70,7 @@ export const GlobalAnalyticsScreen: React.FC = () => {
   const [detail, setDetail] = useState<DetailRequest | null>(null);
   const [product, setProduct] = useState<{ ref: ProductRef; selection: BusinessSelection } | null>(null);
   const [fix, setFix] = useState<(ProductRef & { from: string; to: string }) | null>(null);
+  const [allWarnings, setAllWarnings] = useState(false);
   const [list, setList] = useState<{ start: ListStart; n: number }>({ start: {}, n: 0 });
 
   useEffect(() => writeSelection(() => sessionStorage, saved), [saved]);
@@ -100,6 +103,7 @@ export const GlobalAnalyticsScreen: React.FC = () => {
   };
 
   const openAttention = (item: AttentionItem) => {
+    setAllWarnings(false);
     const only = item.product_id ? { productId: item.product_id } : {};
     if (item.target === 'heatmap') {
       document.getElementById('business-heatmap')?.scrollIntoView({ behavior: 'smooth' });
@@ -107,6 +111,8 @@ export const GlobalAnalyticsScreen: React.FC = () => {
       openList('uncosted', item.title);
     } else if (item.target === 'loss' || item.target === 'refunds') {
       openList(item.target, item.title, undefined, only);
+    } else if (item.target === 'barcode') {
+      showProducts({ search: item.barcode ?? '' });
     } else if (item.product_id && item.store_id) {
       openProduct({
         product_id: item.product_id,
@@ -117,6 +123,15 @@ export const GlobalAnalyticsScreen: React.FC = () => {
       showProducts({ status: item.target === 'slow' ? 'slow' : 'low_stock' });
     }
   };
+
+  const fixFrom = (i: AttentionItem) =>
+    setFix({
+      product_id: i.product_id!,
+      store_id: i.store_id!,
+      name: i.title.split(': ').slice(1).join(': '),
+      from: i.from,
+      to: i.to,
+    });
 
   return (
     <AppShell mode="stack" title="Biznes tahlili" subtitle="Savdo, foyda, xarajat va mahsulotlar bitta hisobda" activeTab="dashboard">
@@ -157,29 +172,34 @@ export const GlobalAnalyticsScreen: React.FC = () => {
                   onProduct={openProduct}
                 />
                 <TrendChart data={data} onGroup={setGroup} onOpen={(p) => openDay(p.from, p.to, pointTitle(p, data.group))} />
-                <Attention
-                  items={data.attention}
-                  onOpen={openAttention}
-                  onFixCost={(i) =>
-                    setFix({
-                      product_id: i.product_id!,
-                      store_id: i.store_id!,
-                      name: i.title.split(': ').slice(1).join(': '),
-                      from: i.from,
-                      to: i.to,
-                    })
-                  }
-                />
+                <Attention data={data} onOpen={openAttention} onFixCost={fixFrom} onAll={() => setAllWarnings(true)} />
                 <div className="grid xl:grid-cols-2 gap-5 items-start">
                   <Rankings data={data} onProduct={openProduct} />
                   <div className="space-y-5 min-w-0">
-                    <DaysAndHours data={data} onDay={(d) => openDay(d, d, pointTitle({ from: d, to: d }, 'day'))} />
+                    <DaysAndHours
+                      data={data}
+                      onDay={(d) => openDay(d, d, pointTitle({ from: d, to: d }, 'day'))}
+                      onCell={(c, basis) =>
+                        setDetail({
+                          title: `${WEEKDAY_NAMES[c.weekday]}, ${c.hour}:00–${c.hour + 1}:00`,
+                          note: `${range}, ${TIME_LABELS[basis].toLowerCase()}`,
+                          selection,
+                          tab: 'all',
+                          time: { basis, weekday: c.weekday, hour: c.hour },
+                        })
+                      }
+                    />
                     <Channels data={data} />
                   </div>
                 </div>
                 {data.stores.length > 1 && (
                   <StoresTable data={data} onStore={(id) => change({ ...selection, storeId: String(id), categoryId: undefined, staffId: undefined })} />
                 )}
+                <Returns
+                  selection={selection}
+                  range={range}
+                  onOpen={(p) => openList('refunds', `Qaytarilgan: ${p.name ?? 'Nomsiz mahsulot'}`, undefined, { productId: p.product_id })}
+                />
                 <ProfitAndCash data={data} storeId={selection.storeId} onExpenses={() => openList('expenses', 'Xarajat va ish haqi')} />
                 <Block id="business-products" title="Mahsulotlar" note={`${range}. Qator bosilsa mahsulotning to‘liq tarixi ochiladi`}>
                   <ProductsTable key={list.n} selection={selection} start={list.start} onProduct={openProduct} />
@@ -197,7 +217,19 @@ export const GlobalAnalyticsScreen: React.FC = () => {
           product={product.ref}
           onClose={() => setProduct(null)}
           onPoint={(p, base) => openDay(p.from, p.to, `${product.ref.name ?? ''}, ${pointTitle(p, 'week')}`, base)}
-          onFixCost={() => data && setFix({ ...product.ref, from: data.period.from, to: data.period.to })}
+          onFixCost={(card) => data && setFix({ ...product.ref, product_id: card.product_id, name: card.name ?? product.ref.name, from: data.period.from, to: data.period.to })}
+        />
+      )}
+      {allWarnings && (
+        <AttentionModal
+          selection={selection}
+          note={range}
+          onClose={() => setAllWarnings(false)}
+          onOpen={openAttention}
+          onFixCost={(i) => {
+            setAllWarnings(false);
+            fixFrom(i);
+          }}
         />
       )}
       {detail && (

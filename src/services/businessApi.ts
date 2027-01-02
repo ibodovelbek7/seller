@@ -10,7 +10,7 @@ export type DocumentKind = 'all' | 'orders' | 'receipts' | 'refunds' | 'expenses
 export type ProductStatus = 'all' | 'sold' | 'unsold' | 'missing_cost' | 'loss' | 'slow' | 'low_stock';
 export type ProductSort =
   | 'revenue' | 'quantity' | 'profit' | 'margin' | 'profit_per_unit' | 'cogs' | 'uncosted'
-  | 'returned' | 'stock' | 'stock_value' | 'stock_days' | 'turnover' | 'last_sold' | 'name';
+  | 'returned' | 'refund_percent' | 'stock' | 'stock_value' | 'stock_days' | 'turnover' | 'last_sold' | 'name';
 
 export type CardKey =
   | 'gross_sales' | 'discounts' | 'refunds' | 'net_sales' | 'cogs' | 'commission' | 'product_profit'
@@ -121,7 +121,87 @@ export interface BusinessExpense {
 }
 
 export type AttentionTarget =
-  | 'loss' | 'missing_cost' | 'product' | 'refunds' | 'low_stock' | 'slow' | 'heatmap';
+  | 'loss' | 'missing_cost' | 'product' | 'refunds' | 'low_stock' | 'slow' | 'heatmap' | 'barcode';
+
+/** placed: buyurtma berilgan vaqt, completed: savdo yakunlangan vaqt. */
+export type TimeBasis = 'placed' | 'completed';
+export type AttentionSort = 'severity' | 'amount' | 'percent' | 'name';
+export type ReturnSort = 'percent' | 'amount' | 'quantity' | 'sample' | 'name';
+
+export interface HeatCell {
+  weekday: number;
+  hour: number;
+  net_sales: number;
+  product_profit: number | null;
+  transactions: number;
+}
+
+/** Qaytarishlar ayirilmagan savdolar. */
+export interface Heatmap {
+  time_basis: TimeBasis;
+  weekday_days: number[];
+  totals: Pick<HeatCell, 'net_sales' | 'product_profit' | 'transactions'>;
+  cells: HeatCell[];
+}
+
+export interface ReturnedProduct {
+  product_id: number;
+  store_id: number;
+  name: string | null;
+  image_url: string | null;
+  barcode: string | null;
+  sale_unit: string;
+  /** Shu davrda sotilgan, qaytarishdan oldin. */
+  sold_quantity: number;
+  sales_count: number;
+  /** Shu davrda sotilganlardan qaytgani, qachon qaytgan bo‘lsa ham. */
+  returned_of_sold_quantity: number;
+  returned_of_sold_amount: number;
+  kept_quantity: number;
+  refund_percent: number | null;
+  /** Shu davrda qaytarilgani, qachon sotilgan bo‘lsa ham. */
+  returned_quantity: number;
+  returned_from_earlier_sales: number;
+  refunds: number;
+  refunds_count: number;
+  full_returns: number;
+  partial_returns: number;
+  small_sample: boolean;
+}
+
+export interface BusinessReturns {
+  period: BusinessBounds;
+  totals: { refunds: number; refunds_count: number; products_count: number; gross_sales: number };
+  items: ReturnedProduct[];
+  pagination: FinancePagination;
+}
+
+/** Mahsulotning bitta kartochka, kanal va narxdagi savdosi. */
+export interface ProductPart {
+  product_id: number;
+  name: string | null;
+  channel: 'pos' | 'online';
+  sale_price: number | null;
+  sold_quantity: number;
+  returned_quantity: number;
+  quantity: number;
+  sales_count: number;
+  net_sales: number;
+  refunds: number;
+  cogs: number;
+  commission: number;
+  product_profit: number | null;
+  profit_complete: boolean;
+}
+
+export interface ProductCard {
+  product_id: number;
+  name: string | null;
+  barcode: string | null;
+  sku: string | null;
+  price: number;
+  is_active: boolean;
+}
 
 export interface AttentionItem {
   code: string;
@@ -129,6 +209,9 @@ export interface AttentionItem {
   title: string;
   reason: string;
   amount: number | null;
+  /** Qaytarish foizi. */
+  percent: number | null;
+  barcode: string | null;
   from: string;
   to: string;
   product_id: number | null;
@@ -198,16 +281,11 @@ export interface BusinessOverview {
     best_by_profit: DayMark | null;
     worst_by_profit: DayMark | null;
   };
-  heatmap: {
-    weekday_days: number[];
-    cells: Array<{
-      weekday: number;
-      hour: number;
-      net_sales: number;
-      product_profit: number | null;
-      transactions: number;
-    }>;
-  };
+  /** Buyurtma berilgan vaqt bo‘yicha. */
+  heatmap: Heatmap;
+  /** Yakunlangan savdo vaqti bo‘yicha. */
+  heatmap_completed: Heatmap;
+  open_orders: { count: number; amount: number } | null;
   channels: Array<ChannelFigures & { channel: 'pos' | 'online' }>;
   payments: Array<{ payment: BusinessPayment; net_sales: number }>;
   rankings: {
@@ -232,6 +310,8 @@ export interface BusinessOverview {
   cancelled_orders: { count: number; amount: number } | null;
   stores: StoreFigures[];
   attention: AttentionItem[];
+  /** Har bir turdan jami nechta bor. */
+  attention_counts: Record<string, number>;
 }
 
 export interface BusinessProduct {
@@ -269,6 +349,16 @@ export interface BusinessProduct {
   turnover: number | null;
   is_slow: boolean;
   is_low_stock: boolean;
+  refund_percent: number | null;
+  returned_of_sold_quantity: number;
+  small_sample: boolean;
+  price_min: number;
+  price_max: number;
+  /** Shu mahsulotga bog‘langan do‘kon kartochkalari. */
+  product_ids: number[];
+  cards: ProductCard[];
+  stock_shared: boolean;
+  breakdown: ProductPart[];
 }
 
 export interface BusinessProducts {
@@ -276,6 +366,8 @@ export interface BusinessProducts {
   counts: Record<ProductStatus, number>;
   units: string[];
   totals: BusinessFigures;
+  /** Har bir ombor mahsuloti bir marta sanalgan. */
+  stock: { value: number; items_count: number; items_without_cost: number };
   items: BusinessProduct[];
   pagination: FinancePagination;
 }
@@ -297,6 +389,13 @@ export interface BusinessDocument {
   store_id: number;
   staff: string | null;
   at: string;
+  channel: 'pos' | 'online';
+  /** Onlayn buyurtma berilgan vaqt. */
+  placed_at: string | null;
+  /** Qaytarishda: dastlabki savdo vaqti. */
+  sold_at: string;
+  full_return: boolean | null;
+  quantities: Array<{ sale_unit: string; quantity: number }>;
   payments: BusinessPayment[];
   gross_sales: number;
   discounts: number;
@@ -420,13 +519,27 @@ export const businessApi = {
   },
   documents(
     s: BusinessSelection,
-    list: { kind: DocumentKind; page: number; limit: number },
+    list: { kind: DocumentKind; page: number; limit: number; time_basis?: TimeBasis; weekday?: number; hour?: number },
     signal?: AbortSignal
   ): Promise<BusinessDocuments> {
     return apiEnvelope(`${businessPath(s.storeId)}/documents`, {
       query: { ...businessQuery(s), ...list },
       signal,
     });
+  },
+  returns(
+    s: BusinessSelection,
+    list: { sort: ReturnSort; order: 'asc' | 'desc'; search?: string; page: number; limit: number },
+    signal?: AbortSignal
+  ): Promise<BusinessReturns> {
+    return apiEnvelope(`${businessPath(s.storeId)}/returns`, { query: { ...businessQuery(s), ...list }, signal });
+  },
+  attention(
+    s: BusinessSelection,
+    list: { code?: string; sort: AttentionSort; page: number; limit: number },
+    signal?: AbortSignal
+  ): Promise<{ counts: Record<string, number>; items: AttentionItem[]; pagination: FinancePagination }> {
+    return apiEnvelope(`${businessPath(s.storeId)}/attention`, { query: { ...businessQuery(s), ...list }, signal });
   },
   /** Hech narsa saqlamaydi: faqat shubhali narxni aytadi. */
   checkCosts(

@@ -7,6 +7,7 @@ import type {
   BusinessPoint,
   BusinessSelection,
   CardKey,
+  TimeBasis,
 } from '../services/businessApi';
 import { profitDateLabel } from './profitBreakdown';
 
@@ -26,6 +27,27 @@ export const PAYMENT_LABELS: Record<BusinessPayment, string> = {
   online_cash: 'Onlayn: naqd',
   online_card: 'Onlayn: karta',
   unknown: 'Aniqlanmagan',
+};
+
+export const WEEKDAY_NAMES = ['Dushanba', 'Seshanba', 'Chorshanba', 'Payshanba', 'Juma', 'Shanba', 'Yakshanba'];
+
+export const TIME_LABELS: Record<TimeBasis, string> = {
+  placed: 'Buyurtma berilgan vaqt',
+  completed: 'Yakunlangan savdo vaqti',
+};
+
+export const ATTENTION_LABELS: Record<string, string> = {
+  suspicious_cost: 'Shubhali tannarx',
+  suspicious_price: 'Shubhali narx',
+  loss_sales: 'Zarariga sotilgan',
+  profit_drop: 'Foydasi kamaygan',
+  missing_cost: 'Tannarxsiz',
+  high_refunds: 'Ko‘p qaytarilgan',
+  low_stock: 'Tugayotgan',
+  dead_stock: 'Sotilmayapti',
+  never_sold: 'Hali sotilmagan',
+  same_barcode: 'Bir xil shtrix-kod',
+  peak_hour: 'Savdo soati',
 };
 
 export const CARD_LABELS: Record<CardKey, { label: string; hint: string }> = {

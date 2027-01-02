@@ -1,12 +1,26 @@
 import React, { useState } from 'react';
-import type { AttentionItem, BusinessOverview, DayMark, RankedProduct } from '../../services/businessApi';
-import { carryRange, changeText, money, PAYMENT_LABELS, percentText, trendTone } from '../../utils/business';
+import { useServerData } from '../../hooks/useServerData';
+import {
+  businessApi,
+  type AttentionItem,
+  type AttentionSort,
+  type BusinessOverview,
+  type BusinessSelection,
+  type DayMark,
+  type HeatCell,
+  type RankedProduct,
+  type TimeBasis,
+} from '../../services/businessApi';
+import { ATTENTION_LABELS, carryRange, changeText, money, PAYMENT_LABELS, percentText, TIME_LABELS, trendTone, WEEKDAY_NAMES } from '../../utils/business';
 import { useApp } from '../../context/AppContext';
 import { formatDateShort } from '../../utils/dateFormat';
 import { CATEGORY_FALLBACK } from '../../utils/expenseMeta';
 import { formatQuantityWithUnit } from '../../utils/orderItems';
 import { profitDateLabel } from '../../utils/profitBreakdown';
-import { Block, chip, Empty, muted, panel, ProductImage, softButton, tone } from './ui';
+import { ErrorRetryBanner } from '../ApiStateNotice';
+import { Pager } from '../Pager';
+import { ListRowSkeleton } from '../Skeleton';
+import { Block, chip, Empty, field, Modal, muted, panel, ProductImage, softButton, tone, usePage } from './ui';
 
 // ---------------------------------------------------------------- diqqat
 
@@ -17,60 +31,130 @@ const SEVERITY = {
   info: { icon: 'info', color: 'text-on-surface-variant dark:text-slate-400', label: 'Ma’lumot' },
 };
 
-export const Attention: React.FC<{
-  items: AttentionItem[];
+const AttentionCard: React.FC<{
+  item: AttentionItem;
   onOpen: (item: AttentionItem) => void;
   onFixCost: (item: AttentionItem) => void;
-}> = ({ items, onOpen, onFixCost }) => {
-  const [all, setAll] = useState(false);
-  const shown = all ? items : items.slice(0, 6);
+}> = ({ item, onOpen, onFixCost }) => {
+  const look = SEVERITY[item.severity];
   return (
-    <Block title="Diqqat talab qiladi" note="Faqat bazadagi haqiqiy savdo va qoldiqlardan chiqarilgan, taxmin emas">
+    <li
+      className="p-3 rounded-xl border border-surface-container dark:border-slate-800 flex gap-2.5 min-w-0"
+    >
+      <span className={`material-symbols-outlined text-[20px] ${look.color}`} title={look.label}>
+        {look.icon}
+      </span>
+      <div className="min-w-0 flex-1 text-xs space-y-1">
+        <p className="font-bold text-on-surface dark:text-white break-words">{item.title}</p>
+        <p className={`break-words ${muted}`}>{item.reason}</p>
+        <p className={`tabular-nums ${muted}`}>
+          {item.amount !== null && (
+            <b className={item.amount < 0 ? tone(item.amount) : 'text-on-surface dark:text-white'}>
+              {money(item.amount)} so‘m ·{' '}
+            </b>
+          )}
+          {formatDateShort(item.from)}
+          {item.to !== item.from && ` – ${formatDateShort(item.to)}`}
+        </p>
+        <div className="flex flex-wrap gap-2 pt-1">
+          <button type="button" className={softButton} onClick={() => onOpen(item)}>
+            Ko‘rish
+          </button>
+          {item.code === 'suspicious_cost' && item.product_id && item.store_id && (
+            <button type="button" className={softButton} onClick={() => onFixCost(item)}>
+              Tannarxni tekshirish
+            </button>
+          )}
+        </div>
+      </div>
+    </li>
+  );
+};
+
+export const Attention: React.FC<{
+  data: BusinessOverview;
+  onOpen: (item: AttentionItem) => void;
+  onFixCost: (item: AttentionItem) => void;
+  onAll: () => void;
+}> = ({ data, onOpen, onFixCost, onAll }) => {
+  const items = data.attention;
+  const total = Object.values(data.attention_counts).reduce((a, b) => a + b, 0);
+  return (
+    <Block
+      title="Diqqat talab qiladi"
+      note="Faqat bazadagi haqiqiy savdo va qoldiqlardan chiqarilgan, taxmin emas. Har turdan eng kattalari ko‘rsatiladi"
+      action={
+        total > 0 && (
+          <button type="button" className={softButton} onClick={onAll}>
+            Hammasini ko‘rish ({total})
+          </button>
+        )
+      }
+    >
       {!items.length && <Empty>Bu davrda e’tibor talab qiladigan holat topilmadi.</Empty>}
       <ul className="grid md:grid-cols-2 gap-2.5">
-        {shown.map((item, i) => {
-          const look = SEVERITY[item.severity];
-          return (
-            <li
-              key={`${item.code}-${item.product_id}-${i}`}
-              className="p-3 rounded-xl border border-surface-container dark:border-slate-800 flex gap-2.5 min-w-0"
-            >
-              <span className={`material-symbols-outlined text-[20px] ${look.color}`} title={look.label}>
-                {look.icon}
-              </span>
-              <div className="min-w-0 flex-1 text-xs space-y-1">
-                <p className="font-bold text-on-surface dark:text-white break-words">{item.title}</p>
-                <p className={`break-words ${muted}`}>{item.reason}</p>
-                <p className={`tabular-nums ${muted}`}>
-                  {item.amount !== null && (
-                    <b className={item.amount < 0 ? tone(item.amount) : 'text-on-surface dark:text-white'}>
-                      {money(item.amount)} so‘m ·{' '}
-                    </b>
-                  )}
-                  {formatDateShort(item.from)}
-                  {item.to !== item.from && ` – ${formatDateShort(item.to)}`}
-                </p>
-                <div className="flex flex-wrap gap-2 pt-1">
-                  <button type="button" className={softButton} onClick={() => onOpen(item)}>
-                    Ko‘rish
-                  </button>
-                  {item.code === 'suspicious_cost' && item.product_id && item.store_id && (
-                    <button type="button" className={softButton} onClick={() => onFixCost(item)}>
-                      Tannarxni tekshirish
-                    </button>
-                  )}
-                </div>
-              </div>
-            </li>
-          );
-        })}
+        {items.map((item, i) => (
+          <AttentionCard key={`${item.code}-${item.product_id}-${i}`} item={item} onOpen={onOpen} onFixCost={onFixCost} />
+        ))}
       </ul>
-      {items.length > 6 && (
-        <button type="button" className={softButton} onClick={() => setAll(!all)}>
-          {all ? 'Kamroq ko‘rsatish' : `Yana ${items.length - 6} ta`}
-        </button>
-      )}
     </Block>
+  );
+};
+
+const ATTENTION_SORTS: Array<{ id: AttentionSort; label: string }> = [
+  { id: 'severity', label: 'Muhimligi bo‘yicha' },
+  { id: 'amount', label: 'Summasi bo‘yicha' },
+  { id: 'percent', label: 'Qaytarish foizi bo‘yicha' },
+  { id: 'name', label: 'Nomi bo‘yicha' },
+];
+
+export const AttentionModal: React.FC<{
+  selection: BusinessSelection;
+  note: string;
+  onClose: () => void;
+  onOpen: (item: AttentionItem) => void;
+  onFixCost: (item: AttentionItem) => void;
+}> = ({ selection, note, onClose, onOpen, onFixCost }) => {
+  const [code, setCode] = useState('');
+  const [sort, setSort] = useState<AttentionSort>('severity');
+  const base = JSON.stringify(selection);
+  const scope = [base, code, sort].join('|');
+  const [page, setPage] = usePage(scope);
+  const { data, error, isLoading, reload } = useServerData(
+    `${scope}|${page}`,
+    (signal) => businessApi.attention(selection, { code: code || undefined, sort, page, limit: 20 }, signal),
+    { errorText: 'Ogohlantirishlarni yuklab bo‘lmadi', scope: base }
+  );
+  const counts = Object.entries(data?.counts ?? {});
+  return (
+    <Modal title="Barcha ogohlantirishlar" note={note} onClose={onClose}>
+      <div className="flex gap-1.5 overflow-x-auto">
+        <button type="button" aria-pressed={!code} className={chip(!code)} onClick={() => setCode('')}>
+          Hammasi {counts.reduce((a, [, n]) => a + n, 0)}
+        </button>
+        {counts.map(([id, n]) => (
+          <button key={id} type="button" aria-pressed={code === id} className={chip(code === id)} onClick={() => setCode(id)}>
+            {ATTENTION_LABELS[id] ?? id} {n}
+          </button>
+        ))}
+      </div>
+      <select aria-label="Saralash" value={sort} onChange={(e) => setSort(e.target.value as AttentionSort)} className={field}>
+        {ATTENTION_SORTS.map((o) => (
+          <option key={o.id} value={o.id}>
+            {o.label}
+          </option>
+        ))}
+      </select>
+      {error && <ErrorRetryBanner message={error} onRetry={reload} />}
+      {!data && isLoading && <ListRowSkeleton rows={4} />}
+      {data && !data.items.length && <Empty>Ogohlantirish yo‘q.</Empty>}
+      <ul className={`grid md:grid-cols-2 gap-2.5 ${isLoading ? 'opacity-60' : ''}`}>
+        {data?.items.map((item, i) => (
+          <AttentionCard key={`${item.code}-${item.product_id}-${i}`} item={item} onOpen={onOpen} onFixCost={onFixCost} />
+        ))}
+      </ul>
+      <Pager info={data?.pagination} onPage={setPage} disabled={isLoading} />
+    </Modal>
   );
 };
 
@@ -159,7 +243,6 @@ export const Rankings: React.FC<{ data: BusinessOverview; onProduct: (p: RankedP
 // ---------------------------------------------------------------- kunlar va soatlar
 
 const WEEKDAYS = ['Du', 'Se', 'Ch', 'Pa', 'Ju', 'Sh', 'Ya'];
-const WEEKDAY_NAMES = ['Dushanba', 'Seshanba', 'Chorshanba', 'Payshanba', 'Juma', 'Shanba', 'Yakshanba'];
 type HeatKey = 'transactions' | 'net_sales' | 'product_profit';
 const HEAT: Array<{ id: HeatKey; label: string }> = [
   { id: 'transactions', label: 'Savdolar soni' },
@@ -186,10 +269,16 @@ const Mark: React.FC<{ title: string; mark: DayMark | null; by: 'net_sales' | 'p
   </div>
 );
 
-export const DaysAndHours: React.FC<{ data: BusinessOverview; onDay: (date: string) => void }> = ({ data, onDay }) => {
+export const DaysAndHours: React.FC<{
+  data: BusinessOverview;
+  onDay: (date: string) => void;
+  onCell: (cell: HeatCell, basis: TimeBasis) => void;
+}> = ({ data, onDay, onCell }) => {
+  const [basis, setBasis] = useState<TimeBasis>('placed');
   const [key, setKey] = useState<HeatKey>('transactions');
   const [active, setActive] = useState('');
-  const { days, heatmap } = data;
+  const { days } = data;
+  const heatmap = basis === 'placed' ? data.heatmap : data.heatmap_completed;
   const cells = new Map(heatmap.cells.map((c) => [`${c.weekday}-${c.hour}`, c]));
   const hours = heatmap.cells.map((c) => c.hour);
   const first = Math.min(...hours, 9);
@@ -198,7 +287,7 @@ export const DaysAndHours: React.FC<{ data: BusinessOverview; onDay: (date: stri
   const top = Math.max(1, ...heatmap.cells.map((c) => Math.abs(c[key] ?? 0)));
   const picked = cells.get(active);
   return (
-    <Block id="business-heatmap" title="Kunlar va soatlar" note="Onlayn buyurtma mijoz buyurtma bergan soatda hisoblanadi, yetkazilgan soatda emas">
+    <Block id="business-heatmap" title="Kunlar va soatlar" note="Toshkent vaqti bo‘yicha. Katak bosilsa shu soatdagi savdolar ochiladi">
       <div className="grid grid-cols-2 lg:grid-cols-4 gap-2">
         <Mark title="Eng yaxshi kun (savdo)" mark={days.best_by_sales} by="net_sales" onDay={onDay} />
         <Mark title="Eng past kun (savdo)" mark={days.worst_by_sales} by="net_sales" onDay={onDay} />
@@ -209,6 +298,32 @@ export const DaysAndHours: React.FC<{ data: BusinessOverview; onDay: (date: stri
         {days.days_count} kundan {days.days_with_sales} kunida savdo bo‘lgan, {days.days_without_sales} kunida
         bo‘lmagan. Kuniga o‘rtacha savdo {money(days.average_daily_sales)}, mahsulot foydasi{' '}
         {money(days.average_daily_product_profit)} so‘m.
+      </p>
+      <div className="flex gap-1.5 overflow-x-auto" role="group" aria-label="Qaysi vaqt bo‘yicha">
+        {(['placed', 'completed'] as const).map((b) => (
+          <button
+            key={b}
+            type="button"
+            aria-pressed={basis === b}
+            className={chip(basis === b)}
+            onClick={() => {
+              setBasis(b);
+              setActive('');
+            }}
+          >
+            {TIME_LABELS[b]}
+          </button>
+        ))}
+      </div>
+      <p className={`text-xs tabular-nums ${muted}`}>
+        {basis === 'placed'
+          ? 'Mijoz shu davrda bergan buyurtmalar, keyinroq yetkazilgan bo‘lsa ham. Talabni bilish uchun.'
+          : 'Puli shu davrda savdoga kirgan cheklar va yetkazilgan buyurtmalar. Moliyaviy hisob bilan bir xil.'}{' '}
+        Jami {heatmap.totals.transactions} ta savdo, {money(heatmap.totals.net_sales)} so‘m (qaytarishlar ayirilmagan).
+        {basis === 'placed' &&
+          data.open_orders &&
+          data.open_orders.count > 0 &&
+          ` Yana ${data.open_orders.count} ta buyurtma (${money(data.open_orders.amount)} so‘m) hali yetkazilmagan va bu yerga kirmagan.`}
       </p>
       <div className="flex gap-1.5 overflow-x-auto">
         {HEAT.map((h) => (
@@ -222,7 +337,7 @@ export const DaysAndHours: React.FC<{ data: BusinessOverview; onDay: (date: stri
           ? `${WEEKDAY_NAMES[picked.weekday]}, ${picked.hour}:00–${picked.hour + 1}:00: ${picked.transactions} ta savdo, ${money(
               picked.net_sales
             )} so‘m, foyda ${money(picked.product_profit)}`
-          : 'Katakni tanlang. Rang qanchalik to‘q bo‘lsa, qiymat shuncha katta; qizil katak zarar.'}
+          : 'Rang qanchalik to‘q bo‘lsa, qiymat shuncha katta; qizil katak zarar.'}
       </p>
       <div className="overflow-x-auto">
         <table className="w-full min-w-[520px] table-fixed border-separate border-spacing-[2px] text-[10px]">
@@ -242,20 +357,21 @@ export const DaysAndHours: React.FC<{ data: BusinessOverview; onDay: (date: stri
                 <th className={`pr-1 font-medium text-left ${muted}`}>{name}</th>
                 {columns.map((hour) => {
                   const id = `${weekday}-${hour}`;
-                  const value = cells.get(id)?.[key] ?? 0;
+                  const cell = cells.get(id);
+                  const value = cell?.[key] ?? 0;
                   return (
                     <td
                       key={id}
-                      tabIndex={value ? 0 : undefined}
-                      aria-label={value ? `${WEEKDAY_NAMES[weekday]} ${hour}:00, ${value}` : undefined}
                       onMouseEnter={() => setActive(id)}
-                      onFocus={() => setActive(id)}
-                      onClick={() => setActive(id)}
                       className="h-7 p-0 rounded bg-surface-container-low dark:bg-slate-800"
                     >
-                      {value !== 0 && (
-                        <span
-                          className={`block h-full rounded ${value < 0 ? 'bg-rose-500' : 'bg-[#257de0] dark:bg-[#338ced]'}`}
+                      {cell && (
+                        <button
+                          type="button"
+                          aria-label={`${WEEKDAY_NAMES[weekday]} ${hour}:00, ${cell.transactions} ta savdoni ochish`}
+                          onFocus={() => setActive(id)}
+                          onClick={() => onCell(cell, basis)}
+                          className={`block w-full h-full rounded cursor-pointer ${value < 0 ? 'bg-rose-500' : 'bg-[#257de0] dark:bg-[#338ced]'}`}
                           style={{ opacity: 0.25 + 0.75 * (Math.abs(value) / top) }}
                         />
                       )}
