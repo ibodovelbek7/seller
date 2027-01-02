@@ -448,6 +448,17 @@ export function mapDebtPaymentMethodLabelUz(method: string | null | undefined): 
   }
 }
 
+/** Qarz tarixidagi bitta yozuv: qaytarish manfiy «qo‘shish» bo‘lib saqlanadi. */
+export function debtEntryKind(entry: {
+  kind?: 'issue' | 'payment' | 'return';
+  type: string;
+  amount: number;
+}): 'issue' | 'payment' | 'return' {
+  if (entry.kind) return entry.kind;
+  if (entry.type === 'payment') return 'payment';
+  return Number(entry.amount) < 0 ? 'return' : 'issue';
+}
+
 export function mapDebtorStatusLabelUz(status: string | null | undefined): string {
   switch ((status || '').toLowerCase()) {
     case 'overdue':
@@ -461,7 +472,14 @@ export function mapDebtorStatusLabelUz(status: string | null | undefined): strin
   }
 }
 
-export function mapDebtDocumentStatusLabelUz(status: string | null | undefined): string {
+/** Qarz holati; yopilgan bo‘lsa nega yopilgani: qaytarilgan mahsulot to‘lov emas. */
+export function mapDebtDocumentStatusLabelUz(
+  status: string | null | undefined,
+  closedReason?: string | null
+): string {
+  if (closedReason === 'returned') return 'Mahsulot qaytarilgan';
+  if (closedReason === 'paid_and_returned') return 'To‘langan va qaytarilgan';
+  if (closedReason === 'closed') return 'Yopilgan';
   switch ((status || '').toLowerCase()) {
     case 'overdue':
       return 'Muddati o‘tgan';

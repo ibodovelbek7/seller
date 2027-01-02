@@ -30,6 +30,7 @@ const money = (value: number) => `${value < 0 ? '−' : ''}${formatSum(Math.abs(
 
 function rowNote(row: ProductReportRowDto): string {
   const parts = [];
+  if (row.product_ids && row.product_ids.length > 1) parts.push(`${row.product_ids.length} ta karta birga`);
   if (!row.status.sold) parts.push(row.last_sold_at ? `Oxirgi sotuv: ${formatDateShort(row.last_sold_at)}` : 'Hech qachon sotilmagan');
   if (row.sold_in_sets_quantity > 0)
     parts.push(`Set ichida ${formatQuantityWithUnit(row.sold_in_sets_quantity, row.sale_unit)}`);
@@ -130,7 +131,11 @@ export const ProductReportTable: React.FC<{
                       </span>
                     </button>
                   </th>
-                  <td className={`${number} ${tint}`}>{formatSum(row.price)}</td>
+                  <td className={`${number} ${tint}`}>
+                    {row.price_min !== undefined && row.price_max !== undefined && row.price_min !== row.price_max
+                      ? `${formatSum(row.price_min)} – ${formatSum(row.price_max)}`
+                      : formatSum(row.price)}
+                  </td>
                   <td
                     className={`${number} ${tint} ${overpriced ? 'text-error font-semibold' : ''}`}
                     title={overpriced ? 'Tannarxi sotuv narxidan yuqori' : undefined}

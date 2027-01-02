@@ -562,7 +562,7 @@ export const ProfitAndCash: React.FC<{ data: BusinessOverview; storeId: string; 
           </ul>
           <h3 className="font-bold mt-3 mb-1">Hali olinmagan pul</h3>
           <ul className="divide-y divide-surface-container dark:divide-slate-800">
-            <Row label="Shu davrda nasiyaga sotilgan" value={cash.pos_credit_sales} />
+            <Row label="Shu davrda nasiyaga sotilgan (qaytarish ayirilgan)" value={cash.pos_credit_sales} />
             <Row label="Mijozlar nasiya qoldig‘i (bugun)" value={cash.debts_outstanding} />
             <Row label="Platformadan kutilayotgan (bugun)" value={cash.platform_pending} />
           </ul>

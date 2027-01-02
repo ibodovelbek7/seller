@@ -121,7 +121,7 @@ export const DebtorProfileScreen: React.FC = () => {
     : [];
 
   const getDocStatusBadge = (doc: DebtDocumentDto) => {
-    const label = mapDebtDocumentStatusLabelUz(doc.status);
+    const label = mapDebtDocumentStatusLabelUz(doc.status, doc.closed_reason);
     if (doc.status === 'paid' || doc.remaining_amount <= 0) {
       return {
         label,
@@ -413,6 +413,7 @@ export const DebtorProfileScreen: React.FC = () => {
                               </div>
                               <div className="text-[11px] text-outline tabular-nums">
                                 Asl: {formatSum(doc.original_amount)} · To‘landi: {formatSum(doc.paid_amount)}
+                                {doc.returned_amount ? ` · Qaytarildi: ${formatSum(doc.returned_amount)}` : ''}
                               </div>
                             </div>
                           </div>

@@ -11,6 +11,8 @@ export interface SettlementsDashboardDto {
     unsettled_orders_count: number;
     currency: string;
   };
+  /** Shu davrda haqiqatda o‘tkazilgan pul, buyurtmalari qaysi oyniki bo‘lsa ham. Eski serverda yo‘q. */
+  transferred?: { amount: number; payouts_count: number; orders_count: number };
   /** Hamma davr bo‘yicha qoldiq: o‘tgan yilgi qarz yanvarda ko‘rinmay qolmasin. */
   all_periods_pending?: { orders_count: number; total_pending_amount: number };
   monthly_breakdown: Array<{
@@ -19,6 +21,7 @@ export interface SettlementsDashboardDto {
     month_name: string;
     paid_amount: number;
     pending_amount: number;
+    transferred_amount?: number;
     paid_orders_count: number;
     unsettled_orders_count: number;
     status: 'fully_paid' | 'partially_paid' | 'pending' | 'no_orders';
@@ -296,6 +299,20 @@ interface ProductReportInfoDto {
   remaining_quantity: number | null;
   sold_in_sets_quantity: number;
   last_sold_at: string | null;
+  /** Bitta mahsulotning hamma kartalari; bir nechta bo‘lsa narxi ham har xil bo‘lishi mumkin. */
+  product_ids?: number[];
+  price_min?: number;
+  price_max?: number;
+}
+
+/** Mahsulotning bitta kartasi (masalan kassa va onlayn) shu davrda nima sotgani. */
+export interface ProductReportCardDto extends ProductFiguresDto {
+  product_id: number;
+  name: string | null;
+  barcode: string | null;
+  sku: string | null;
+  price: number;
+  is_active: boolean;
 }
 
 export interface ProductReportRowDto extends ProductReportInfoDto, ProductFiguresDto {
@@ -361,6 +378,7 @@ export interface ProductReportDetailDto {
   product: ProductReportInfoDto;
   totals: ProductFiguresDto;
   points: Array<ProductFiguresDto & { from: string; to: string }>;
+  cards?: ProductReportCardDto[];
   cost_batches?: ProductCostBatchDto[];
   stock_batches?: ProductStockBatchDto[];
 }

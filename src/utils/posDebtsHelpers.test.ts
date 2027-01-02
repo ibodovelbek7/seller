@@ -11,6 +11,8 @@ import {
   buildUpdateDebtPayload,
   confirmedDebtor,
   debtorBalance,
+  debtEntryKind,
+  mapDebtDocumentStatusLabelUz,
   mapDebtPaymentMethodLabelUz,
   mapPosPaymentMethodLabelUz,
 } from './posDebtsHelpers';
@@ -269,4 +271,20 @@ test('debt 100 000 with 30 000 paid is 70 000 and is not reduced twice', () => {
   assert.deepEqual(debtorBalance(dto), { remaining: 70000, status: 'active' });
   assert.equal(debtorBalance({ total_debt: 70000, overdue_amount: 5 }).status, 'overdue');
   assert.equal(debtorBalance({ total_debt: 0 }).status, 'closed');
+});
+
+test('returned goods are neither a payment nor a new debt', () => {
+  assert.equal(debtEntryKind({ kind: 'return', type: 'add', amount: -13040 }), 'return');
+  // Eski server `kind` yubormaydi: manfiy qo‘shish qaytarishdir.
+  assert.equal(debtEntryKind({ type: 'add', amount: -13040 }), 'return');
+  assert.equal(debtEntryKind({ type: 'add', amount: 13040 }), 'issue');
+  assert.equal(debtEntryKind({ type: 'payment', amount: 500 }), 'payment');
+});
+
+test('a closed debt says why it was closed', () => {
+  assert.equal(mapDebtDocumentStatusLabelUz('paid', 'returned'), 'Mahsulot qaytarilgan');
+  assert.equal(mapDebtDocumentStatusLabelUz('paid', 'paid_and_returned'), 'To‘langan va qaytarilgan');
+  assert.equal(mapDebtDocumentStatusLabelUz('paid', 'paid'), 'To‘langan');
+  assert.equal(mapDebtDocumentStatusLabelUz('paid'), 'To‘langan');
+  assert.equal(mapDebtDocumentStatusLabelUz('overdue', null), 'Muddati o‘tgan');
 });

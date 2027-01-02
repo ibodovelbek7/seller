@@ -170,11 +170,29 @@ export const SettlementsScreen: React.FC = () => {
           </div>
         ) : dashboard?.summary ? (
           <>
-            {/* Summary KPI Strip */}
+            {/* Ikki xil sana aralashmasin: buyurtma yetkazilgan kun va pul o‘tkazilgan kun */}
+            {dashboard.transferred && (
+              <section className="bg-surface-container-lowest dark:bg-slate-900 rounded-2xl p-4 border border-emerald-500/25">
+                <h3 className="text-xs font-medium text-emerald-700 dark:text-emerald-400">
+                  {periodLabel}: hisobingizga o‘tkazilgan pul
+                </h3>
+                <div className="mt-2 text-2xl font-extrabold text-emerald-700 dark:text-emerald-300 tabular-nums">
+                  {formatSum(dashboard.transferred.amount)} <span className="text-sm font-semibold">so‘m</span>
+                </div>
+                <div className="mt-1 text-[11px] text-on-surface-variant dark:text-slate-400">
+                  {dashboard.transferred.payouts_count} ta o‘tkazma • {dashboard.transferred.orders_count} ta buyurtma uchun.
+                  Pul o‘tkazilgan sana bo‘yicha, oldingi oylarning buyurtmalari ham kirishi mumkin.
+                </div>
+              </section>
+            )}
+
+            <h3 className="text-xs font-bold text-on-surface-variant dark:text-slate-300">
+              {periodLabel} ichida yetkazilgan buyurtmalar
+            </h3>
             <section className="grid grid-cols-1 sm:grid-cols-3 gap-3.5">
               <div className="bg-surface-container-lowest dark:bg-slate-900 rounded-2xl p-4 border border-surface-container/80 dark:border-slate-800">
                 <div className="text-xs font-medium text-on-surface-variant dark:text-slate-400">
-                  Jami buyurtmalar summasi
+                  Shu buyurtmalar summasi
                 </div>
                 <div className="mt-2 text-xl font-extrabold text-on-surface dark:text-white tabular-nums">
                   {formatSum(dashboard.summary.total_orders_amount)}
@@ -186,20 +204,20 @@ export const SettlementsScreen: React.FC = () => {
 
               <div className="bg-surface-container-lowest dark:bg-slate-900 rounded-2xl p-4 border border-emerald-500/25">
                 <div className="text-xs font-medium text-emerald-700 dark:text-emerald-400">
-                  To‘lab berilgan summa
+                  Shu buyurtmalardan to‘langani
                 </div>
                 <div className="mt-2 text-xl font-extrabold text-emerald-700 dark:text-emerald-300 tabular-nums">
                   {formatSum(dashboard.summary.total_paid_amount)}
                 </div>
                 <div className="mt-1 text-[11px] text-on-surface-variant dark:text-slate-400 tabular-nums">
-                  {dashboard.summary.paid_orders_count} ta yopilgan buyurtma
+                  {dashboard.summary.paid_orders_count} ta yopilgan buyurtma, puli qachon o‘tkazilganidan qat’i nazar
                 </div>
               </div>
 
               <div className="bg-surface-container-lowest dark:bg-slate-900 rounded-2xl p-4 border border-amber-500/30">
                 <div className="flex items-center justify-between">
                   <span className="text-xs font-medium text-amber-700 dark:text-amber-400">
-                    Kutilayotgan to‘lov
+                    Shu buyurtmalardan kutilayotgani
                   </span>
                   <button
                     type="button"
@@ -245,6 +263,10 @@ export const SettlementsScreen: React.FC = () => {
                 <h3 className="text-sm font-bold text-on-surface dark:text-white">
                   Oylar bo‘yicha taqsimot ({year})
                 </h3>
+                <p className="text-xs text-on-surface-variant dark:text-slate-400">
+                  «Buyurtmalardan» shu oyda yetkazilgan buyurtmalarning to‘langan puli, «O‘tkazildi» shu oyda
+                  hisobingizga kelgan pul.
+                </p>
                 <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2.5">
                   {(dashboard.monthly_breakdown ?? []).map((m) => {
                     const meta = MONTH_STATUS_META[m.status] || MONTH_STATUS_META.pending;
@@ -269,7 +291,7 @@ export const SettlementsScreen: React.FC = () => {
                         </div>
                         <div className="mt-2 flex items-center justify-between text-xs tabular-nums">
                           <span className="text-emerald-600 dark:text-emerald-400 font-semibold">
-                            To‘landi: {formatSum(m.paid_amount)}
+                            Buyurtmalardan: {formatSum(m.paid_amount)}
                           </span>
                           {m.pending_amount > 0 && (
                             <span className="text-amber-600 dark:text-amber-400 font-semibold">
@@ -277,6 +299,11 @@ export const SettlementsScreen: React.FC = () => {
                             </span>
                           )}
                         </div>
+                        {m.transferred_amount !== undefined && (
+                          <div className="mt-1 text-xs text-on-surface-variant dark:text-slate-400 tabular-nums">
+                            O‘tkazildi: <b className="text-on-surface dark:text-white">{formatSum(m.transferred_amount)}</b>
+                          </div>
+                        )}
                       </button>
                     );
                   })}
@@ -292,7 +319,7 @@ export const SettlementsScreen: React.FC = () => {
                     O‘tkazmalar tarixi
                   </h3>
                   <p className="text-xs text-on-surface-variant dark:text-slate-400">
-                    Platforma tomonidan tasdiqlangan to‘lovlar
+                    Pul o‘tkazilgan sana bo‘yicha
                   </p>
                 </div>
                 <span className="text-xs font-semibold text-on-surface-variant dark:text-slate-400 tabular-nums">

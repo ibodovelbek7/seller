@@ -187,6 +187,23 @@ export const ProductSalesDetail: React.FC<{
             </p>
           )}
 
+          {(data.cards?.length ?? 0) > 1 && (
+            <BatchTable
+              title="Kartalar bo‘yicha (ombor qoldig‘i umumiy)"
+              heads={['Karta', 'Narxi', 'Sotildi', 'Tushum', 'Foyda']}
+              rows={data.cards!.map((c) => [
+                <>
+                  {c.name || `Mahsulot #${c.product_id}`} <span className="text-outline">#{c.product_id}</span>
+                  {!c.is_active && <span className="text-outline"> · o‘chirilgan</span>}
+                </>,
+                formatSum(c.price),
+                formatQuantityWithUnit(c.sold_quantity, unit),
+                formatSum(c.revenue),
+                <ProfitText figures={c} />,
+              ])}
+            />
+          )}
+
           <CostBatches data={data} />
 
           {max > 0 && (

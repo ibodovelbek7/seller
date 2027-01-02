@@ -8,6 +8,7 @@ import { ApiClientError, getReadableErrorMessage } from '../services/apiClient';
 import { DebtDetailResponseDto, DebtDisputeAction, debtsApi } from '../services/debtsApi';
 import {
   buildUpdateDebtPayload,
+  debtEntryKind,
   mapDebtDocumentStatusLabelUz,
   mapDebtPaymentMethodLabelUz,
 } from '../utils/posDebtsHelpers';
@@ -152,7 +153,8 @@ export const DebtDetailScreen: React.FC = () => {
   const remaining = Number(debt?.remaining_amount ?? 0);
   const original = Number(debt?.original_amount ?? 0);
   const paid = Number(debt?.paid_amount ?? 0);
-  const pct = original > 0 ? Math.min(100, Math.floor((paid / original) * 100)) : 0;
+  const returned = Number(debt?.returned_amount ?? 0);
+  const pct = original > 0 ? Math.min(100, Math.floor(((paid + returned) / original) * 100)) : 0;
 
   return (
     <AppShell
@@ -169,7 +171,7 @@ export const DebtDetailScreen: React.FC = () => {
                 : 'bg-amber-100 text-amber-800 dark:bg-amber-950/50 dark:text-amber-300'
             }`}
           >
-            {mapDebtDocumentStatusLabelUz(debt.status)}
+            {mapDebtDocumentStatusLabelUz(debt.status, debt.closed_reason)}
           </span>
         )
       }
@@ -218,14 +220,19 @@ export const DebtDetailScreen: React.FC = () => {
                   <div className="text-[11px] text-outline">Asl summa</div>
                   <div className="text-base font-bold tabular-nums">{formatSum(original)} so‘m</div>
                   <div className="text-[11px] text-primary font-semibold tabular-nums mt-0.5">
-                    To‘langan: {formatSum(paid)} so‘m
+                    Haqiqatda to‘langan: {formatSum(paid)} so‘m
                   </div>
+                  {returned > 0 && (
+                    <div className="text-[11px] text-amber-700 dark:text-amber-300 font-semibold tabular-nums mt-0.5">
+                      Mahsulot qaytarilgan: {formatSum(returned)} so‘m
+                    </div>
+                  )}
                 </div>
               </div>
 
               <div className="space-y-1.5">
                 <div className="flex items-center justify-between text-xs text-outline tabular-nums">
-                  <span>Qaytarish jarayoni</span>
+                  <span>Yopilgan qismi</span>
                   <span className="font-bold text-primary">{pct}%</span>
                 </div>
                 <div className="w-full h-2.5 rounded-full bg-surface-container dark:bg-slate-800 overflow-hidden">
@@ -351,14 +358,17 @@ export const DebtDetailScreen: React.FC = () => {
               ) : (
                 <div className="divide-y divide-surface-container dark:divide-slate-800">
                   {transactions.map((tr) => {
-                    const isPayment = tr.type === 'payment';
+                    const kind = debtEntryKind(tr);
+                    const isPayment = kind === 'payment';
                     return (
                       <div key={tr.id} className="py-2.5 flex items-center justify-between gap-3 text-xs">
                         <div>
                           <div className="font-bold text-on-surface dark:text-white">
                             {isPayment
                               ? `To‘lov (${mapDebtPaymentMethodLabelUz(tr.payment_method)})`
-                              : 'Qarz yozildi'}
+                              : kind === 'return'
+                                ? 'Mahsulot qaytarildi, qarz kamaydi'
+                                : 'Qarz yozildi'}
                             {tr.payment_id ? ` · #${tr.payment_id}` : ''}
                           </div>
                           <div className="text-[11px] text-outline">
@@ -368,11 +378,15 @@ export const DebtDetailScreen: React.FC = () => {
                         </div>
                         <span
                           className={`font-extrabold tabular-nums shrink-0 ${
-                            isPayment ? 'text-emerald-600 dark:text-emerald-400' : 'text-error'
+                            isPayment
+                              ? 'text-emerald-600 dark:text-emerald-400'
+                              : kind === 'return'
+                                ? 'text-amber-700 dark:text-amber-300'
+                                : 'text-error'
                           }`}
                         >
-                          {isPayment ? '-' : '+'}
-                          {formatSum(tr.amount)} so‘m
+                          {kind === 'issue' ? '+' : '−'}
+                          {formatSum(Math.abs(Number(tr.amount)))} so‘m
                         </span>
                       </div>
                     );

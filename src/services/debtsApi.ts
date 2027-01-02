@@ -51,6 +51,9 @@ export interface DebtorsListResponseDto {
   };
 }
 
+export type DebtEntryKind = 'issue' | 'payment' | 'return';
+export type DebtClosedReason = 'paid' | 'returned' | 'paid_and_returned' | 'closed';
+
 export interface DebtDocumentDto extends DebtDisputeInfo {
   id: number;
   receipt_number: string;
@@ -59,7 +62,11 @@ export interface DebtDocumentDto extends DebtDisputeInfo {
   sale_id: number | null;
   original_amount: number;
   paid_amount: number;
+  /** Qaytarilgan mahsulot hisobiga kamaygan qarz: bu pul to‘lanmagan. Eski serverda yo‘q. */
+  returned_amount?: number;
   remaining_amount: number;
+  /** Qarz nega yopilgan; ochiq qarzda null. */
+  closed_reason?: DebtClosedReason | null;
   due_date: string | null;
   status: 'active' | 'overdue' | 'partially_paid' | 'paid';
   note: string | null;
@@ -148,6 +155,7 @@ export interface DebtDetailResponseDto {
     id: number;
     payment_id: number | null;
     type: 'add' | 'payment' | string;
+    kind?: DebtEntryKind;
     amount: number;
     note: string | null;
     created_at: string;
@@ -185,6 +193,7 @@ export interface DebtCalendarDayResponseDto {
   summary: {
     expected_amount: number;
     paid_amount: number;
+    returned_amount?: number;
     remaining_amount: number;
     debtors_count: number;
     debts_count: number;
@@ -194,7 +203,9 @@ export interface DebtCalendarDayResponseDto {
     debtor: { id: number | null; full_name: string | null; phone: string | null };
     original_amount: number;
     paid_amount: number;
+    returned_amount?: number;
     remaining_amount: number;
+    closed_reason?: DebtClosedReason | null;
     due_date: string;
     status: DebtDocumentDto['status'];
     dispute_status: string;
@@ -208,7 +219,10 @@ export interface DebtReportResponseDto {
   period: string;
   currency: string;
   opening_balance: number;
+  /** Qaytarilgan mahsulot ayirilgan summa; eski serverda faqat shu bor. */
   total_issued: number;
+  issued_amount?: number;
+  returned_amount?: number;
   total_collected: number;
   outstanding_balance: number;
   file_url: string | null;

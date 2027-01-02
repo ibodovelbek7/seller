@@ -219,10 +219,10 @@ export const StoreAnalyticsScreen: React.FC = () => {
                   Xarajat va komissiya
                 </div>
                 <div className="mt-2 text-xl font-extrabold text-on-surface dark:text-white tabular-nums">
-                  {formatSum(data.kpi.total_expenses)}
+                  {formatSum(data.kpi.total_expenses + data.kpi.platform_fee)}
                 </div>
                 <div className="mt-1 text-[11px] text-on-surface-variant dark:text-slate-400 tabular-nums">
-                  Platforma xizmat haqi: {formatSum(data.kpi.platform_fee)}
+                  Xarajat: {formatSum(data.kpi.total_expenses)} · Komissiya: {formatSum(data.kpi.platform_fee)}
                 </div>
               </div>
             </section>

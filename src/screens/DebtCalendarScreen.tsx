@@ -6,6 +6,7 @@ import { formatDateShort, formatSum } from '../data/seedData';
 import { getTashkentTodayIso, shiftMonthKey } from '../utils/expenseMeta';
 import { selectCalendarMonth } from '../utils/debtCalendarDates';
 import { DebtCalendarDayResponseDto, DebtCalendarResponseDto, debtsApi } from '../services/debtsApi';
+import { mapDebtDocumentStatusLabelUz } from '../utils/posDebtsHelpers';
 
 const UZ_MONTHS = [
   'Yanvar',
@@ -21,8 +22,6 @@ const UZ_MONTHS = [
   'Noyabr',
   'Dekabr',
 ];
-
-const statusLabels = { active: 'Faol', overdue: 'Muddati o‘tgan', partially_paid: 'Qisman to‘langan', paid: 'To‘langan' };
 
 const CalendarDayDetails: React.FC<{ storeId: number | string; date: string }> = ({ storeId, date }) => {
   const { navigate } = useApp();
@@ -49,12 +48,12 @@ const CalendarDayDetails: React.FC<{ storeId: number | string; date: string }> =
         <div key={label} className="p-3 rounded-xl bg-surface-container-low dark:bg-slate-800"><span className="text-outline block">{label}</span><strong className="text-sm tabular-nums">{formatSum(Number(amount))} so‘m</strong></div>
       ))}
     </div>
-    <div className="text-xs text-outline">{data.summary.debtors_count} ta qarzdor · {data.summary.debts_count} ta qarz</div>
+    <div className="text-xs text-outline">{data.summary.debtors_count} ta qarzdor · {data.summary.debts_count} ta qarz{data.summary.returned_amount ? ` · ${formatSum(data.summary.returned_amount)} so‘mlik mahsulot qaytarilgan` : ''}</div>
     {data.items.length === 0 && <div className="p-4 text-center text-xs text-outline">Ushbu sana uchun belgilangan nasiya to‘lovi yo‘q</div>}
     {data.items.map(item => <button key={item.debt_id} type="button" onClick={() => navigate('debt-detail', { storeId: String(storeId), debtDocId: String(item.debt_id), debtorId: item.debtor.id == null ? null : String(item.debtor.id) })} className="w-full text-left p-3 rounded-xl border border-surface-container dark:border-slate-800 flex flex-wrap items-center justify-between gap-3 hover:bg-surface-container-low dark:hover:bg-slate-800 cursor-pointer">
       <div><div className="font-bold text-sm">{item.debtor.full_name || 'Mijoz'}</div><div className="text-xs text-outline">{item.debtor.phone || '—'} · #{item.debt_id}</div></div>
-      <div className="text-xs"><div>Qarz: {formatSum(item.original_amount)} so‘m</div><div>To‘langan: {formatSum(item.paid_amount)} so‘m</div></div>
-      <div className="text-right"><div className="font-bold text-sm">{formatSum(item.remaining_amount)} so‘m</div><div className={`text-xs ${item.status === 'overdue' ? 'text-error' : 'text-primary'}`}>{statusLabels[item.status] || item.status}</div></div>
+      <div className="text-xs"><div>Qarz: {formatSum(item.original_amount)} so‘m</div><div>To‘langan: {formatSum(item.paid_amount)} so‘m</div>{item.returned_amount ? <div>Qaytarilgan: {formatSum(item.returned_amount)} so‘m</div> : null}</div>
+      <div className="text-right"><div className="font-bold text-sm">{formatSum(item.remaining_amount)} so‘m</div><div className={`text-xs ${item.status === 'overdue' ? 'text-error' : 'text-primary'}`}>{mapDebtDocumentStatusLabelUz(item.status, item.closed_reason)}</div></div>
     </button>)}
     {data.pagination.total_pages > 1 && <div className="flex items-center justify-between text-xs"><button disabled={page === 1} onClick={() => setPage(p => p - 1)} className="text-primary disabled:opacity-40">Oldingi</button><span>{page} / {data.pagination.total_pages}</span><button disabled={!data.pagination.has_next} onClick={() => setPage(p => p + 1)} className="text-primary disabled:opacity-40">Keyingi</button></div>}
   </div>;

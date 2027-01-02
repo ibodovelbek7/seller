@@ -26,6 +26,7 @@ export const TrendChart: React.FC<{
   const available = SERIES.filter((s) => data.expenses_included || (s.id !== 'expenses' && s.id !== 'net_profit'));
   const visible = available.filter((s) => shown.includes(s.id));
   const scale = chartScale(series.flatMap((p) => visible.map((s) => seriesValue(p, s.id) ?? 0)));
+  const last = series[series.length - 1];
   const point = series.find((p) => p.from === active);
   const width = Math.max(28, visible.length * 9 + 8);
   const every = series.length <= 14 ? 1 : Math.ceil(42 / width);
@@ -57,6 +58,11 @@ export const TrendChart: React.FC<{
         </div>
       }
     >
+      {(!last || last.to < data.period.to) && (
+        <p className={`text-xs ${muted}`}>
+          {last ? 'Hali kelmagan kunlar chizilmagan, ular savdosiz kun hisoblanmaydi.' : 'Bu davr hali boshlanmagan.'}
+        </p>
+      )}
       <div className="flex flex-wrap gap-1.5">
         {available.map((s) => (
           <button

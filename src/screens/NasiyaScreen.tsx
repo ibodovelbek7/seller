@@ -2,7 +2,7 @@ import { getTashkentTodayIso } from '../utils/expenseMeta';
 import { useLatestRequest } from '../hooks/useLatestRequest';
 import { useServerData } from '../hooks/useServerData';
 import { useDebouncedValue } from '../hooks/useDebouncedValue';
-import React, { useCallback, useState } from 'react';
+import React, { useCallback, useEffect, useState } from 'react';
 import { AppShell } from '../components/AppShell';
 import { ListRowSkeleton } from '../components/Skeleton';
 import { useApp } from '../context/AppContext';
@@ -51,12 +51,16 @@ export const NasiyaScreen: React.FC = () => {
   const [reportFrom, setReportFrom] = useState(() => initialReportDate.slice(0, 7) + '-01');
   const [reportTo, setReportTo] = useState(initialReportDate);
   const [reportLoading, setReportLoading] = useState(false);
-  const [reportData, setReportData] = useState<DebtReportResponseDto | null>(null);
+  const [loadedReport, setLoadedReport] = useState<{ key: string; data: DebtReportResponseDto } | null>(null);
   const [exportingFormat, setExportingFormat] = useState<'pdf' | 'xlsx' | null>(null);
 
   const reportRequests = useLatestRequest();
+  const reportRangeValid = Boolean(reportFrom && reportTo && reportFrom <= reportTo);
+  const reportKey = `${store?.id}:${reportFrom}:${reportTo}`;
+  // Sana o‘zgarsa eski hisobot va uning eksporti ko‘rinmaydi, toki yangisi kelguncha.
+  const reportData = !reportLoading && loadedReport?.key === reportKey ? loadedReport.data : null;
   const loadReport = useCallback(async () => {
-    if (!store?.id || !reportFrom || !reportTo) return;
+    if (!store?.id || !reportRangeValid) return;
     const { isLatest } = reportRequests.start();
     setReportLoading(true);
     try {
@@ -66,22 +70,23 @@ export const NasiyaScreen: React.FC = () => {
         format: 'json',
       });
       if (!isLatest()) return;
-      setReportData(res);
+      setLoadedReport({ key: reportKey, data: res });
     } catch (err) {
       if (!isLatest()) return;
       showToast(err instanceof Error ? err.message : 'Hisobotni yuklab bo‘lmadi', 'error');
     } finally {
       if (isLatest()) setReportLoading(false);
     }
-  }, [store?.id, reportFrom, reportTo, showToast]);
+  }, [store?.id, reportFrom, reportTo, reportKey, reportRangeValid, showToast]);
 
-  const handleOpenReport = () => {
-    setReportModalOpen(true);
-    void loadReport();
-  };
+  useEffect(() => {
+    if (reportModalOpen) void loadReport();
+  }, [reportModalOpen, loadReport]);
+
+  const handleOpenReport = () => setReportModalOpen(true);
 
   const handleExportReport = async (format: 'pdf' | 'xlsx') => {
-    if (!store?.id || exportingFormat) return;
+    if (!store?.id || exportingFormat || !reportData) return;
     setExportingFormat(format);
     try {
       await debtsApi.exportReportFile(store.id, {
@@ -612,36 +617,49 @@ export const NasiyaScreen: React.FC = () => {
             <button
               type="button"
               onClick={() => void loadReport()}
-              disabled={reportLoading}
+              disabled={reportLoading || !reportRangeValid}
               className="w-full h-10 rounded-xl bg-surface-container dark:bg-slate-800 text-xs font-bold cursor-pointer"
             >
-              {reportLoading ? 'Hisoblanmoqda...' : 'Hisobotni ko‘rish'}
+              {reportLoading ? 'Hisoblanmoqda...' : 'Hisobotni yangilash'}
             </button>
+
+            {!reportRangeValid && (
+              <p className="text-xs text-error">Ikkala sanani tanlang, boshlanishi tugashidan keyin bo‘lmasin.</p>
+            )}
+            {reportLoading && <ListRowSkeleton rows={2} />}
 
             {reportData && (
               <div className="grid grid-cols-2 gap-2.5 text-xs">
                 <div className="p-3 rounded-xl bg-surface-container-low dark:bg-slate-800">
-                  <span className="text-outline block">Davr boshi qoldiq (opening_balance)</span>
+                  <span className="text-outline block">Davr boshidagi qoldiq</span>
                   <strong className="text-sm tabular-nums mt-0.5 block">
                     {formatSum(reportData.opening_balance)} {reportData.currency}
                   </strong>
                 </div>
                 <div className="p-3 rounded-xl bg-surface-container-low dark:bg-slate-800">
-                  <span className="text-outline block">Berilgan nasiyalar (total_issued)</span>
+                  <span className="text-outline block">Berilgan nasiyalar</span>
                   <strong className="text-sm text-amber-600 tabular-nums mt-0.5 block">
-                    +{formatSum(reportData.total_issued)} {reportData.currency}
+                    +{formatSum(reportData.issued_amount ?? reportData.total_issued)} {reportData.currency}
                   </strong>
                 </div>
+                {reportData.returned_amount !== undefined && (
+                  <div className="p-3 rounded-xl bg-surface-container-low dark:bg-slate-800">
+                    <span className="text-outline block">Qaytarilgan mahsulot hisobiga kamaygan</span>
+                    <strong className="text-sm tabular-nums mt-0.5 block">
+                      −{formatSum(reportData.returned_amount)} {reportData.currency}
+                    </strong>
+                  </div>
+                )}
                 <div className="p-3 rounded-xl bg-emerald-50/70 dark:bg-emerald-950/30">
                   <span className="text-emerald-700 dark:text-emerald-300 block">
-                    Undirilgan (total_collected)
+                    Haqiqatda undirilgan
                   </span>
                   <strong className="text-sm text-emerald-700 dark:text-emerald-300 tabular-nums mt-0.5 block">
                     -{formatSum(reportData.total_collected)} {reportData.currency}
                   </strong>
                 </div>
                 <div className="p-3 rounded-xl bg-rose-50/70 dark:bg-rose-950/30">
-                  <span className="text-error block">Qolgan balans (outstanding_balance)</span>
+                  <span className="text-error block">Davr oxiridagi qoldiq</span>
                   <strong className="text-sm text-error tabular-nums mt-0.5 block">
                     {formatSum(reportData.outstanding_balance)} {reportData.currency}
                   </strong>
@@ -652,18 +670,18 @@ export const NasiyaScreen: React.FC = () => {
             <div className="grid grid-cols-2 gap-2.5 pt-1">
               <button
                 type="button"
-                disabled={Boolean(exportingFormat)}
+                disabled={Boolean(exportingFormat) || !reportData}
                 onClick={() => void handleExportReport('pdf')}
-                className="h-11 rounded-xl bg-rose-50 dark:bg-rose-950/40 text-error text-xs font-bold flex items-center justify-center gap-1.5 cursor-pointer"
+                className="h-11 rounded-xl bg-rose-50 dark:bg-rose-950/40 text-error text-xs font-bold flex items-center justify-center gap-1.5 cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed"
               >
                 <span className="material-symbols-outlined text-[18px]">picture_as_pdf</span>
                 <span>{exportingFormat === 'pdf' ? 'Yuklanmoqda...' : 'PDF yuklash'}</span>
               </button>
               <button
                 type="button"
-                disabled={Boolean(exportingFormat)}
+                disabled={Boolean(exportingFormat) || !reportData}
                 onClick={() => void handleExportReport('xlsx')}
-                className="h-11 rounded-xl bg-primary text-on-primary text-xs font-bold flex items-center justify-center gap-1.5 cursor-pointer"
+                className="h-11 rounded-xl bg-primary text-on-primary text-xs font-bold flex items-center justify-center gap-1.5 cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed"
               >
                 <span className="material-symbols-outlined text-[18px]">table_view</span>
                 <span>{exportingFormat === 'xlsx' ? 'Yuklanmoqda...' : 'Excel (.xlsx)'}</span>
