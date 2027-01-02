@@ -706,6 +706,7 @@ export function mapExpenseDtoToItem(dto: ExpenseDto, storeId: string): ExpenseIt
     status: 'paid',
     dateLabel: formatDateShort(dto.expense_date),
     expenseDateIso: dto.expense_date,
+    paidDateIso: dto.paid_date,
     monthKey: dto.expense_date ? dto.expense_date.slice(0, 7) : undefined,
     paymentMethod: mapExpensePaymentMethodFromServer(dto.payment_method),
     note: dto.note || undefined,

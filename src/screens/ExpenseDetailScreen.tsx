@@ -312,6 +312,9 @@ export const ExpenseDetailScreen: React.FC = () => {
               {[
                 { icon: 'storefront', label: 'Filial', value: store?.name || 'Do‘kon' },
                 { icon: 'calendar_today', label: 'Xarajat sanasi', value: expense.expenseDateIso },
+                ...(expense.paidDateIso && expense.paidDateIso !== expense.expenseDateIso
+                  ? [{ icon: 'payments', label: 'To‘langan kun', value: expense.paidDateIso }]
+                  : []),
                 {
                   icon: 'account_balance_wallet',
                   label: 'To‘lov usuli',

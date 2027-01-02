@@ -9,6 +9,8 @@ import { WarehouseItem, WarehouseUnit } from '../types';
 import { generateInternalEan13 } from '../utils/ean13';
 import { changedFields, pickById } from '../utils/safeSelection';
 import { directLinkFromInsights } from '../utils/warehouseHelpers';
+import { PackPrice } from '../components/warehouse/PackPrice';
+import { useCostGuard } from '../hooks/useCostGuard';
 
 const UNITS: WarehouseUnit[] = ['Dona', 'Kg', 'Litr', 'Blok'];
 
@@ -53,6 +55,7 @@ const WarehouseProductForm: React.FC<{ existingItem: WarehouseItem | null }> = (
   } = useApp();
 
   const isEditing = Boolean(existingItem);
+  const costIsFine = useCostGuard();
 
   const [imageUrl, setImageUrl] = useState<string>(existingItem?.imageUrl ?? '');
   const [imageFile, setImageFile] = useState<File | null>(null);
@@ -176,6 +179,15 @@ const WarehouseProductForm: React.FC<{ existingItem: WarehouseItem | null }> = (
 
     setSaving(true);
     try {
+      if (parsedCost !== opened.current.costPrice || !existingItem) {
+        const line = {
+          name: name.trim(),
+          product_id: existingItem?.linkedProductId,
+          cost_price: parsedCost,
+          selling_price: parsedSelling > 0 ? parsedSelling : undefined,
+        };
+        if (!(await costIsFine(selectedStoreId, [line]))) return;
+      }
       if (existingItem) {
         const before = opened.current;
         const updates = changedFields(before, {
@@ -374,6 +386,10 @@ const WarehouseProductForm: React.FC<{ existingItem: WarehouseItem | null }> = (
                 placeholder="12000"
                 className="w-full h-11 px-3.5 rounded-xl bg-surface-container-low/60 dark:bg-slate-800 border border-outline-variant/60 dark:border-slate-700 text-sm font-semibold text-on-surface dark:text-white focus:outline-none focus:border-primary tabular-nums"
               />
+              <p className="my-1 text-[11px] text-on-surface-variant dark:text-slate-400">
+                Faqat 1 {unitLower} narxi, butun qadoqniki emas
+              </p>
+              <PackPrice unit={unitLower} onApply={(value) => setCostPrice(String(value))} />
             </div>
             <div>
               <label

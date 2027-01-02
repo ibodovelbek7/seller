@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 import {
+  unitFromPack,
   calculateIntakeLinesTotals,
   extractWarehouseItemsPage,
   formatPaymentMethodLabel,
@@ -170,4 +171,12 @@ describe('warehouseHelpers', () => {
     });
     assert.equal(withLineProduct(line, undefined).productId, '');
   });
+});
+
+it('pack price is divided into the price of one unit', () => {
+  assert.equal(unitFromPack(130000, 10), 13000);
+  assert.equal(unitFromPack(100000, 3), 33333.33);
+  assert.equal(unitFromPack(25000, 0.5), 50000);
+  assert.equal(unitFromPack(130000, 0), null);
+  assert.equal(unitFromPack(Number('x'), 2), null);
 });

@@ -1,7 +1,9 @@
 import { tashkentInputToIso, toTashkentInput } from '../utils/dateFormat';
 import React, { useEffect, useMemo, useState } from 'react';
 import { AppShell } from '../components/AppShell';
+import { PackPrice } from '../components/warehouse/PackPrice';
 import { useApp } from '../context/AppContext';
+import { useCostGuard } from '../hooks/useCostGuard';
 import { formatSum } from '../data/seedData';
 import { posApi, PosSyncProductDto } from '../services/posApi';
 import { warehouseApi } from '../services/warehouseApi';
@@ -49,6 +51,7 @@ export const WarehouseIntakeScreen: React.FC = () => {
   } = useApp();
 
   const currentStore = stores.find((s) => s.id === selectedStoreId) || stores[0];
+  const costIsFine = useCostGuard();
 
   const storeSuppliers = useMemo(
     () => (currentStore ? suppliers.filter((s) => s.storeId === currentStore.id) : []),
@@ -303,6 +306,11 @@ export const WarehouseIntakeScreen: React.FC = () => {
 
     setSubmitting(true);
     try {
+      const named = validItems.map((item) => ({
+        ...item,
+        name: intakeProductOptions.find((o) => o.id === String(item.product_id))?.name ?? 'Mahsulot',
+      }));
+      if (!(await costIsFine(currentStore.id, named))) return;
       const created = await createWarehouseIntake({
         storeId: currentStore.id,
         supplierId,
@@ -534,7 +542,7 @@ export const WarehouseIntakeScreen: React.FC = () => {
 
                     <div className="sm:col-span-3">
                       <label className="block text-[11px] font-semibold text-on-surface-variant dark:text-slate-400 mb-1">
-                        Kelish narxi (so‘m) *
+                        1 {unitLower} kelish narxi (so‘m) *
                       </label>
                       <input
                         type="number"
@@ -549,6 +557,7 @@ export const WarehouseIntakeScreen: React.FC = () => {
                         }
                         className="w-full h-11 px-3 rounded-xl border border-outline-variant/60 dark:border-slate-700 bg-surface-container-low/60 dark:bg-slate-800 text-sm font-semibold tabular-nums focus:outline-none focus:border-primary"
                       />
+                      <PackPrice unit={unitLower} onApply={(costPrice) => updateLine(line.key, { costPrice })} />
                     </div>
 
                     <div className="sm:col-span-2">

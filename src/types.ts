@@ -512,6 +512,8 @@ export interface ExpenseItem {
   amount: number;
   dateLabel: string;
   expenseDateIso: string;
+  /** Pul berilgan kun; xarajat davridan farq qilishi mumkin. */
+  paidDateIso?: string;
   monthKey?: string;
   paymentMethod: ExpensePaymentMethod | null;
   note?: string;

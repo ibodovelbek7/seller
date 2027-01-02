@@ -300,3 +300,8 @@ export function withLineProduct(
     sellingPrice: product?.sellingPrice ? String(product.sellingPrice) : '',
   };
 }
+
+/** Qadoq narxidan bir birlik tannarxi, tiyingacha; son to‘liq bo‘lmasa null. */
+export function unitFromPack(price: number, count: number): number | null {
+  return price > 0 && count > 0 && Number.isFinite(price / count) ? Math.round((price / count) * 100) / 100 : null;
+}

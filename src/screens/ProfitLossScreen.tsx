@@ -1,5 +1,5 @@
 import { getTashkentTodayIso } from '../utils/expenseMeta';
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { EmptyStateCard, ErrorRetryBanner } from '../components/ApiStateNotice';
 import { AppShell } from '../components/AppShell';
 import { KpiRowSkeleton, ListRowSkeleton } from '../components/Skeleton';
@@ -13,6 +13,8 @@ import { useServerData } from '../hooks/useServerData';
 import { financeAnalyticsApi, ProfitLossDto, ProfitLossLineKind } from '../services/financeAnalyticsApi';
 import { ExpenseCategory } from '../types';
 import { CATEGORY_FALLBACK } from '../utils/expenseMeta';
+import { formatPeriodRange } from '../utils/analyticsPeriod';
+import { clearRange, takeRange } from '../utils/business';
 import { buildProfitLossDateRange } from '../utils/reportNormalizers';
 
 const UZ_MONTHS = [
@@ -70,7 +72,10 @@ export const ProfitLossScreen: React.FC = () => {
   const [year, setYear] = useState<number>(currentYear);
   const [month, setMonth] = useState<number | 'all'>(currentMonth);
   const [kind, setKind] = useState<ProfitLossLineKind>('online');
-  const dateRange = buildProfitLossDateRange(year, month);
+  // Biznes tahlilidan kelgan aniq oraliq; davr almashtirilsa yana oddiy oy yoki yil bo‘ladi.
+  const [exact, setExact] = useState(() => takeRange('profit-loss'));
+  useEffect(() => clearRange, []);
+  const dateRange = exact ?? buildProfitLossDateRange(year, month);
   const reportKey = store ? `${store.id}:${dateRange.from}:${dateRange.to}` : null;
   const linesKey = `${reportKey}:${kind}`;
   // Sahifa davr va bo‘lim bilan birga saqlanadi: ular almashsa yana 1-sahifadan boshlanadi.
@@ -109,9 +114,15 @@ export const ProfitLossScreen: React.FC = () => {
     );
   }
 
-  const periodLabel = month === 'all' ? `${year}-yil (Barchasi)` : `${UZ_MONTHS[month - 1]} ${year}`;
+  const periodLabel = exact
+    ? formatPeriodRange(exact.from, exact.to)
+    : month === 'all' ? `${year}-yil (Barchasi)` : `${UZ_MONTHS[month - 1]} ${year}`;
 
   const handlePrev = () => {
+    if (exact) {
+      setExact(null);
+      return;
+    }
     if (month === 'all') {
       setYear((y) => y - 1);
       return;
@@ -125,6 +136,10 @@ export const ProfitLossScreen: React.FC = () => {
   };
 
   const handleNext = () => {
+    if (exact) {
+      setExact(null);
+      return;
+    }
     if (month === 'all') {
       setYear((y) => Math.min(currentYear, y + 1));
       return;
@@ -177,7 +192,10 @@ export const ProfitLossScreen: React.FC = () => {
             </span>
             <button
               type="button"
-              onClick={() => setMonth(currentMonth)}
+              onClick={() => {
+                setExact(null);
+                setMonth(currentMonth);
+              }}
               className={`h-8 px-3 rounded-lg text-xs font-semibold cursor-pointer ${
                 month !== 'all'
                   ? 'bg-primary text-on-primary'
@@ -188,7 +206,10 @@ export const ProfitLossScreen: React.FC = () => {
             </button>
             <button
               type="button"
-              onClick={() => setMonth('all')}
+              onClick={() => {
+                setExact(null);
+                setMonth('all');
+              }}
               className={`h-8 px-3 rounded-lg text-xs font-semibold cursor-pointer ${
                 month === 'all'
                   ? 'bg-primary text-on-primary'

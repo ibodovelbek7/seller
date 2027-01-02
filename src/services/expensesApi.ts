@@ -33,6 +33,7 @@ export interface ExpenseDto {
   category: ExpenseCategoryDto | null;
   payment_method: ServerPaymentMethod | null;
   expense_date: string;
+  paid_date?: string;
   is_recurring: boolean;
   recurring_id: number | null;
   created_by: string;
