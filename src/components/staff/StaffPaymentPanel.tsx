@@ -129,7 +129,7 @@ export const StaffPaymentPanel: React.FC<StaffPaymentPanelProps> = ({ member, on
           </div>
           {record && (
             <div className="text-[11px] text-outline dark:text-slate-400 mt-0.5 tabular-nums">
-              Fiks {formatSum(record.fixedPart)} · Bonus {formatSum(record.bonusPart)}
+              Fiks {formatSum(record.fixedPart)} · Bonus{record.bonusMonth ? ` (${record.bonusMonth} savdosidan)` : ''} {formatSum(record.bonusPart)}
             </div>
           )}
         </div>

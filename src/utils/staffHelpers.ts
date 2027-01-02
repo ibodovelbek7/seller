@@ -449,6 +449,7 @@ export function mapPayrollDashboardToRecords(
       baseSalary: accrued,
       fixedPart: Number(row.fixed_part ?? 0),
       bonusPart: Number(row.bonus_part ?? 0),
+      bonusMonth: row.bonus_month,
       paidAmount: paid,
       remainingAmount: remaining,
       salaryConfigured: Boolean(row.salary_configured),

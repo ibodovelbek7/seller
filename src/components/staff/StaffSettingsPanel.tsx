@@ -558,7 +558,7 @@ export const StaffSettingsPanel: React.FC<StaffSettingsPanelProps> = ({
               Maosh stavkasini sozlash
             </h4>
             <p className="text-xs text-outline dark:text-slate-400 mt-0.5">
-              Fiks oylik, savdodan foiz yoki aralash stavka va to‘lov kunini belgilang.
+              Fiks oylik, savdodan foiz yoki aralash stavka va to‘lov kunini belgilang. Foiz har oy oldingi, tugagan oy savdosidan hisoblanadi.
             </p>
           </div>
           {salaryLoading && (

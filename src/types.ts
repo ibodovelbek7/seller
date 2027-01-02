@@ -860,6 +860,8 @@ export interface PayrollRecord {
   baseSalary: number;
   fixedPart?: number;
   bonusPart?: number;
+  /** Month whose sales the bonus was counted from, e.g. '2026-12'. */
+  bonusMonth?: string;
   paidAmount: number;
   remainingAmount?: number;
   salaryConfigured?: boolean;

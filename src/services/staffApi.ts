@@ -129,6 +129,7 @@ export interface PayrollDashboardDto {
     full_name: string;
     fixed_part: number;
     bonus_part: number;
+    bonus_month?: string;
     accrued_amount: number;
     salary_configured: boolean;
     salary_config_id: number | null;

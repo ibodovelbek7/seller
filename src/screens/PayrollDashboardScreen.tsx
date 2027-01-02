@@ -388,7 +388,7 @@ export const PayrollDashboardScreen: React.FC = () => {
                     {((rec.fixedPart ?? 0) > 0 || (rec.bonusPart ?? 0) > 0) && (
                       <div className="flex items-center justify-between text-[11px] text-outline dark:text-slate-400 tabular-nums">
                         <span>Fiks: {formatSum(rec.fixedPart ?? 0)} so‘m</span>
-                        <span>Bonus: {formatSum(rec.bonusPart ?? 0)} so‘m</span>
+                        <span>Bonus{rec.bonusMonth ? ` (${rec.bonusMonth} savdosidan)` : ''}: {formatSum(rec.bonusPart ?? 0)} so‘m</span>
                       </div>
                     )}
 
