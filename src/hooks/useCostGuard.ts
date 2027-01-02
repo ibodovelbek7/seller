@@ -13,7 +13,7 @@ interface CostLine {
 export function useCostGuard() {
   const { askConfirm } = useApp();
   return async (storeId: string, lines: CostLine[]): Promise<boolean> => {
-    const priced = lines.filter((l) => l.cost_price > 0);
+    const priced = lines.filter((l) => l.cost_price > 0).slice(0, 200);
     if (!priced.length) return true;
     let found;
     try {

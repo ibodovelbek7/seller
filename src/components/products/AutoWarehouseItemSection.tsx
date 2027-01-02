@@ -1,3 +1,4 @@
+import { PackPrice } from '../warehouse/PackPrice';
 import React from 'react';
 import { SafeImage } from '../SafeImage';
 import { resolveMediaUrl } from '../../services/apiClient';
@@ -223,6 +224,10 @@ export const AutoWarehouseItemSection: React.FC<AutoWarehouseItemSectionProps> =
                     placeholder="Tannarx o‘zgarsa kiriting"
                     className="w-full h-10 px-3 rounded-xl bg-surface-container-low dark:bg-slate-800 border border-outline-variant/40 dark:border-slate-700 text-sm font-semibold tabular-nums text-on-surface dark:text-white focus:outline-none focus:border-primary"
                   />
+                  <PackPrice
+                    unit={draft.unit === 'kg' ? 'kg' : draft.unit === 'liter' ? 'litr' : 'dona'}
+                    onApply={(value) => onChange({ ...draft, price: String(value) })}
+                  />
                 </div>
               </div>
             </div>
@@ -311,6 +316,10 @@ export const AutoWarehouseItemSection: React.FC<AutoWarehouseItemSectionProps> =
                     onChange={(e) => onChange({ ...draft, price: e.target.value })}
                     placeholder="Noma’lum"
                     className="w-full h-10 px-3 rounded-xl bg-surface-container-low dark:bg-slate-800 border border-outline-variant/40 dark:border-slate-700 text-sm font-semibold tabular-nums text-on-surface dark:text-white focus:outline-none focus:border-primary"
+                  />
+                  <PackPrice
+                    unit={draft.unit === 'kg' ? 'kg' : draft.unit === 'liter' ? 'litr' : 'dona'}
+                    onApply={(value) => onChange({ ...draft, price: String(value) })}
                   />
                 </div>
 

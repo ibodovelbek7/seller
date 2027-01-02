@@ -1,3 +1,4 @@
+import { useCostGuard } from '../../hooks/useCostGuard';
 import { useLatestRequest } from '../../hooks/useLatestRequest';
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { EmptyStateCard, ErrorRetryBanner } from '../ApiStateNotice';
@@ -58,6 +59,7 @@ export const UnlinkedProductsPanel: React.FC<UnlinkedProductsPanelProps> = ({
   const [hasNext, setHasNext] = useState(false);
   const [includeInactive, setIncludeInactive] = useState(false);
 
+  const costIsFine = useCostGuard();
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState<string | null>(null);
 
@@ -332,13 +334,22 @@ export const UnlinkedProductsPanel: React.FC<UnlinkedProductsPanelProps> = ({
     }
   };
 
-  const handleSubmit = (mode: 'selected' | 'all') => {
+  const handleSubmit = async (mode: 'selected' | 'all') => {
     if (mode === 'selected' && selectedIds.length === 0) {
       showToast('Avval kamida bitta mahsulotni tanlang', 'warning');
       return;
     }
     try {
       const { payload, nameLookup } = buildPayload(mode);
+      const costs = (mode === 'selected' ? Object.values(selectedMap) : items).map((it) => ({
+        name: it.name,
+        product_id: it.product_id,
+        cost_price: payload.overrides?.find((o) => o.product_id === it.product_id)?.price ?? payload.defaults?.price ?? 0,
+      }));
+      setSubmitting(true);
+      const fine = await costIsFine(storeId, costs);
+      setSubmitting(false);
+      if (!fine) return;
       const idempotencyKey = generateIdempotencyKey();
       void executeAutoCreate(payload, idempotencyKey, nameLookup);
     } catch (err) {
@@ -483,7 +494,7 @@ export const UnlinkedProductsPanel: React.FC<UnlinkedProductsPanelProps> = ({
             <button
               type="button"
               disabled={submitting || selectedIds.length === 0}
-              onClick={() => handleSubmit('selected')}
+              onClick={() => void handleSubmit('selected')}
               className="h-10 px-4 rounded-xl bg-surface-container-low dark:bg-slate-800 border border-outline-variant/60 dark:border-slate-700 text-on-surface dark:text-white text-xs font-bold hover:bg-surface-container disabled:opacity-45 cursor-pointer whitespace-nowrap"
             >
               Tanlanganlarga yaratish ({selectedIds.length})
@@ -491,7 +502,7 @@ export const UnlinkedProductsPanel: React.FC<UnlinkedProductsPanelProps> = ({
             <button
               type="button"
               disabled={submitting || totalItems === 0}
-              onClick={() => handleSubmit('all')}
+              onClick={() => void handleSubmit('all')}
               className="h-10 px-4 rounded-xl bg-primary hover:bg-primary-container text-on-primary text-xs font-bold disabled:opacity-45 cursor-pointer whitespace-nowrap"
             >
               {submitting ? 'Yaratilmoqda...' : `Hammasiga yaratish (${totalItems})`}
@@ -567,7 +578,7 @@ export const UnlinkedProductsPanel: React.FC<UnlinkedProductsPanelProps> = ({
               <button
                 type="button"
                 disabled={submitting}
-                onClick={() => handleSubmit('all')}
+                onClick={() => void handleSubmit('all')}
                 className="h-8 px-3 rounded-lg bg-primary text-on-primary font-bold cursor-pointer shrink-0"
               >
                 Qolganini davom ettirish

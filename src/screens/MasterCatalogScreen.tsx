@@ -6,6 +6,7 @@ import { AppShell } from '../components/AppShell';
 import { SafeImage } from '../components/SafeImage';
 import { AutoWarehouseItemSection } from '../components/products/AutoWarehouseItemSection';
 import { CardGridSkeleton } from '../components/Skeleton';
+import { useCostGuard } from '../hooks/useCostGuard';
 import { useApp } from '../context/AppContext';
 import { formatSum } from '../data/seedData';
 import { getReadableErrorMessage, resolveMediaUrl } from '../services/apiClient';
@@ -47,6 +48,7 @@ export const MasterCatalogScreen: React.FC = () => {
   const { stores, selectedStoreId, navigate, showToast, refreshProducts, refreshWarehouse } =
     useApp();
   const store = stores.find((s) => s.id === selectedStoreId) || stores[0];
+  const costIsFine = useCostGuard();
 
   const [searchInput, setSearchInput] = useState('');
   const [query, setQuery] = useState('');
@@ -281,6 +283,13 @@ export const MasterCatalogScreen: React.FC = () => {
     setImporting(true);
     setImportError(null);
     try {
+      if (
+        warehouseSpec.create &&
+        !(await costIsFine(store.id, [
+          { name: customNameInput.trim() || selectedMaster.name, cost_price: warehouseSpec.price ?? 0, selling_price: parsedPrice },
+        ]))
+      )
+        return;
       const created = await productsApi.createFromMaster({
         master_product_id: selectedMaster.id,
         store_id: Number(store.id),
@@ -469,6 +478,11 @@ export const MasterCatalogScreen: React.FC = () => {
     setBulkSaving(true);
     setBulkError(null);
     try {
+      const costs = payloadProducts.map((p, i) => {
+        const spec = p.warehouse_item ?? warehouseDefaults;
+        return { name: bulkDrafts[i].item.name, cost_price: (spec.create && spec.price) || 0, selling_price: p.price };
+      });
+      if (!(await costIsFine(store.id, costs))) return;
       const res = await productsApi.bulkCreateFromMaster({
         store_id: Number(store.id),
         warehouse_item_defaults: warehouseDefaults,

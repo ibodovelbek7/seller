@@ -1,4 +1,5 @@
 import React, { useEffect, useState } from 'react';
+import { useCostGuard } from '../hooks/useCostGuard';
 import { AppShell } from '../components/AppShell';
 import { SafeImage } from '../components/SafeImage';
 import { AutoWarehouseItemSection } from '../components/products/AutoWarehouseItemSection';
@@ -52,6 +53,7 @@ export const AddProductScreen: React.FC = () => {
   const isRestaurant = Boolean(currentStore?.isRestaurant);
 
   // Remote catalog metadata
+  const costIsFine = useCostGuard();
   const [categories, setCategories] = useState<CategoryDto[]>([]);
   const [menuCategories, setMenuCategories] = useState<MenuCategoryDto[]>([]);
   const [attributeDefinitions, setAttributeDefinitions] = useState<AttributeDefinitionDto[]>([]);
@@ -263,6 +265,13 @@ export const AddProductScreen: React.FC = () => {
     try {
       const warehouseSpec =
         productType === 'normal' ? draftToWarehouseItemSpec(autoWarehouseDraft) : undefined;
+      if (
+        warehouseSpec?.create &&
+        !(await costIsFine(currentStore.id, [
+          { name: extractLocalizedText(matchedMaster.name), cost_price: warehouseSpec.price ?? 0, selling_price: numericPrice },
+        ]))
+      )
+        return;
       const created = await productsApi.createFromMaster({
         master_product_id: matchedMaster.id,
         store_id: Number(currentStore.id),
@@ -349,6 +358,13 @@ export const AddProductScreen: React.FC = () => {
       });
 
       setSubmitting(true);
+      if (
+        warehouseSpec?.create &&
+        !(await costIsFine(currentStore.id, [
+          { name: names.uz || 'Yangi mahsulot', cost_price: warehouseSpec.price ?? 0, selling_price: numericPrice || undefined },
+        ]))
+      )
+        return;
       const created = await addProduct(fd);
       if (useAutoWarehouse) {
         void refreshWarehouse(currentStore.id);
